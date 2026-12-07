@@ -6,6 +6,7 @@ from typing import Any
 
 import ccxt.async_support as ccxt_async  # type: ignore[import-untyped]
 
+from papertrading.adapters.outbound.market_data.ccxt_session import ExchangeSession
 from papertrading.application.ports import Ticker
 from papertrading.domain.errors import unknown_symbol_error
 from papertrading.domain.exchange.book import PublicTrade
@@ -42,25 +43,34 @@ def _unified_symbol(client: Any, symbol: str) -> str:
 
 class CcxtBinanceTicker:
     def __init__(self, client_factory: Callable[[], Any] = _binance_client) -> None:
-        self._factory = client_factory
+        self._session = ExchangeSession(client_factory)
+
+    async def close(self) -> None:
+        await self._session.close()
 
     async def fetch_ticker(self, symbol: str) -> Ticker:
-        client = self._factory()
-        try:
-            await client.load_markets()
-            raw = await client.fetch_ticker(_unified_symbol(client, symbol))
-        finally:
-            await client.close()
+        client = await self._session.markets()
+        raw = await client.fetch_ticker(_unified_symbol(client, symbol))
         return _ticker_of(symbol, raw)
 
+    async def fetch_tickers_for(self, symbols: list[str]) -> list[Ticker]:
+        """The tickers of the given symbols in one exchange call (ccxt filters the 24h list)."""
+        client = await self._session.markets()
+        unified = [_unified_symbol(client, s) for s in symbols]
+        raw = await client.fetch_tickers(unified)
+        by_unified = {_unified_symbol(client, s): s for s in symbols}
+        found: list[Ticker] = []
+        for name, row in raw.items():
+            symbol = by_unified.get(name)
+            if symbol is None or row.get("last") is None:
+                continue
+            found.append(_ticker_of(symbol, row))
+        return found
+
     async def fetch_tickers(self) -> list[Ticker]:
-        client = self._factory()
-        try:
-            await client.load_markets()
-            raw = await client.fetch_tickers()
-            markets = client.markets
-        finally:
-            await client.close()
+        client = await self._session.markets()
+        raw = await client.fetch_tickers()
+        markets = client.markets
         found: list[Ticker] = []
         for unified, row in raw.items():
             market = markets.get(unified)
@@ -72,12 +82,8 @@ class CcxtBinanceTicker:
         return found
 
     async def fetch_trades(self, symbol: str, limit: int) -> list[PublicTrade]:
-        client = self._factory()
-        try:
-            await client.load_markets()
-            rows = await client.fetch_trades(_unified_symbol(client, symbol), None, limit)
-        finally:
-            await client.close()
+        client = await self._session.markets()
+        rows = await client.fetch_trades(_unified_symbol(client, symbol), None, limit)
         return [
             PublicTrade(
                 symbol=symbol,

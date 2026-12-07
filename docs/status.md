@@ -24,8 +24,8 @@ Updated by the lead at the end of each loop (see [development.md](development.md
 | F18 | Web app setup: React, i18n, themes | R14 | **done** | [F18](specs/F18-web-setup.md) | 2026-12-08 |
 | F19 | Web: Markets, Spot, Wallet, Orders, Alerts, Settings | R14, R17, R18 | **done** | [F19](specs/F19-web-trading-pages.md) | 2026-12-08 |
 | F20 | Web: Strategies, Runs, Run detail, Compare, Live, Data | R14 | **done** | [F20](specs/F20-web-research-pages.md) | 2026-12-08 |
-| F30 | Market briefing (`get_briefing`) | R24 | in progress | [F30](specs/F30-market-briefing.md) | |
-| F31 | Agent sessions, hard limits and decision journal (external drivers) | R23, R25, R26 | todo | | |
+| F30 | Market briefing (`get_briefing`) | R24 | **done** | [F30](specs/F30-market-briefing.md) | 2026-12-08 |
+| F31 | Agent sessions, hard limits and decision journal (external drivers) | R23, R25, R26 | in progress | [F31](specs/F31-agent-sessions.md) | |
 | F32 | Built-in agent runner and model connection | R23, R28 | todo | | |
 | F33 | Supervisor mode | R27 | todo | | |
 | F34 | Agent evaluation and comparing the three modes | R26 | todo | | |
@@ -64,3 +64,4 @@ Each entry: date, how to test it, how it was tested, known limits.
 - **F18 Web app setup** (2026-12-08): `cd web && npm ci && npm run test && npm run build && npm run e2e`. React and TypeScript shell with navigation for every section, light and dark themes, English and Spanish, a typed API client, live events over SSE, the admin state, and the backend serving `web/dist`. [Details](specs/F18-web-setup.md#result).
 - **F19 Web: Markets, Spot, Wallet, Orders, Alerts, Settings** (2026-12-08): `cd web && npm run build && npx playwright test`. Binance-style trading pages with the chart, book, trades, five order types, wallet with live sub-wallets, order history and CSV, alerts and settings. Money stays exact as decimal strings. A host sandbox and a fake market make e2e run offline. [Details](specs/F19-web-trading-pages.md#result).
 - **F20 Web: Strategies, Runs, Run detail, Compare, Live, Data** (2026-12-08): `cd web && npm run build && npx playwright test`. The person sees and checks the LLM's work: versions and code, runs with the full F07 report (monthly, long/short, buy and hold), the guard panel, trades on the chart, comparisons, and live runs with their stops. Backtests, live runs and downloads can be started from the web under the same rules (attempts, holdout). [Details](specs/F20-web-research-pages.md#result).
+- **F30 Market briefing** (2026-12-08): `uv run pytest -m llm -s backend/tests/llm/test_briefing_scenario.py`. `get_briefing` gives a compact, deterministic text within a token budget: trend on 4 timeframes, indicators checked against pandas on real candles, a book and trades summary, levels and the account. 23 MCP tools. [Details](specs/F30-market-briefing.md#result).

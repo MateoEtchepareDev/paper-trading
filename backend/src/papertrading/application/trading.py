@@ -1,6 +1,7 @@
 """Paper orders, fills and positions: the use cases behind MCP and REST (U17, U18)."""
 
 import asyncio
+from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal
@@ -38,6 +39,9 @@ _HUNDRED = Decimal("100")
 _OPEN = (OrderStatus.NEW, OrderStatus.PARTIALLY_FILLED)
 _BOOK_WAIT_S = 8.0
 _BOOK_POLL_S = 0.1
+HOLD_MS = 5 * 60_000
+TRADE_WINDOW_MS = 5 * 60_000
+TRADE_LOG_MAX = 10_000
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,14 +92,20 @@ class MarketView:
     trades: tuple[PublicTrade, ...]
 
 
-async def _wait_for_book(read: Callable[[], OrderBook | None]) -> OrderBook | None:
+async def _wait_for_book(
+    read: Callable[[], OrderBook | None], wait_s: float = _BOOK_WAIT_S
+) -> OrderBook | None:
     loop = asyncio.get_running_loop()
-    deadline = loop.time() + _BOOK_WAIT_S
+    deadline = loop.time() + wait_s
     book = read()
     while book is None and loop.time() < deadline:
         await asyncio.sleep(_BOOK_POLL_S)
         book = read()
     return book
+
+
+def _top(book: OrderBook, levels: int) -> OrderBook:
+    return OrderBook(book.symbol, book.time, book.bids[:levels], book.asks[:levels])
 
 
 def _needs_tif(order_type: OrderType) -> bool:
@@ -110,10 +120,23 @@ def _infer_type(args: PlaceArgs) -> OrderType:
     return OrderType.MARKET
 
 
+@dataclass(frozen=True, slots=True)
+class BookState:
+    """The live book top, the last price, the stream state and the trades of the last 5 minutes."""
+
+    book: OrderBook | None
+    last_price: Decimal | None
+    stream: StreamState
+    trades: tuple[PublicTrade, ...]
+
+
 class Trading:
     def __init__(self, book: PaperBook, tickers: TickerService | None = None) -> None:
         self._book = book
         self._tickers = tickers
+        self._trade_log: dict[str, deque[PublicTrade]] = {}
+        self._held: dict[str, int] = {}
+        self._logging = False
 
     async def place(self, args: PlaceArgs) -> list[Order]:
         await self._book.ensure_started()
@@ -233,6 +256,62 @@ class Trading:
             ticker=ticker,
             trades=trades,
         )
+
+    async def symbol_info(self, symbol: str) -> SymbolInfo:
+        """The filters of a known symbol; raises unknown_symbol otherwise."""
+        await self._book.ensure_started()
+        return self._info(symbol)
+
+    async def ticker(self, symbol: str) -> Ticker | None:
+        """The cached 24h ticker, or None without a ticker source."""
+        if self._tickers is None:
+            return None
+        return await self._tickers.ticker(symbol)
+
+    async def book_state(self, symbol: str, levels: int, wait_s: float, now: int) -> BookState:
+        """The book top, last price and the stream's trades of the last 5 minutes. The stream is
+        watched for the symbol and kept for `HOLD_MS` after the last call (idle symbols are then
+        released here, without a timer). Waits up to `wait_s` for the first book."""
+        await self._book.ensure_started()
+        self._info(symbol)
+        live = self._book.live
+        if not self._logging:
+            live.add_on_trade(self._log_trade)
+            self._logging = True
+        if symbol not in self._held:
+            await live.watch(symbol)
+        self._held[symbol] = now
+        for other, used in list(self._held.items()):
+            if other != symbol and now - used > HOLD_MS:
+                await live.unwatch(other)
+                del self._held[other]
+        book = await _wait_for_book(lambda: live.latest_book(symbol), wait_s)
+        since = now - TRADE_WINDOW_MS
+        trades = tuple(t for t in self._trade_log.get(symbol, ()) if t.time >= since)
+        return BookState(
+            book=None if book is None else _top(book, levels),
+            last_price=live.last_price(symbol),
+            stream=live.status(symbol).state,
+            trades=trades,
+        )
+
+    async def tickers(self, symbols: list[str], max_age_ms: int) -> dict[str, Ticker]:
+        """Tickers no older than `max_age_ms`, fetched in one call for the stale ones."""
+        if self._tickers is None:
+            return {}
+        return await self._tickers.tickers(symbols, max_age_ms)
+
+    async def release_watches(self) -> None:
+        """Release every symbol that book_state holds on the stream."""
+        if not self._held:
+            return
+        live = self._book.live
+        for symbol in list(self._held):
+            await live.unwatch(symbol)
+        self._held.clear()
+
+    def _log_trade(self, trade: PublicTrade) -> None:
+        self._trade_log.setdefault(trade.symbol, deque(maxlen=TRADE_LOG_MAX)).append(trade)
 
     async def top_markets(self) -> list[Ticker]:
         """The top 20 USDT spot markets by 24h quote volume; empty without a ticker source."""

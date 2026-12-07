@@ -3,6 +3,7 @@
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 
+from papertrading.adapters.inbound.mcp.agent_tools import BriefingTools
 from papertrading.adapters.inbound.mcp.event_tools import EventTools
 from papertrading.adapters.inbound.mcp.live_tools import LiveTools
 from papertrading.adapters.inbound.mcp.tools import BacktestTools
@@ -22,6 +23,7 @@ def build_mcp_server(
     trading: TradingTools | None = None,
     live: LiveTools | None = None,
     events: EventTools | None = None,
+    briefing: BriefingTools | None = None,
 ) -> FastMCP:
     server = FastMCP(
         "paper-trading",
@@ -38,4 +40,6 @@ def build_mcp_server(
         live.register(server)
     if events is not None:
         events.register(server)
+    if briefing is not None:
+        briefing.register(server)
     return server

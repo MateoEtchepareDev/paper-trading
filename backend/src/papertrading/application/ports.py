@@ -382,6 +382,10 @@ class TickerSource(Protocol):
 
     async def fetch_tickers(self) -> list[Ticker]: ...
 
+    async def fetch_tickers_for(self, symbols: list[str]) -> list[Ticker]:
+        """The tickers of the given symbols; one exchange call where the exchange allows it."""
+        ...
+
     async def fetch_trades(self, symbol: str, limit: int) -> list[PublicTrade]: ...
 
 

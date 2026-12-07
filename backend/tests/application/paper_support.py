@@ -161,6 +161,10 @@ class FakeTickerSource:
         self.top_calls += 1
         return list(self._all)
 
+    async def fetch_tickers_for(self, symbols: list[str]) -> list[Ticker]:
+        self.ticker_calls += 1
+        return [self._tickers[s] for s in symbols if s in self._tickers]
+
     async def fetch_trades(self, symbol: str, limit: int) -> list[PublicTrade]:
         self.trade_calls += 1
         return self._trades[:limit]

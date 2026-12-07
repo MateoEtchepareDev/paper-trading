@@ -3,7 +3,7 @@ all USDT-or-other markets for 10 s and the top USDT markets for 60 s. Candles ar
 and timeframe for one candle length; they come from the exchange and never reach the backtest
 store. Recent trades are not cached."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from decimal import Decimal
 
 from papertrading.application.ports import ClosedCandleSource, Ticker, TickerSource
@@ -48,6 +48,20 @@ class TickerService:
         fresh = await self._source.fetch_ticker(symbol)
         self._tickers[symbol] = (now, fresh)
         return fresh
+
+    async def tickers(self, symbols: Sequence[str], max_age_ms: int) -> dict[str, Ticker]:
+        """The tickers of `symbols`, each at most `max_age_ms` old. The stale ones are fetched in
+        one call. Symbols the source does not know are left out of the result."""
+        now = self._clock()
+        stale = [
+            s
+            for s in dict.fromkeys(symbols)
+            if (s not in self._tickers) or now - self._tickers[s][0] >= max_age_ms
+        ]
+        if stale:
+            for fresh in await self._source.fetch_tickers_for(stale):
+                self._tickers[fresh.symbol] = (now, fresh)
+        return {s: self._tickers[s][1] for s in symbols if s in self._tickers}
 
     async def all(self) -> list[Ticker]:
         now = self._clock()

@@ -291,7 +291,9 @@ class BacktestTools:
         header = (
             f"timeframes: {', '.join(result.timeframes)}\n"
             f"stored symbols: {', '.join(result.symbols) or 'none yet'}\n"
-            f"{result.holdout}"
+            f"{result.holdout}\n"
+            "Agents: get_briefing(symbols, timeframe, account, detail, max_tokens) reads the "
+            "market (trend, momentum, book, levels, account) in one compact text."
         )
         parts = [header, result.guide]
         if include_examples:

@@ -168,6 +168,11 @@ class FakeMarket:
     async def fetch_tickers(self) -> list[Ticker]:
         return [self._ticker(symbol) for symbol in MARKETS]
 
+    async def fetch_tickers_for(self, symbols: list[str]) -> list[Ticker]:
+        for symbol in symbols:
+            _check(symbol)
+        return [self._ticker(symbol) for symbol in symbols]
+
     async def fetch_trades(self, symbol: str, limit: int) -> list[PublicTrade]:
         _check(symbol)
         now = self._clock()

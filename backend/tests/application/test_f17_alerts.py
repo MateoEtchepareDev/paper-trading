@@ -56,6 +56,10 @@ class FakeTicker:
     async def fetch_tickers(self) -> list[Ticker]:
         return []
 
+    async def fetch_tickers_for(self, symbols: list[str]) -> list[Ticker]:
+        self.calls += len(symbols)
+        return [Ticker(s, D("100"), self.change, None, None, None) for s in symbols]
+
     async def fetch_trades(self, symbol: str, limit: int) -> list[PublicTrade]:
         return []
 

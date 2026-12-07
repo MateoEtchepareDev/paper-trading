@@ -7,10 +7,12 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 from fastapi import FastAPI
 
 from papertrading import __version__
+from papertrading.adapters.inbound.mcp.agent_tools import BriefingTools
 from papertrading.adapters.inbound.mcp.event_tools import EventTools
 from papertrading.adapters.inbound.mcp.live_tools import LiveTools
 from papertrading.adapters.inbound.mcp.server import build_mcp_server
@@ -42,6 +44,7 @@ from papertrading.adapters.outbound.storage.strategy_store import SqliteStrategy
 from papertrading.adapters.outbound.storage.symbol_store import JsonSymbolInfoStore
 from papertrading.adapters.outbound.storage.trading_store import SqliteTradingStore
 from papertrading.application.alerts import AlertService, WebhookSender
+from papertrading.application.briefing import BriefingService
 from papertrading.application.events import EventFeed
 from papertrading.application.fee_settings import FeeSettings, PersonSettingStore, load_use_bnb
 from papertrading.application.get_guide import GetGuide
@@ -108,12 +111,15 @@ def build_services(settings: Settings) -> Services:
         on_stream=_stream_recorder(feed),
     )
     fees = FeeSettings(settings_store, paper)
+    trading = Trading(paper, TickerService(ticker, clock, source))
     sender = WebhookSender(HttpxNotifier(), feed, feed_store, clock)
     alerts = AlertService(feed_store, feed, paper, ticker, clock, sender)
     strategies = StrategyService(SqliteStrategyStore(db), sandbox, market, clock)
     return Services(
         paper=paper,
-        trading=Trading(paper, TickerService(ticker, clock, source)),
+        trading=trading,
+        briefing=BriefingService(trading, WalletService(paper), clock),
+        exchange_closers=_exchange_closers(source, ticker),
         fees=fees,
         wallets=WalletService(paper),
         market=market,
@@ -167,6 +173,16 @@ def _exchange(
     return CcxtBinanceSource(), CcxtBinanceTicker(), CcxtBinanceStream
 
 
+def _exchange_closers(*adapters: object) -> tuple[Callable[[], Awaitable[None]], ...]:
+    """The close() of each exchange adapter that holds a client (the offline market holds none)."""
+    closers: list[Any] = []
+    for adapter in adapters:
+        close: Any = getattr(adapter, "close", None)
+        if callable(close):
+            closers.append(close)
+    return tuple(closers)
+
+
 def _catalog(
     market: MarketDataService, settings_store: PersonSettingStore
 ) -> Callable[[], Awaitable[Catalog]]:
@@ -189,6 +205,12 @@ def build_live_tools(services: Services) -> LiveTools | None:
     if services.live is None:
         return None
     return LiveTools(services.live)
+
+
+def build_briefing_tools(services: Services) -> BriefingTools | None:
+    if services.briefing is None:
+        return None
+    return BriefingTools(services.briefing)
 
 
 def build_event_tools(services: Services) -> EventTools | None:
@@ -220,6 +242,7 @@ def create_app(services: Services | None = None, web_dist: Path | None = None) -
         build_trading_tools(deps),
         build_live_tools(deps),
         build_event_tools(deps),
+        build_briefing_tools(deps),
     )
     mcp_app = mcp_server.streamable_http_app()
 
@@ -239,6 +262,10 @@ def create_app(services: Services | None = None, web_dist: Path | None = None) -
             logger.info("Open the app: %s", deps.open_url)
         async with mcp_server.session_manager.run():
             yield
+        if deps.briefing is not None:
+            await deps.briefing.close()
+        for close in deps.exchange_closers:
+            await close()
         if deps.alerts is not None:
             await deps.alerts.close()
         if deps.live is not None:

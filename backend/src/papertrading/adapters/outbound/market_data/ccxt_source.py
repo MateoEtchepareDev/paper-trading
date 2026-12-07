@@ -8,6 +8,7 @@ from typing import Any, TypeVar
 import ccxt.async_support as ccxt_async  # type: ignore[import-untyped]
 
 from papertrading.adapters.outbound.market_data.binance_rules import parse_symbol_info
+from papertrading.adapters.outbound.market_data.ccxt_session import ExchangeSession
 from papertrading.application.ports import TIMEFRAME_MS
 from papertrading.domain.errors import unknown_symbol_error
 from papertrading.domain.exchange.fees import FeeSchedule
@@ -34,38 +35,34 @@ class CcxtBinanceSource:
         client_factory: Callable[[], Any] = _binance_client,
         sleep: Callable[[float], Awaitable[object]] = asyncio.sleep,
     ) -> None:
-        self._factory = client_factory
+        self._session = ExchangeSession(client_factory)
         self._sleep = sleep
+
+    async def close(self) -> None:
+        await self._session.close()
 
     async def fetch_candles(
         self, symbol: str, timeframe: str, start: int, end: int
     ) -> list[Candle]:
         step = TIMEFRAME_MS[timeframe]
-        client = self._factory()
-        try:
-            await self._retry(client.load_markets)
-            unified = _unified_symbol(client, symbol)
-            candles: list[Candle] = []
-            cursor = start
-            while cursor < end:
-                rows = await self._retry(client.fetch_ohlcv, unified, timeframe, cursor, _PAGE_SIZE)
-                if not rows:
-                    break
-                candles.extend(_to_candle(row) for row in rows if cursor <= int(row[0]) < end)
-                next_cursor = int(rows[-1][0]) + step
-                if next_cursor <= cursor:
-                    break
-                cursor = next_cursor
-            return candles
-        finally:
-            await client.close()
+        client = await self._session.markets(self._retry)
+        unified = _unified_symbol(client, symbol)
+        candles: list[Candle] = []
+        cursor = start
+        while cursor < end:
+            rows = await self._retry(client.fetch_ohlcv, unified, timeframe, cursor, _PAGE_SIZE)
+            if not rows:
+                break
+            candles.extend(_to_candle(row) for row in rows if cursor <= int(row[0]) < end)
+            next_cursor = int(rows[-1][0]) + step
+            if next_cursor <= cursor:
+                break
+            cursor = next_cursor
+        return candles
 
     async def fetch_symbols(self) -> dict[str, SymbolInfo]:
-        client = self._factory()
-        try:
-            markets = await self._retry(client.load_markets)
-        finally:
-            await client.close()
+        client = await self._session.markets(self._retry)
+        markets = client.markets
         symbols: dict[str, SymbolInfo] = {}
         for market in markets.values():
             if not market.get("spot"):
@@ -78,21 +75,15 @@ class CcxtBinanceSource:
         return symbols
 
     async def fetch_fees(self) -> dict[str, FeeSchedule]:
-        client = self._factory()
-        try:
-            markets = await self._retry(client.load_markets)
-        finally:
-            await client.close()
+        client = await self._session.markets(self._retry)
+        markets = client.markets
         return {
             str(market["id"]): _fee_of(market) for market in markets.values() if market.get("spot")
         }
 
     async def now(self) -> int:
-        client = self._factory()
-        try:
-            return int(await self._retry(client.fetch_time))
-        finally:
-            await client.close()
+        client = await self._session.client()
+        return int(await self._retry(client.fetch_time))
 
     async def _retry(self, call: Callable[..., Awaitable[T]], *args: Any) -> T:
         attempt = 0

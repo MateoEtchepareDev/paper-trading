@@ -12,6 +12,7 @@ from mcp.server.fastmcp import FastMCP
 from mcp.shared.memory import create_connected_server_and_client_session
 from mcp.types import CallToolResult
 
+from papertrading.adapters.inbound.mcp.agent_tools import BriefingTools
 from papertrading.adapters.inbound.mcp.event_tools import EventTools
 from papertrading.adapters.inbound.mcp.live_tools import LiveTools
 from papertrading.adapters.inbound.mcp.server import build_mcp_server
@@ -25,6 +26,7 @@ from papertrading.adapters.outbound.storage.live_store import SqliteLiveStore
 from papertrading.adapters.outbound.storage.run_store import SqliteRunStore
 from papertrading.adapters.outbound.storage.strategy_store import SqliteStrategyStore
 from papertrading.application.alerts import AlertService, WebhookSender
+from papertrading.application.briefing import BriefingService
 from papertrading.application.events import EventFeed
 from papertrading.application.get_guide import GetGuide
 from papertrading.application.guard import GuardService
@@ -85,6 +87,9 @@ class NoTicker:
     async def fetch_tickers(self) -> list[Any]:
         return []
 
+    async def fetch_tickers_for(self, symbols: list[str]) -> list[Any]:
+        return []
+
     async def fetch_trades(self, symbol: str, limit: int) -> list[Any]:
         return []
 
@@ -97,7 +102,8 @@ class NoCandles:
 def paper_server(tmp_path: Path) -> tuple[FastMCP, PaperBook]:
     db = Database(tmp_path / "paper.sqlite")
     book, _, _ = make_book(tmp_path / "paper.sqlite", Clock(1000), db=db)
-    trading = TradingTools(Trading(book), WalletService(book))
+    core = Trading(book)
+    trading = TradingTools(core, WalletService(book))
     feed = EventFeed(SqliteFeedStore(db), Clock(1000))
     sender = WebhookSender(HttpxNotifier(), feed, SqliteFeedStore(db), Clock(1000))
     alerts = AlertService(SqliteFeedStore(db), feed, book, NoTicker(), Clock(1000), sender)
@@ -116,16 +122,17 @@ def paper_server(tmp_path: Path) -> tuple[FastMCP, PaperBook]:
         trading,
         LiveTools(live),
         EventTools(feed, alerts),
+        BriefingTools(BriefingService(core, WalletService(book), Clock(1000).__call__)),
     )
     return server, book
 
 
-async def test_seventeen_tools_and_no_top_up_or_reset(tmp_path: Path) -> None:
+async def test_twenty_three_tools_and_no_top_up_or_reset(tmp_path: Path) -> None:
     server, book = paper_server(tmp_path)
     async with create_connected_server_and_client_session(server) as client:
         names = {tool.name for tool in (await client.list_tools()).tools}
-    assert len(names) == 22
-    assert names >= NEW_TOOLS
+    assert len(names) == 23
+    assert names >= NEW_TOOLS | {"get_briefing"}
     assert {"start_live", "get_live", "stop_live"} <= names
     assert not {n for n in names if "top_up" in n or "reset" in n}
     await book.close()

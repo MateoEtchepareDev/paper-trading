@@ -1,8 +1,10 @@
 """The wired application services. Inbound adapters (MCP, REST) receive this and nothing else."""
 
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from papertrading.application.alerts import AlertService
+from papertrading.application.briefing import BriefingService
 from papertrading.application.events import EventFeed
 from papertrading.application.fee_settings import FeeSettings
 from papertrading.application.get_guide import GetGuide
@@ -42,3 +44,5 @@ class Services:
     feed: EventFeed | None = None
     alerts: AlertService | None = None
     fees: FeeSettings | None = None
+    briefing: BriefingService | None = None
+    exchange_closers: tuple[Callable[[], Awaitable[None]], ...] = ()
