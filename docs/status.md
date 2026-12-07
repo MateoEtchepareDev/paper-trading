@@ -8,11 +8,11 @@ Updated by the lead at the end of each loop (see [development.md](development.md
 | F02 | Sandbox socket and speed prototype | R10 | **done** | [F02](specs/F02-sandbox-socket.md) | 2026-12-07 |
 | F03 | Domain models, typed errors, exchange rules and fees (spot) | R3, R4, R9, R17 | **done** | [F03](specs/F03-domain-models-rules.md) | 2026-12-07 |
 | F04 | _Merged into F03_ | | — | | |
-| F05 | Account: order lifecycle, wallets, reservations (spot) | R4, R17, R19 | in progress | [F05](specs/F05-account-wallet.md) | |
-| F06 | Candle matcher and engine (backtest loop) | R3, R4 | todo | [F06](specs/F06-candle-matcher-engine.md) | |
-| F07 | Metrics | R5 | todo | | |
-| F08 | Market data: CCXT and Parquet store | R1 | todo | | |
-| F09 | Strategy SDK, sandbox runner and strategy guide | R2, R10 | todo | | |
+| F05 | Account: order lifecycle, wallets, reservations (spot) | R4, R17, R19 | **done** | [F05](specs/F05-account-wallet.md) | 2026-12-07 |
+| F06 | Candle matcher and engine (backtest loop) | R3, R4 | in progress | [F06](specs/F06-candle-matcher-engine.md) | |
+| F07 | Metrics | R5 | **done** | [F07](specs/F07-metrics.md) | 2026-12-07 |
+| F08 | Market data: CCXT and Parquet store | R1, R17 | **done** | [F08](specs/F08-market-data.md) | 2026-12-07 |
+| F09 | Strategy SDK, sandbox runner and strategy guide | R2, R9, R10 | in progress | [F09](specs/F09-strategy-sdk-runner.md) | |
 | F10 | Backtest use case and MCP server, end to end | R8, R9 | todo | | |
 | F11 | Run history, search and compare | R6 | todo | | |
 | F12 | Overfitting guard, holdout, significance | R11 | todo | | |
@@ -41,3 +41,6 @@ Each entry: date, how to test it, how it was tested, known limits.
 - **F01 Project setup** (2026-12-07): `uv sync`, `uv run pytest`, `uv run python -m papertrading` then `/health`. Tested by 9 unit tests, all gates, probe files for the architecture rule, and `docker compose build`. Details in the [spec](specs/F01-project-setup.md#result).
 - **F02 Sandbox socket** (2026-12-07): `uv run pytest -m docker` and the benchmark. 3,313 to 3,533 candles per second in Docker (target 2,000). 47 tests, plus manual protocol abuse and `docker inspect`. [Details](specs/F02-sandbox-socket.md#result).
 - **F03 Domain models and rules** (2026-12-07): `uv run pytest backend/tests/domain`. 148 tests, plus manual probes of every filter, the rounding and the BNB fees. [Details](specs/F03-domain-models-rules.md#result).
+- **F07 Metrics** (2026-12-07): `uv run pytest backend/tests/domain/metrics`. 75 tests, with NumPy cross-checks to 1e-9 on 1,000 realistic candles. Base-asset fee fix. [Details](specs/F07-metrics.md#result).
+- **F05 Account and wallets** (2026-12-07): `uv run pytest backend/tests/domain/test_account.py backend/tests/domain/test_wallet.py backend/tests/domain/test_f05_tester.py`. 153 tests; the OCO full-fill bug and the quote-buy gap were fixed in round 1. [Details](specs/F05-account-wallet.md#result).
+- **F08 Market data** (2026-12-07): `uv run pytest -m network` for real Binance downloads. 63 tests; 240/0/48 candle download checks against the live API. [Details](specs/F08-market-data.md#result).
