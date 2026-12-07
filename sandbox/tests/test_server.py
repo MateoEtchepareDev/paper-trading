@@ -51,13 +51,13 @@ async def open_session(port: int, code: str) -> Peer:
 
 
 async def test_buy_every_10_returns_exactly_ten_buys_for_100_candles(port: int) -> None:
-    peer = await open_session(port, "buy_every_10")
+    peer = await open_session(port, "builtin:buy_every_10")
     order_counts: list[int] = []
     for index in range(100):
         await peer.send(candle(index))
         reply = decode(await peer.receive())
         assert isinstance(reply, Orders)
-        order_counts.append(len(reply.orders))
+        order_counts.append(len(reply.intents))
     await peer.send(Close().to_dict())
     await peer.close()
 
@@ -66,7 +66,7 @@ async def test_buy_every_10_returns_exactly_ten_buys_for_100_candles(port: int) 
 
 
 async def test_echo_returns_no_orders(port: int) -> None:
-    peer = await open_session(port, "echo")
+    peer = await open_session(port, "builtin:echo")
     await peer.send(candle(0))
 
     assert decode(await peer.receive()) == Orders([])
@@ -75,7 +75,7 @@ async def test_echo_returns_no_orders(port: int) -> None:
 
 async def test_unknown_strategy_is_reported_and_server_keeps_serving(port: int) -> None:
     peer = await connect(port)
-    await peer.send(Load("s1", "nope", {}).to_dict())
+    await peer.send(Load("s1", "builtin:nope", {}).to_dict())
 
     reply = decode(await peer.receive())
     assert isinstance(reply, ErrorMessage)
@@ -84,7 +84,7 @@ async def test_unknown_strategy_is_reported_and_server_keeps_serving(port: int) 
         await peer.receive()
     await peer.close()
 
-    peer = await open_session(port, "echo")
+    peer = await open_session(port, "builtin:echo")
     await peer.send(candle(0))
     assert decode(await peer.receive()) == Orders([])
     await peer.close()
@@ -97,13 +97,13 @@ async def test_candle_before_load_is_protocol_order_error(port: int) -> None:
     reply = decode(await peer.receive())
     assert isinstance(reply, ErrorMessage)
     assert reply.code == "protocol_order"
-    await peer.send(Load("s1", "echo", {}).to_dict())
+    await peer.send(Load("s1", "builtin:echo", {}).to_dict())
     assert decode(await peer.receive()) == Ready("s1")
     await peer.close()
 
 
 async def test_unknown_message_type_is_protocol_order_error(port: int) -> None:
-    peer = await open_session(port, "echo")
+    peer = await open_session(port, "builtin:echo")
     await peer.send({"type": "bogus"})
 
     reply = decode(await peer.receive())
@@ -113,19 +113,19 @@ async def test_unknown_message_type_is_protocol_order_error(port: int) -> None:
 
 
 async def test_client_disconnect_mid_session_does_not_stop_server(port: int) -> None:
-    peer = await open_session(port, "buy_every_10")
+    peer = await open_session(port, "builtin:buy_every_10")
     await peer.send(candle(0))
     await peer.receive()
     await peer.close()
 
-    peer = await open_session(port, "echo")
+    peer = await open_session(port, "builtin:echo")
     await peer.send(candle(1))
     assert decode(await peer.receive()) == Orders([])
     await peer.close()
 
 
 async def test_malformed_candle_is_protocol_order_error_and_session_continues(port: int) -> None:
-    peer = await open_session(port, "echo")
+    peer = await open_session(port, "builtin:echo")
     bad = candle(0) | {"o": None}
     await peer.send(bad)
 
@@ -146,5 +146,5 @@ async def test_oversize_frame_header_is_protocol_frame_error(port: int) -> None:
     assert isinstance(reply, ErrorMessage)
     assert reply.code == "protocol_frame"
     writer.close()
-    peer = await open_session(port, "echo")
+    peer = await open_session(port, "builtin:echo")
     await peer.close()

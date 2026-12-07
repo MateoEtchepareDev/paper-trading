@@ -17,6 +17,7 @@ services:
     build:
       context: .
       dockerfile: sandbox/Dockerfile
+    restart: unless-stopped
     network_mode: none
     read_only: true
     cap_drop: [ALL]

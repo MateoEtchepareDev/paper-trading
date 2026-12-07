@@ -1,5 +1,6 @@
 import asyncio
 import contextlib
+from collections.abc import Sequence
 from typing import Any
 
 from pt_protocol.address import Address, TcpAddress, UnixAddress, parse_address
@@ -43,19 +44,39 @@ class SandboxClient:
         self._reader: asyncio.StreamReader | None = None
         self._writer: asyncio.StreamWriter | None = None
 
-    async def open(self, session_id: str, code: str, params: dict[str, Any]) -> None:
+    async def open(
+        self,
+        session_id: str,
+        code: str,
+        params: dict[str, Any],
+        *,
+        symbol: dict[str, Any] | None = None,
+        seed: int = 0,
+        limits: dict[str, Any] | None = None,
+        warmup: Sequence[dict[str, Any]] = (),
+    ) -> Ready:
         await self._connect()
-        await self._send(Load(session_id, code, params))
+        load = Load(
+            session_id,
+            code,
+            params,
+            symbol or {},
+            seed,
+            limits or {},
+            list(warmup),
+        )
+        await self._send(load)
         reply = await self._receive()
         if not isinstance(reply, Ready):
             raise SandboxError("protocol_order", f"expected ready, got {reply.type}")
+        return reply
 
-    async def send_candle(self, candle: Candle) -> list[dict[str, Any]]:
+    async def send_candle(self, candle: Candle) -> Orders:
         await self._send(candle)
         reply = await self._receive()
         if not isinstance(reply, Orders):
             raise SandboxError("protocol_order", f"expected orders, got {reply.type}")
-        return reply.orders
+        return reply
 
     async def close(self) -> None:
         writer, self._writer, self._reader = self._writer, None, None

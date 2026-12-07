@@ -1,6 +1,6 @@
 # F09 Strategy SDK, sandbox runner and strategy guide
 
-Status: todo. Requirements: R2, R9, R10. Depends on F02 (protocol, server) and F06 (intents, PortfolioView).
+Status: **done** (2026-12-07). Requirements: R2, R9, R10. Depends on F02 (protocol, server) and F06 (intents, PortfolioView).
 
 ## Goal
 
@@ -18,13 +18,14 @@ One simple, documented way to write a strategy that an LLM gets right on the fir
 ```python
 from pt_sdk import Strategy, Context
 
+
 class SmaCross(Strategy):
-    params = {"fast": 10, "slow": 30, "risk_pct": 95}   # defaults; types come from the defaults
-    warmup = 30                                          # candles needed before on_candle is called
+    params = {"fast": 10, "slow": 30, "risk_pct": 95}  # defaults; types come from the defaults
+    warmup = 30  # candles needed before on_candle is called
 
     def on_candle(self, ctx: Context) -> None:
-        fast = ctx.close[-self.p.fast:].mean()
-        slow = ctx.close[-self.p.slow:].mean()
+        fast = ctx.close[-self.p.fast :].mean()
+        slow = ctx.close[-self.p.slow :].mean()
         if fast > slow and ctx.position == 0:
             ctx.buy(percent=self.p.risk_pct)
         elif fast < slow and ctx.position > 0:
@@ -95,7 +96,45 @@ Unit tests run the runner as a subprocess on the host (TCP). On Windows, where `
 ## Progress
 
 - 2026-12-07: spec written. One builder started for both tasks (F06 tester running in parallel).
+- 2026-12-07: built. 548 tests pass, including 6 Docker tests; 1,521 candles per second in Docker for the SMA example (target 1,000). Builder choices:
+  - Built-in strategies use the `builtin:` prefix.
+  - The memory limit is measured after numpy and pandas are imported.
+  - The child's stdout is redirected, so a strategy's `print` cannot break the protocol.
+  - Local order ids are `s<n>`.
+- Lead noted that `percent` sells use the total base (including locked funds); the portfolio view needs `base_free` (added to the F10 scope). The lead fixed a type error in the F08 tester's file. Tester started.
+- 2026-12-07: tester wrote 4 strategies from the guide alone (EMA with pandas, a breakout with stops, DCA, a trailing exit), and all ran. Error messages give the right line and a hint. 32 tests added.
+- Bugs found:
+  - stop + take_profit in one call dropped the stop silently.
+  - `maker=True` with a stop made a LIMIT_MAKER with a stray stop.
+  - A wrong tif error message.
+- Guide gaps: fill dict keys, exits, minimum sizes.
+- Lead decision: stop + take_profit in one call = an OCO intent.
+- Fix round 1 sent to the builder: the 3 bugs, sizes below the minimum give `order_args`, the class line for `strategy_no_class`, a/an grammar, and the guide sections.
+- 2026-12-07: fix round 1 done (13 regression tests). Docker 8/8, 1,562 candles per second. The lead switched `percent` sells to the free base (`ctx.position_free`, fed by F10's `base_free`) and updated the guide. Done.
 
 ## Result
 
-_Not finished._
+**Finished:** 2026-12-07.
+
+**How to test it:**
+
+```
+uv run pytest sandbox/tests protocol/tests backend/tests/adapters
+uv run pytest -m docker            # limits in the real container and throughput, ~1 to 8 min
+```
+
+**How it was tested:**
+
+- Builder tests for every acceptance criterion, plus 32 tester tests.
+- The tester wrote 4 strategies as an LLM would, from the guide alone (EMA with pandas, a breakout with stops, DCA with `quote=50`, a trailing exit with an activation stop). All loaded and produced valid intents.
+- Every error code was triggered, with the right line and a hint. Examples: `import_not_allowed | line 3 | import of 'requests' is not allowed`, and `strategy_params | unknown parameter 'fsat'` with the hint "known parameters: fast, ratio".
+- Limits: an infinite loop is stopped within the timeout, and a 2 GB allocation gives `strategy_memory` in Docker; a new session works after each. The same seed gives the same results. No look-ahead in the arrays or `ctx.df()`. `print()` is safe. State and logs (capped at 200) work.
+- Fix round 1 (13 regression tests): stop + take_profit in one call is now an OCO intent (it used to drop the stop), `maker=True` with stops is rejected, the tif message is fixed, sizes below `min_qty`/`min_notional` give `order_args` with the smallest valid quantity, `strategy_no_class` gives the class line, a/an grammar is fixed, and the guide has sections on fill keys, exits and minimum orders.
+- Speed: 1,521 to 1,562 candles per second for the SMA example over 8,760 candles in Docker (target 1,000).
+
+**Known limits and notes:**
+
+- On Windows the memory limit is not applied (no `resource` module). It is covered in Docker, which is where users run it.
+- The import guard is a correctness aid. The container is the security boundary.
+- Built-in test strategies use the `builtin:` prefix.
+- The guide is 1,731 words.
