@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 from papertrading.application.ports import TIMEFRAME_MS, RunQuery, RunRow
 from papertrading.domain.engine.step import EquityPoint
 from papertrading.domain.errors import DomainError, ErrorInfo
+from papertrading.domain.guard.warnings import Notice
 from papertrading.domain.metrics.report import Metrics
 from papertrading.domain.metrics.round_trips import RoundTrip
 from papertrading.domain.models import Fill, Order
@@ -114,6 +115,7 @@ class RunRecord:
     rejected: list[ErrorInfo] = field(default_factory=list[ErrorInfo])
     logs: list[str] = field(default_factory=list[str])
     warnings: list[str] = field(default_factory=list[str])
+    notices: list[Notice] = field(default_factory=list[Notice])
     error: ErrorInfo | None = None
     timings: dict[str, int] = field(default_factory=dict[str, int])
 
@@ -195,6 +197,7 @@ def validate_query(query: RunQuery) -> None:
 class Comparison:
     records: list[RunRecord]
     differences: list[str]
+    difference_items: list["Difference"]
     best_by_sharpe: str | None
 
 
@@ -215,24 +218,47 @@ class CompareRuns:
             if record is None:
                 raise run_not_found(run_id)
             records.append(record)
-        return Comparison(records, differences(records), best_by_sharpe(records))
+        return Comparison(
+            records,
+            differences(records),
+            difference_items(records),
+            best_by_sharpe(records),
+        )
+
+
+@dataclass(frozen=True)
+class Difference:
+    field: str
+    values: dict[str, str]  # run id to the request's value, as text
+
+
+DIFFERENCE_CHECKS: list[tuple[str, Callable[[BacktestRequest], object]]] = [
+    ("code", lambda q: code_hash(q.code)),
+    ("params", lambda q: json.dumps(dict(q.params), sort_keys=True, default=str)),
+    ("period", lambda q: (q.start, q.end)),
+    ("symbol", lambda q: q.symbol),
+    ("timeframe", lambda q: q.timeframe),
+    ("settings", lambda q: (q.initial_quote, q.slippage_bps, q.max_volume_pct, q.seed)),
+]
+
+
+def difference_items(records: Sequence[RunRecord]) -> list[Difference]:
+    """The request fields that differ across the runs, with each run's value for them."""
+    found: list[Difference] = []
+    for label, key in DIFFERENCE_CHECKS:
+        if len({key(record.request) for record in records}) > 1:
+            values = {record.run_id: _text(key(record.request)) for record in records}
+            found.append(Difference(label, values))
+    return found
+
+
+def _text(value: object) -> str:
+    return ", ".join(str(part) for part in value) if isinstance(value, tuple) else str(value)
 
 
 def differences(records: Sequence[RunRecord]) -> list[str]:
     """Which parts of the requests are not the same across the runs."""
-    checks: list[tuple[str, Callable[[BacktestRequest], object]]] = [
-        ("code", lambda q: code_hash(q.code)),
-        ("params", lambda q: json.dumps(dict(q.params), sort_keys=True, default=str)),
-        ("period", lambda q: (q.start, q.end)),
-        ("symbol", lambda q: q.symbol),
-        ("timeframe", lambda q: q.timeframe),
-        (
-            "settings",
-            lambda q: (q.initial_quote, q.slippage_bps, q.max_volume_pct, q.seed),
-        ),
-    ]
-    requests = [record.request for record in records]
-    return [label for label, key in checks if len({key(q) for q in requests}) > 1]
+    return [item.field for item in difference_items(records)]
 
 
 def best_by_sharpe(records: Sequence[RunRecord]) -> str | None:

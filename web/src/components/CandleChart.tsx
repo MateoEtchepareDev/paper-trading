@@ -19,7 +19,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useCandles } from "../api/trading";
-import type { Fill, Order } from "../api/types";
+import type { Fill } from "../api/types";
 import { useTheme } from "../theme/useTheme";
 import { Tabs } from "./Tabs";
 
@@ -59,14 +59,32 @@ function barTime(ms: number, timeframe: Timeframe): UTCTimestamp {
   return ((Math.floor(ms / step) * step) / 1000) as UTCTimestamp;
 }
 
+/* A horizontal line at a price (a stop level or an open order), drawn with the theme colours. */
+export interface ChartLevel {
+  price: number;
+  title: string;
+  tone: "up" | "down";
+}
+
+/* The fields of an order the chart needs: the symbol, side, type, and the prices it is placed at. */
+export interface OpenOrder {
+  symbol: string;
+  side: string;
+  type: string;
+  price: string | null;
+  stop_price: string | null;
+}
+
 export function CandleChart({
   symbol,
   fills,
   openOrders,
+  levels = [],
 }: {
   symbol: string;
   fills: Fill[];
-  openOrders: Order[];
+  openOrders: readonly OpenOrder[];
+  levels?: readonly ChartLevel[];
 }) {
   const { t } = useTranslation();
   const { theme } = useTheme();
@@ -78,6 +96,7 @@ export function CandleChart({
   const volumeSeries = useRef<ISeriesApi<"Histogram"> | null>(null);
   const markers = useRef<ISeriesMarkersPluginApi<Time> | null>(null);
   const lines = useRef<IPriceLine[]>([]);
+  const levelLines = useRef<IPriceLine[]>([]);
 
   useEffect(() => {
     const node = container.current;
@@ -213,8 +232,36 @@ export function CandleChart({
         }),
       ];
     });
-    container.current?.setAttribute("data-price-lines", String(lines.current.length));
+    container.current?.setAttribute(
+      "data-price-lines",
+      String(lines.current.length + levelLines.current.length),
+    );
   }, [openOrders, symbol, t]);
+
+  useEffect(() => {
+    const series = candlesSeries.current;
+    if (series === null) {
+      return;
+    }
+    for (const line of levelLines.current) {
+      series.removePriceLine(line);
+    }
+    const palette = readPalette();
+    levelLines.current = levels.map((level) =>
+      series.createPriceLine({
+        price: level.price,
+        color: level.tone === "up" ? palette.up : palette.down,
+        lineWidth: 1,
+        lineStyle: 0,
+        axisLabelVisible: true,
+        title: level.title,
+      }),
+    );
+    container.current?.setAttribute(
+      "data-price-lines",
+      String(lines.current.length + levelLines.current.length),
+    );
+  }, [levels]);
 
   return (
     <section className="chart-card" aria-labelledby="chart-title">

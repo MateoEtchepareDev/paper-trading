@@ -14,7 +14,7 @@ from papertrading.application.runs import (
     run_not_found,
 )
 from papertrading.domain.errors import DomainError, ErrorInfo
-from papertrading.domain.guard.warnings import look_warning
+from papertrading.domain.guard.warnings import Notice, look_notice
 
 
 @dataclass(frozen=True)
@@ -24,6 +24,7 @@ class HoldoutCheck:
     cutoff: int
     looks: int
     warnings: list[str]
+    notices: list[Notice]
 
 
 def _holdout_off() -> DomainError:
@@ -98,9 +99,10 @@ class ValidateOnHoldout:
         if holdout.error is not None:
             raise DomainError(holdout.error)
         looks = self._guard.record_look(req, cutoff, run_id, holdout.run_id)
-        warnings = [w for w in [look_warning(looks)] if w is not None]
-        warnings.extend(holdout.warnings)
-        return HoldoutCheck(source, holdout, cutoff, looks, warnings)
+        notices = [n for n in [look_notice(looks)] if n is not None]
+        notices.extend(holdout.notices)
+        warnings = [notice.message for notice in notices]
+        return HoldoutCheck(source, holdout, cutoff, looks, warnings, notices)
 
     def _latest_open(self, symbol: str, timeframe: str) -> int | None:
         stored = self._market.stored_range(symbol, timeframe)

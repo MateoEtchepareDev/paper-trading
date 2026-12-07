@@ -252,6 +252,13 @@
             ],
             "title": "Best By Sharpe"
           },
+          "difference_items": {
+            "items": {
+              "$ref": "#/components/schemas/DifferenceOut"
+            },
+            "title": "Difference Items",
+            "type": "array"
+          },
           "differences": {
             "items": {
               "type": "string"
@@ -270,6 +277,7 @@
         "required": [
           "runs",
           "differences",
+          "difference_items",
           "best_by_sharpe"
         ],
         "title": "CompareOut",
@@ -467,6 +475,27 @@
         "title": "DatasetOut",
         "type": "object"
       },
+      "DifferenceOut": {
+        "properties": {
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "values": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Values",
+            "type": "object"
+          }
+        },
+        "required": [
+          "field",
+          "values"
+        ],
+        "title": "DifferenceOut",
+        "type": "object"
+      },
       "DownloadIn": {
         "additionalProperties": false,
         "properties": {
@@ -569,6 +598,13 @@
       },
       "EquityOut": {
         "properties": {
+          "benchmark": {
+            "items": {
+              "$ref": "#/components/schemas/EquityPoint"
+            },
+            "title": "Benchmark",
+            "type": "array"
+          },
           "points": {
             "items": {
               "$ref": "#/components/schemas/EquityPoint"
@@ -588,7 +624,8 @@
         "required": [
           "run_id",
           "total",
-          "points"
+          "points",
+          "benchmark"
         ],
         "title": "EquityOut",
         "type": "object"
@@ -821,6 +858,91 @@
         "title": "FillsPage",
         "type": "object"
       },
+      "GuardOut": {
+        "properties": {
+          "attempts": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempts"
+          },
+          "deflated_sharpe": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deflated Sharpe"
+          },
+          "holdout": {
+            "title": "Holdout",
+            "type": "string"
+          },
+          "psr": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Psr"
+          },
+          "return_ci_high_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return Ci High Pct"
+          },
+          "return_ci_low_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return Ci Low Pct"
+          },
+          "t_stat": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "T Stat"
+          }
+        },
+        "required": [
+          "holdout",
+          "attempts",
+          "deflated_sharpe",
+          "psr",
+          "t_stat",
+          "return_ci_low_pct",
+          "return_ci_high_pct"
+        ],
+        "title": "GuardOut",
+        "type": "object"
+      },
       "GuideOut": {
         "properties": {
           "examples": {
@@ -915,6 +1037,13 @@
             "title": "Looks",
             "type": "integer"
           },
+          "notices": {
+            "items": {
+              "$ref": "#/components/schemas/NoticeOut"
+            },
+            "title": "Notices",
+            "type": "array"
+          },
           "run_id": {
             "title": "Run Id",
             "type": "string"
@@ -934,7 +1063,8 @@
           "looks",
           "in_sample",
           "holdout",
-          "warnings"
+          "warnings",
+          "notices"
         ],
         "title": "HoldoutOut",
         "type": "object"
@@ -1171,6 +1301,39 @@
             "title": "Status",
             "type": "string"
           },
+          "stop_above": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stop Above"
+          },
+          "stop_below": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stop Below"
+          },
+          "stop_loss_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stop Loss Pct"
+          },
           "stop_reason": {
             "anyOf": [
               {
@@ -1193,6 +1356,17 @@
             "title": "Symbol",
             "type": "string"
           },
+          "take_profit_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Take Profit Pct"
+          },
           "timeframe": {
             "title": "Timeframe",
             "type": "string"
@@ -1211,6 +1385,10 @@
           "created",
           "ended",
           "start_value",
+          "stop_loss_pct",
+          "take_profit_pct",
+          "stop_below",
+          "stop_above",
           "current_value",
           "return_pct",
           "realized",
@@ -1372,6 +1550,423 @@
           "asks"
         ],
         "title": "MarketOut",
+        "type": "object"
+      },
+      "Metrics": {
+        "properties": {
+          "alpha_annual_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alpha Annual Pct"
+          },
+          "annual_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Annual Return Pct"
+          },
+          "annual_volatility_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Annual Volatility Pct"
+          },
+          "attempts": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempts"
+          },
+          "bars": {
+            "title": "Bars",
+            "type": "integer"
+          },
+          "beta": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Beta"
+          },
+          "buy_and_hold_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Buy And Hold Return Pct"
+          },
+          "calmar": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calmar"
+          },
+          "correlation": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Correlation"
+          },
+          "deflated_sharpe": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deflated Sharpe"
+          },
+          "end_time": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Time"
+          },
+          "fees_paid": {
+            "title": "Fees Paid",
+            "type": "number"
+          },
+          "final_equity": {
+            "title": "Final Equity",
+            "type": "number"
+          },
+          "gross_loss": {
+            "title": "Gross Loss",
+            "type": "number"
+          },
+          "gross_profit": {
+            "title": "Gross Profit",
+            "type": "number"
+          },
+          "kurtosis": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kurtosis"
+          },
+          "max_drawdown_duration_bars": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Drawdown Duration Bars"
+          },
+          "max_drawdown_duration_days": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Drawdown Duration Days"
+          },
+          "max_drawdown_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Drawdown Pct"
+          },
+          "max_position_qty": {
+            "title": "Max Position Qty",
+            "type": "number"
+          },
+          "max_position_value": {
+            "title": "Max Position Value",
+            "type": "number"
+          },
+          "max_run_up_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Run Up Pct"
+          },
+          "monthly_returns": {
+            "items": {
+              "$ref": "#/components/schemas/MonthReturn"
+            },
+            "title": "Monthly Returns",
+            "type": "array"
+          },
+          "net_profit": {
+            "title": "Net Profit",
+            "type": "number"
+          },
+          "net_without_outliers": {
+            "title": "Net Without Outliers",
+            "type": "number"
+          },
+          "open_round_trip": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoundTrip"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "outlier_pnl": {
+            "title": "Outlier Pnl",
+            "type": "number"
+          },
+          "outlier_share_of_net_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outlier Share Of Net Pct"
+          },
+          "outlier_trades": {
+            "title": "Outlier Trades",
+            "type": "integer"
+          },
+          "psr": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Psr"
+          },
+          "return_ci_high_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return Ci High Pct"
+          },
+          "return_ci_low_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return Ci Low Pct"
+          },
+          "sharpe": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sharpe"
+          },
+          "sharpe_per_period": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sharpe Per Period"
+          },
+          "skew": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skew"
+          },
+          "sortino": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sortino"
+          },
+          "start_time": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Time"
+          },
+          "t_stat": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "T Stat"
+          },
+          "time_in_market_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time In Market Pct"
+          },
+          "total_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Return Pct"
+          },
+          "trades_all": {
+            "$ref": "#/components/schemas/TradeStats"
+          },
+          "trades_long": {
+            "$ref": "#/components/schemas/TradeStats"
+          },
+          "trades_short": {
+            "$ref": "#/components/schemas/TradeStats"
+          },
+          "yearly_returns": {
+            "items": {
+              "$ref": "#/components/schemas/YearReturn"
+            },
+            "title": "Yearly Returns",
+            "type": "array"
+          }
+        },
+        "required": [
+          "total_return_pct",
+          "final_equity",
+          "annual_return_pct",
+          "buy_and_hold_return_pct",
+          "gross_profit",
+          "gross_loss",
+          "net_profit",
+          "fees_paid",
+          "max_run_up_pct",
+          "monthly_returns",
+          "yearly_returns",
+          "annual_volatility_pct",
+          "max_drawdown_pct",
+          "max_drawdown_duration_bars",
+          "max_drawdown_duration_days",
+          "sharpe",
+          "sortino",
+          "calmar",
+          "trades_all",
+          "trades_long",
+          "trades_short",
+          "time_in_market_pct",
+          "max_position_qty",
+          "max_position_value",
+          "outlier_trades",
+          "outlier_pnl",
+          "outlier_share_of_net_pct",
+          "net_without_outliers",
+          "alpha_annual_pct",
+          "beta",
+          "correlation",
+          "open_round_trip",
+          "bars",
+          "start_time",
+          "end_time"
+        ],
+        "title": "Metrics",
         "type": "object"
       },
       "MetricsOut": {
@@ -1580,6 +2175,65 @@
           "return_ci_high_pct"
         ],
         "title": "MetricsOut",
+        "type": "object"
+      },
+      "MonthReturn": {
+        "properties": {
+          "month": {
+            "title": "Month",
+            "type": "integer"
+          },
+          "return_pct": {
+            "title": "Return Pct",
+            "type": "number"
+          },
+          "year": {
+            "title": "Year",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "year",
+          "month",
+          "return_pct"
+        ],
+        "title": "MonthReturn",
+        "type": "object"
+      },
+      "NoticeOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "values": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            },
+            "title": "Values",
+            "type": "object"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "values"
+        ],
+        "title": "NoticeOut",
         "type": "object"
       },
       "Order": {
@@ -2033,6 +2687,47 @@
         "title": "PublicTradeOut",
         "type": "object"
       },
+      "ReportOut": {
+        "properties": {
+          "guard": {
+            "$ref": "#/components/schemas/GuardOut"
+          },
+          "metrics": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Metrics"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "notices": {
+            "items": {
+              "$ref": "#/components/schemas/NoticeOut"
+            },
+            "title": "Notices",
+            "type": "array"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "status",
+          "metrics",
+          "guard",
+          "notices"
+        ],
+        "title": "ReportOut",
+        "type": "object"
+      },
       "RequestOut": {
         "properties": {
           "code": {
@@ -2415,6 +3110,13 @@
               }
             ]
           },
+          "notices": {
+            "items": {
+              "$ref": "#/components/schemas/NoticeOut"
+            },
+            "title": "Notices",
+            "type": "array"
+          },
           "quote_asset": {
             "title": "Quote Asset",
             "type": "string"
@@ -2458,6 +3160,7 @@
           "quote_asset",
           "fingerprint",
           "warnings",
+          "notices",
           "error",
           "metrics",
           "request"
@@ -2941,6 +3644,119 @@
         "title": "StopOut",
         "type": "object"
       },
+      "StoredCandleOut": {
+        "properties": {
+          "close": {
+            "title": "Close",
+            "type": "string"
+          },
+          "high": {
+            "title": "High",
+            "type": "string"
+          },
+          "low": {
+            "title": "Low",
+            "type": "string"
+          },
+          "open": {
+            "title": "Open",
+            "type": "string"
+          },
+          "time": {
+            "title": "Time",
+            "type": "integer"
+          },
+          "volume": {
+            "title": "Volume",
+            "type": "string"
+          }
+        },
+        "required": [
+          "time",
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume"
+        ],
+        "title": "StoredCandleOut",
+        "type": "object"
+      },
+      "StoredCandlesOut": {
+        "properties": {
+          "candles": {
+            "items": {
+              "$ref": "#/components/schemas/StoredCandleOut"
+            },
+            "title": "Candles",
+            "type": "array"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "end": {
+            "title": "End",
+            "type": "integer"
+          },
+          "exchange": {
+            "title": "Exchange",
+            "type": "string"
+          },
+          "holdout_cutoff": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Holdout Cutoff"
+          },
+          "requested_timeframe": {
+            "title": "Requested Timeframe",
+            "type": "string"
+          },
+          "resampled_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resampled From"
+          },
+          "start": {
+            "title": "Start",
+            "type": "integer"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "timeframe": {
+            "title": "Timeframe",
+            "type": "string"
+          }
+        },
+        "required": [
+          "exchange",
+          "symbol",
+          "timeframe",
+          "requested_timeframe",
+          "resampled_from",
+          "start",
+          "end",
+          "holdout_cutoff",
+          "count",
+          "candles"
+        ],
+        "title": "StoredCandlesOut",
+        "type": "object"
+      },
       "StrategyDetailOut": {
         "properties": {
           "code": {
@@ -3167,6 +3983,168 @@
         "title": "TimeInForce",
         "type": "string"
       },
+      "TradeStats": {
+        "properties": {
+          "avg_bars_in_losses": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Bars In Losses"
+          },
+          "avg_bars_in_wins": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Bars In Wins"
+          },
+          "avg_loss": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Loss"
+          },
+          "avg_win": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Win"
+          },
+          "expectancy": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expectancy"
+          },
+          "largest_loss": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Largest Loss"
+          },
+          "largest_loss_pct_of_gross_loss": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Largest Loss Pct Of Gross Loss"
+          },
+          "largest_win": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Largest Win"
+          },
+          "largest_win_pct_of_gross_profit": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Largest Win Pct Of Gross Profit"
+          },
+          "profit_factor": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profit Factor"
+          },
+          "trades": {
+            "title": "Trades",
+            "type": "integer"
+          },
+          "win_loss_ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Win Loss Ratio"
+          },
+          "win_rate_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Win Rate Pct"
+          },
+          "worst_losing_streak": {
+            "title": "Worst Losing Streak",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "trades",
+          "win_rate_pct",
+          "avg_win",
+          "avg_loss",
+          "win_loss_ratio",
+          "profit_factor",
+          "expectancy",
+          "largest_win",
+          "largest_loss",
+          "largest_win_pct_of_gross_profit",
+          "largest_loss_pct_of_gross_loss",
+          "avg_bars_in_wins",
+          "avg_bars_in_losses",
+          "worst_losing_streak"
+        ],
+        "title": "TradeStats",
+        "type": "object"
+      },
       "TradesPage": {
         "properties": {
           "items": {
@@ -3389,6 +4367,24 @@
         "title": "WebhookOut",
         "type": "object"
       },
+      "YearReturn": {
+        "properties": {
+          "return_pct": {
+            "title": "Return Pct",
+            "type": "number"
+          },
+          "year": {
+            "title": "Year",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "year",
+          "return_pct"
+        ],
+        "title": "YearReturn",
+        "type": "object"
+      },
       "papertrading__adapters__inbound__rest__routes__events__EventOut": {
         "properties": {
           "data": {
@@ -3556,6 +4552,10 @@
             "title": "Symbol",
             "type": "string"
           },
+          "time": {
+            "title": "Time",
+            "type": "integer"
+          },
           "type": {
             "title": "Type",
             "type": "string"
@@ -3567,6 +4567,7 @@
           "type",
           "status",
           "symbol",
+          "time",
           "orig_qty",
           "executed_qty",
           "price",
@@ -3953,6 +4954,88 @@
           }
         },
         "summary": "Stored candle datasets"
+      }
+    },
+    "/api/data/candles": {
+      "get": {
+        "operationId": "stored_candles_api_data_candles_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "title": "Symbol",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "timeframe",
+            "required": true,
+            "schema": {
+              "title": "Timeframe",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "start",
+            "required": true,
+            "schema": {
+              "title": "Start",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "end",
+            "required": true,
+            "schema": {
+              "title": "End",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "exchange",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Exchange"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoredCandlesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stored candles for a chart; resampled above 20,000; holdout data never returned"
       }
     },
     "/api/data/download": {
@@ -5402,7 +6485,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Equity curve of a run, downsampled to a number of points"
+        "summary": "Equity curve of a run and the buy-and-hold benchmark, downsampled"
       }
     },
     "/api/runs/{run_id}/fills": {
@@ -5628,6 +6711,45 @@
           }
         },
         "summary": "Orders of a run, paged"
+      }
+    },
+    "/api/runs/{run_id}/report": {
+      "get": {
+        "operationId": "get_report_api_runs__run_id__report_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Full metrics of a run (all groups, long and short) and its guard block"
       }
     },
     "/api/runs/{run_id}/trades": {

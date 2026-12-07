@@ -19,6 +19,7 @@ from papertrading.application.runs import (
 )
 from papertrading.domain.engine.step import EquityPoint
 from papertrading.domain.errors import ErrorInfo
+from papertrading.domain.guard.warnings import Notice
 from papertrading.domain.metrics.report import Metrics
 from papertrading.domain.metrics.returns import MonthReturn, YearReturn
 from papertrading.domain.metrics.round_trips import RoundTrip
@@ -157,6 +158,7 @@ def encode_details(record: RunRecord) -> bytes:
         "fills": [asdict(fill) for fill in record.fills],
         "rejected": [asdict(info) for info in record.rejected],
         "logs": list(record.logs),
+        "notices": [asdict(notice) for notice in record.notices],
     }
     return zlib.compress(json.dumps(payload, default=str).encode("utf-8"))
 
@@ -281,6 +283,10 @@ def record_from(
         rejected=[_error_from(item) for item in details["rejected"]],
         logs=list(details["logs"]),
         warnings=list(json.loads(columns["warnings"])),
+        notices=[
+            Notice(code=item["code"], message=item["message"], values=dict(item["values"]))
+            for item in details.get("notices", [])
+        ],
         error=None if error is None else _error_from(json.loads(error)),
         timings=dict(json.loads(columns["timings"])),
     )

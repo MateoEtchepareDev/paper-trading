@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -7,8 +8,16 @@ import { defineConfig, devices } from "@playwright/test";
    temporary data directory, and a host sandbox that the backend's live runs use. Playwright stops
    both processes when the run ends. */
 const repo = resolve(process.cwd(), "..");
-const port = process.env.PT_E2E_PORT ?? String(20000 + Math.floor(Math.random() * 20000));
-const sandboxPort = process.env.PT_E2E_SANDBOX_PORT ?? String(40000 + Math.floor(Math.random() * 20000));
+/* Ask the OS for a free port (bind to 0). Random numbers could land in Windows' excluded port
+   ranges (netsh interface ipv4 show excludedportrange), which fail with WinError 10013. */
+function freePort(): string {
+  const script =
+    "const s=require('net').createServer();s.listen(0,'127.0.0.1',()=>{process.stdout.write(String(s.address().port));s.close()})";
+  return execFileSync(process.execPath, ["-e", script], { encoding: "utf8" }).trim();
+}
+
+const port = process.env.PT_E2E_PORT ?? freePort();
+const sandboxPort = process.env.PT_E2E_SANDBOX_PORT ?? freePort();
 const dataDir = process.env.PT_E2E_DATA ?? mkdtempSync(join(tmpdir(), "pt-e2e-"));
 process.env.PT_E2E_PORT = port;
 process.env.PT_E2E_SANDBOX_PORT = sandboxPort;
@@ -21,6 +30,7 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   reporter: [["list"]],
+  globalSetup: "./e2e/support/global-setup.ts",
   use: { baseURL, trace: "off" },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: [

@@ -695,3 +695,156 @@ td.empty {
 .sort-mark.descending::after {
   content: "▼";
 }
+
+/* Research pages (F20): code view, metric tables, forms and charts. Colours come from the tokens. */
+.research-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 12px;
+  align-items: start;
+  margin-bottom: 12px;
+}
+
+.research-form {
+  max-width: 480px;
+}
+
+.research-chart {
+  margin: 0 0 12px;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 16px;
+  margin: 8px 0 12px;
+}
+
+.facts dt {
+  color: var(--dim);
+}
+
+.facts dd {
+  margin: 0;
+}
+
+.metric-groups {
+  display: grid;
+  gap: 12px;
+}
+
+.metric-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.metric-table caption {
+  text-align: start;
+}
+
+.metric-table th,
+.metric-table td {
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--line);
+  text-align: start;
+}
+
+.metric-table td.num {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.guard-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 12px;
+  margin: 0 0 8px;
+}
+
+.guard-facts dd {
+  margin: 0;
+}
+
+.guard-warnings {
+  color: var(--down);
+}
+
+.code-view {
+  overflow: auto;
+  max-height: 480px;
+  padding: 8px 0;
+  background: var(--raise);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 13px;
+}
+
+.code-view pre {
+  margin: 0;
+}
+
+.code-line {
+  display: block;
+  white-space: pre;
+  padding: 0 12px 0 0;
+}
+
+.code-number {
+  display: inline-block;
+  min-width: 3em;
+  margin-right: 12px;
+  padding-right: 8px;
+  text-align: end;
+  color: var(--dim);
+  border-right: 1px solid var(--line);
+  user-select: none;
+}
+
+.tok-keyword {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.tok-string {
+  color: var(--up);
+}
+
+.tok-comment {
+  color: var(--dim);
+  font-style: italic;
+}
+
+.tok-number {
+  color: var(--down);
+}
+
+.tok-name {
+  color: var(--text);
+}
+
+tr.clickable {
+  cursor: pointer;
+}
+
+td.best {
+  font-weight: 700;
+  color: var(--up);
+}
+
+.research-differences mark {
+  background: var(--raise);
+  color: var(--text);
+}
+
+.log-lines {
+  padding-left: 0;
+  list-style: none;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 13px;
+}
+
+.log-lines li {
+  padding: 2px 0;
+  border-bottom: 1px solid var(--line);
+}

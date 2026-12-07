@@ -73,6 +73,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/data/candles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Stored candles for a chart; resampled above 20,000; holdout data never returned */
+        get: operations["stored_candles_api_data_candles_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/data/download": {
         parameters: {
             query?: never;
@@ -476,7 +493,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Equity curve of a run, downsampled to a number of points */
+        /** Equity curve of a run and the buy-and-hold benchmark, downsampled */
         get: operations["get_equity_api_runs__run_id__equity_get"];
         put?: never;
         post?: never;
@@ -546,6 +563,23 @@ export interface paths {
         };
         /** Orders of a run, paged */
         get: operations["get_orders_api_runs__run_id__orders_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/runs/{run_id}/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Full metrics of a run (all groups, long and short) and its guard block */
+        get: operations["get_report_api_runs__run_id__report_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -970,6 +1004,8 @@ export interface components {
         CompareOut: {
             /** Best By Sharpe */
             best_by_sharpe: string | null;
+            /** Difference Items */
+            difference_items: components["schemas"]["DifferenceOut"][];
             /** Differences */
             differences: string[];
             /** Runs */
@@ -1026,6 +1062,15 @@ export interface components {
             /** Timeframe */
             timeframe: string;
         };
+        /** DifferenceOut */
+        DifferenceOut: {
+            /** Field */
+            field: string;
+            /** Values */
+            values: {
+                [key: string]: string;
+            };
+        };
         /** DownloadIn */
         DownloadIn: {
             /** End */
@@ -1058,6 +1103,8 @@ export interface components {
         };
         /** EquityOut */
         EquityOut: {
+            /** Benchmark */
+            benchmark: components["schemas"]["EquityPoint"][];
             /** Points */
             points: components["schemas"]["EquityPoint"][];
             /** Run Id */
@@ -1150,6 +1197,23 @@ export interface components {
             /** Total */
             total: number;
         };
+        /** GuardOut */
+        GuardOut: {
+            /** Attempts */
+            attempts: number | null;
+            /** Deflated Sharpe */
+            deflated_sharpe: number | null;
+            /** Holdout */
+            holdout: string;
+            /** Psr */
+            psr: number | null;
+            /** Return Ci High Pct */
+            return_ci_high_pct: number | null;
+            /** Return Ci Low Pct */
+            return_ci_low_pct: number | null;
+            /** T Stat */
+            t_stat: number | null;
+        };
         /** GuideOut */
         GuideOut: {
             /** Examples */
@@ -1182,6 +1246,8 @@ export interface components {
             in_sample: components["schemas"]["MetricsOut"] | null;
             /** Looks */
             looks: number;
+            /** Notices */
+            notices: components["schemas"]["NoticeOut"][];
             /** Run Id */
             run_id: string;
             /** Warnings */
@@ -1264,12 +1330,20 @@ export interface components {
             start_value: string;
             /** Status */
             status: string;
+            /** Stop Above */
+            stop_above: string | null;
+            /** Stop Below */
+            stop_below: string | null;
+            /** Stop Loss Pct */
+            stop_loss_pct: string | null;
             /** Stop Reason */
             stop_reason: string | null;
             /** Stops */
             stops: string[];
             /** Symbol */
             symbol: string;
+            /** Take Profit Pct */
+            take_profit_pct: string | null;
             /** Timeframe */
             timeframe: string;
             /** Unrealized */
@@ -1322,6 +1396,93 @@ export interface components {
             /** Tick Size */
             tick_size: string;
         };
+        /** Metrics */
+        Metrics: {
+            /** Alpha Annual Pct */
+            alpha_annual_pct: number | null;
+            /** Annual Return Pct */
+            annual_return_pct: number | null;
+            /** Annual Volatility Pct */
+            annual_volatility_pct: number | null;
+            /** Attempts */
+            attempts?: number | null;
+            /** Bars */
+            bars: number;
+            /** Beta */
+            beta: number | null;
+            /** Buy And Hold Return Pct */
+            buy_and_hold_return_pct: number | null;
+            /** Calmar */
+            calmar: number | null;
+            /** Correlation */
+            correlation: number | null;
+            /** Deflated Sharpe */
+            deflated_sharpe?: number | null;
+            /** End Time */
+            end_time: number | null;
+            /** Fees Paid */
+            fees_paid: number;
+            /** Final Equity */
+            final_equity: number;
+            /** Gross Loss */
+            gross_loss: number;
+            /** Gross Profit */
+            gross_profit: number;
+            /** Kurtosis */
+            kurtosis?: number | null;
+            /** Max Drawdown Duration Bars */
+            max_drawdown_duration_bars: number | null;
+            /** Max Drawdown Duration Days */
+            max_drawdown_duration_days: number | null;
+            /** Max Drawdown Pct */
+            max_drawdown_pct: number | null;
+            /** Max Position Qty */
+            max_position_qty: number;
+            /** Max Position Value */
+            max_position_value: number;
+            /** Max Run Up Pct */
+            max_run_up_pct: number | null;
+            /** Monthly Returns */
+            monthly_returns: components["schemas"]["MonthReturn"][];
+            /** Net Profit */
+            net_profit: number;
+            /** Net Without Outliers */
+            net_without_outliers: number;
+            open_round_trip: components["schemas"]["RoundTrip"] | null;
+            /** Outlier Pnl */
+            outlier_pnl: number;
+            /** Outlier Share Of Net Pct */
+            outlier_share_of_net_pct: number | null;
+            /** Outlier Trades */
+            outlier_trades: number;
+            /** Psr */
+            psr?: number | null;
+            /** Return Ci High Pct */
+            return_ci_high_pct?: number | null;
+            /** Return Ci Low Pct */
+            return_ci_low_pct?: number | null;
+            /** Sharpe */
+            sharpe: number | null;
+            /** Sharpe Per Period */
+            sharpe_per_period?: number | null;
+            /** Skew */
+            skew?: number | null;
+            /** Sortino */
+            sortino: number | null;
+            /** Start Time */
+            start_time: number | null;
+            /** T Stat */
+            t_stat?: number | null;
+            /** Time In Market Pct */
+            time_in_market_pct: number | null;
+            /** Total Return Pct */
+            total_return_pct: number | null;
+            trades_all: components["schemas"]["TradeStats"];
+            trades_long: components["schemas"]["TradeStats"];
+            trades_short: components["schemas"]["TradeStats"];
+            /** Yearly Returns */
+            yearly_returns: components["schemas"]["YearReturn"][];
+        };
         /** MetricsOut */
         MetricsOut: {
             /** Annual Return Pct */
@@ -1362,6 +1523,26 @@ export interface components {
             total_return_pct: number | null;
             /** Win Rate Pct */
             win_rate_pct: number | null;
+        };
+        /** MonthReturn */
+        MonthReturn: {
+            /** Month */
+            month: number;
+            /** Return Pct */
+            return_pct: number;
+            /** Year */
+            year: number;
+        };
+        /** NoticeOut */
+        NoticeOut: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+            /** Values */
+            values: {
+                [key: string]: number | string;
+            };
         };
         /** Order */
         Order: {
@@ -1486,6 +1667,17 @@ export interface components {
             time: number;
             /** Trade Id */
             trade_id: string | null;
+        };
+        /** ReportOut */
+        ReportOut: {
+            guard: components["schemas"]["GuardOut"];
+            metrics: components["schemas"]["Metrics"] | null;
+            /** Notices */
+            notices: components["schemas"]["NoticeOut"][];
+            /** Run Id */
+            run_id: string;
+            /** Status */
+            status: string;
         };
         /** RequestOut */
         RequestOut: {
@@ -1615,6 +1807,8 @@ export interface components {
             /** Kind */
             kind: string;
             metrics: components["schemas"]["MetricsOut"] | null;
+            /** Notices */
+            notices: components["schemas"]["NoticeOut"][];
             /** Quote Asset */
             quote_asset: string;
             request: components["schemas"]["RequestOut"];
@@ -1768,6 +1962,44 @@ export interface components {
             };
             run: components["schemas"]["LiveRunOut"];
         };
+        /** StoredCandleOut */
+        StoredCandleOut: {
+            /** Close */
+            close: string;
+            /** High */
+            high: string;
+            /** Low */
+            low: string;
+            /** Open */
+            open: string;
+            /** Time */
+            time: number;
+            /** Volume */
+            volume: string;
+        };
+        /** StoredCandlesOut */
+        StoredCandlesOut: {
+            /** Candles */
+            candles: components["schemas"]["StoredCandleOut"][];
+            /** Count */
+            count: number;
+            /** End */
+            end: number;
+            /** Exchange */
+            exchange: string;
+            /** Holdout Cutoff */
+            holdout_cutoff: number | null;
+            /** Requested Timeframe */
+            requested_timeframe: string;
+            /** Resampled From */
+            resampled_from: string | null;
+            /** Start */
+            start: number;
+            /** Symbol */
+            symbol: string;
+            /** Timeframe */
+            timeframe: string;
+        };
         /** StrategyDetailOut */
         StrategyDetailOut: {
             /** Code */
@@ -1845,6 +2077,37 @@ export interface components {
          * @enum {string}
          */
         TimeInForce: "GTC" | "IOC" | "FOK";
+        /** TradeStats */
+        TradeStats: {
+            /** Avg Bars In Losses */
+            avg_bars_in_losses: number | null;
+            /** Avg Bars In Wins */
+            avg_bars_in_wins: number | null;
+            /** Avg Loss */
+            avg_loss: number | null;
+            /** Avg Win */
+            avg_win: number | null;
+            /** Expectancy */
+            expectancy: number | null;
+            /** Largest Loss */
+            largest_loss: number | null;
+            /** Largest Loss Pct Of Gross Loss */
+            largest_loss_pct_of_gross_loss: number | null;
+            /** Largest Win */
+            largest_win: number | null;
+            /** Largest Win Pct Of Gross Profit */
+            largest_win_pct_of_gross_profit: number | null;
+            /** Profit Factor */
+            profit_factor: number | null;
+            /** Trades */
+            trades: number;
+            /** Win Loss Ratio */
+            win_loss_ratio: number | null;
+            /** Win Rate Pct */
+            win_rate_pct: number | null;
+            /** Worst Losing Streak */
+            worst_losing_streak: number;
+        };
         /** TradesPage */
         TradesPage: {
             /** Items */
@@ -1924,6 +2187,13 @@ export interface components {
             /** Webhook Host */
             webhook_host: string | null;
         };
+        /** YearReturn */
+        YearReturn: {
+            /** Return Pct */
+            return_pct: number;
+            /** Year */
+            year: number;
+        };
         /** EventOut */
         papertrading__adapters__inbound__rest__routes__events__EventOut: {
             /** Data */
@@ -1991,6 +2261,8 @@ export interface components {
             stop_price: string | null;
             /** Symbol */
             symbol: string;
+            /** Time */
+            time: number;
             /** Type */
             type: string;
         };
@@ -2203,6 +2475,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DatasetOut"][];
+                };
+            };
+        };
+    };
+    stored_candles_api_data_candles_get: {
+        parameters: {
+            query: {
+                symbol: string;
+                timeframe: string;
+                start: string;
+                end: string;
+                exchange?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoredCandlesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -3234,6 +3541,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OrdersPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_report_api_runs__run_id__report_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportOut"];
                 };
             };
             /** @description Validation Error */

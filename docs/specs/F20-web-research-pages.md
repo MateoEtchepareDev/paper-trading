@@ -1,6 +1,6 @@
 # F20 Web: Strategies, Runs, Run detail, Compare, Live, Data
 
-Status: todo. Requirements: R14 (and R5, R6, R11, R13 as shown in the web app). Depends on F10 to F13, F16, F18 and F19.
+Status: **done** (2026-12-08). Requirements: R14 (and R5, R6, R11, R13 as shown in the web app). Depends on F10 to F13, F16, F18 and F19.
 
 ## Goal
 
@@ -79,8 +79,74 @@ web/tests/*.test.tsx, web/e2e/research.spec.ts
 
 ## Progress
 
-- 2026-12-08: spec written.
+- 2026-12-08: spec written. Builder started.
+- 2026-12-08: built. 164 Vitest tests, 55 Playwright tests, 1,168 backend tests; 203.5 KB of gzipped JS. Seeded Parquet candles make e2e backtests run offline.
+  - Accepted deviations: metrics stay JSON numbers (the F13 contract; the web only formats them); the backtest form has only the `RunIn` fields; the run count per version; the holdout button is enabled while the holdout is on; download progress is indeterminate.
+  - Sent back (fix round 0):
+    - the monthly table, long/short split and buy-and-hold were missing, although F07 computes them (REST exposed only a subset);
+    - guard warnings, compare differences and live events reached the web as English sentences instead of codes (architecture rule);
+    - live stop levels and open orders were not drawn;
+    - LiveDetail was not in the axe list.
+- Fix round 0 done:
+  - `GET /api/runs/{id}/report` gives the full F07 metrics: monthly and yearly, all/long/short, risk and benchmark, plus the guard. A test checks it equals `compute_metrics`.
+  - The equity route returns a buy-and-hold `benchmark` series.
+  - Warnings are persisted as `notices` (code, values, message) and translated by code in the web.
+  - Compare returns structured differences.
+  - Live events map to F17 kinds.
+  - Live runs expose structured stops, and price stops and open orders are drawn.
+  - LiveDetail is in the axe list.
+  171 Vitest tests, 56 Playwright tests and 1,172 backend tests pass; 207.2 KB of gzipped JS. Download warnings and the clipped-end note stay in English (no code yet). The sandbox webServer once failed to bind its port. Tester started.
+- Tester (9 Playwright tests; full suite 65 of 65, twice). Passed:
+  - every metric, the split and guard cells equal the report;
+  - 2 markers per trade;
+  - no candle at or after the holdout cutoff on any page;
+  - a web backtest adds exactly 1 attempt, and a bad form adds 0;
+  - best marks in Compare;
+  - stop lines for API-started runs;
+  - keyboard use; axe.
+  Found:
+  - the live start form had no `stop_below`/`stop_above` fields;
+  - the e2e port pick could land in Windows' excluded port ranges (WinError 10013), the cause of the earlier sandbox bind failure.
+  Also: a second look at the holdout is allowed with a warning (the F12 design), not an error.
+- Fix round 1 (lead):
+  - The live start form has stop below and stop above fields with hints (en/es), and a lead e2e test checks that a web-started run draws both lines.
+  - Playwright asks the OS for free ports (binding to 0) instead of picking random numbers.
+  - Fixed 9 strict type errors in the tester's spec. The tester had reported a clean typecheck; these failed the build, so e2e had been running an old `dist`.
 
 ## Result
 
-_Not finished._
+**Finished:** 2026-12-08.
+
+**How to test it:**
+
+```
+cd web
+npm run lint && npm run typecheck && npm run test && npm run build
+npx playwright test          # fake market, host sandbox and seeded candles; no internet; about 3.5 min
+uv run pytest backend/tests/adapters/rest/test_f20_rest.py   # from the repo root
+```
+
+Manual check: after an LLM backtest, open `/runs` and click the run. Its metrics, guard panel, trades on the chart and monthly table should match what the LLM reported.
+
+**How it was tested:**
+
+- 171 Vitest tests and 66 Playwright tests against the real backend.
+- Every metric (all, long and short), the guard values and the trade markers equal `GET /api/runs/{id}/report`. The report equals `compute_metrics` in a backend test.
+- No stored candle at or after the active holdout cutoff on any page.
+- A web backtest counts exactly 1 attempt, and a rejected form counts 0.
+- Compare marks the best Sharpe and the best drawdown correctly, and shows structured differences.
+- Live runs start from the web with all four stops, the price stops and open orders are drawn, stop and stop-and-close work, and the sub-wallet disappears after a stop.
+- Spanish via codes for warnings, events and errors.
+- Keyboard selection and form submit.
+- axe: 0 violations on all eight pages in both themes.
+- 1,172 backend tests.
+
+**Known limits and notes:**
+
+- The backtest form has the `RunIn` fields only; fee and slippage presets, order size mode and pyramiding are not REST options yet.
+- Download warnings and the clipped-end note have no codes yet, so they show in English.
+- Download progress is indeterminate.
+- A second look at the holdout is allowed with a warning (F12).
+- Metrics are JSON numbers (the F13 contract); the web only formats them.
+
+  The full Playwright suite passed 66 of 66 twice in a row, with no flakes; 1,172 backend tests pass; ruff and pyright are clean; 212.4 KB of gzipped JS. Done.

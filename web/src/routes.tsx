@@ -5,14 +5,17 @@ import { Shell } from "./components/Shell";
 import { ComparePage } from "./pages/ComparePage";
 import { DataPage } from "./pages/DataPage";
 import { AlertsPage } from "./pages/AlertsPage";
+import { LiveDetailPage } from "./pages/LiveDetailPage";
 import { LivePage } from "./pages/LivePage";
 import { MarketsPage } from "./pages/MarketsPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { OrdersPage } from "./pages/OrdersPage";
+import { RunDetailPage } from "./pages/RunDetailPage";
 import { RunsPage } from "./pages/RunsPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { SpotPage } from "./pages/SpotPage";
 import { StrategiesPage } from "./pages/StrategiesPage";
+import { StrategyVersionPage } from "./pages/StrategyVersionPage";
 import { WalletPage } from "./pages/WalletPage";
 
 export const routes: RouteObject[] = [
@@ -27,9 +30,12 @@ export const routes: RouteObject[] = [
       { path: "orders", element: <OrdersPage /> },
       { path: "alerts", element: <AlertsPage /> },
       { path: "strategies", element: <StrategiesPage /> },
+      { path: "strategies/:name/:version", element: <StrategyVersionPage /> },
       { path: "runs", element: <RunsPage /> },
+      { path: "runs/:id", element: <RunDetailPage /> },
       { path: "compare", element: <ComparePage /> },
       { path: "live", element: <LivePage /> },
+      { path: "live/:id", element: <LiveDetailPage /> },
       { path: "data", element: <DataPage /> },
       { path: "settings", element: <SettingsPage /> },
       { path: "*", element: <NotFoundPage /> },

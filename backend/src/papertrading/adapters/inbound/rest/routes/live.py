@@ -54,6 +54,10 @@ class LiveRunOut(BaseModel):
     created: int
     ended: int | None
     start_value: str
+    stop_loss_pct: str | None
+    take_profit_pct: str | None
+    stop_below: str | None
+    stop_above: str | None
     current_value: str | None
     return_pct: str
     realized: str
@@ -89,6 +93,7 @@ class OrderOut(BaseModel):
     type: str
     status: str
     symbol: str
+    time: int
     orig_qty: str
     executed_qty: str
     price: str | None
@@ -133,6 +138,10 @@ def _run_out(view: RunView) -> LiveRunOut:
         created=config.created,
         ended=state.ended,
         start_value=fmt_decimal(config.start_value),
+        stop_loss_pct=_text(config.stops.stop_loss_pct),
+        take_profit_pct=_text(config.stops.take_profit_pct),
+        stop_below=_text(config.stops.stop_below),
+        stop_above=_text(config.stops.stop_above),
         current_value=None if view.current_value is None else fmt_decimal(view.current_value),
         return_pct=fmt_decimal(perf.return_pct),
         realized=fmt_decimal(perf.realized),
@@ -156,6 +165,7 @@ def _order_out(order: Order) -> OrderOut:
         type=str(order.type),
         status=str(order.status),
         symbol=order.symbol,
+        time=order.time,
         orig_qty=fmt_decimal(order.orig_qty),
         executed_qty=fmt_decimal(order.executed_qty),
         price=None if order.price is None else fmt_decimal(order.price),
@@ -175,6 +185,10 @@ def _fill_out(fill: Fill) -> FillOut:
         commission_asset=fill.commission_asset,
         time=fill.time,
     )
+
+
+def _text(value: Decimal | None) -> str | None:
+    return None if value is None else fmt_decimal(value)
 
 
 def _decimal_or_none(name: str, value: str | None) -> Decimal | None:

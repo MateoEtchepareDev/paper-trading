@@ -19,7 +19,7 @@ from papertrading.domain.engine.step import Engine
 from papertrading.domain.errors import DomainError, ErrorInfo
 from papertrading.domain.exchange.fees import FeeSchedule
 from papertrading.domain.exchange.symbols import SymbolInfo
-from papertrading.domain.guard.warnings import run_warnings
+from papertrading.domain.guard.warnings import Notice, run_notices
 from papertrading.domain.metrics.report import MetricsInput, compute_metrics
 from papertrading.domain.metrics.returns import period_returns
 from papertrading.domain.metrics.round_trips import Assets, build_round_trips
@@ -98,7 +98,7 @@ class RunBacktest:
         record.kind = kind
         record.source_run_id = source_run_id
         if note is not None:
-            record.warnings.append(note)
+            record.notices.append(Notice("end_clipped", note))
         await self._registry.save(record)
         return record
 
@@ -139,9 +139,15 @@ class RunBacktest:
         loaded = self._market.load(req.symbol, req.timeframe, warm_start, req.end)
         record.fingerprint = loaded.fingerprint
         record.gaps = loaded.gaps
-        record.warnings.extend(report.warnings)
+        record.notices.extend(Notice("download_warning", text) for text in report.warnings)
         if loaded.gaps:
-            record.warnings.append(f"{len(loaded.gaps)} gap(s) in the stored candles")
+            record.notices.append(
+                Notice(
+                    "gaps",
+                    f"{len(loaded.gaps)} gap(s) in the stored candles",
+                    {"count": len(loaded.gaps)},
+                )
+            )
         bars = [c for c in loaded.candles if req.start <= c.t < req.end]
         history = [c for c in loaded.candles if c.t < req.start]
         record.bars = len(bars)
@@ -192,9 +198,10 @@ class RunBacktest:
                     attempts=count,
                     deflated_sharpe=deflated_sharpe(returns, sharpes, count),
                 )
-        record.warnings = run_warnings(
-            record.metrics, self._guard.holdout_state(record), record.warnings
+        record.notices = run_notices(
+            record.metrics, self._guard.holdout_state(record), record.notices
         )
+        record.warnings = [notice.message for notice in record.notices]
 
 
 def _collect(record: RunRecord, engine: Engine, bars: Sequence[Candle], info: SymbolInfo) -> None:
@@ -233,21 +240,31 @@ def _collect(record: RunRecord, engine: Engine, bars: Sequence[Candle], info: Sy
                 dust_qty=float(info.lot_size.step_size),
             )
         )
-    record.warnings.extend(_operational(engine, open_rt is not None))
+    record.notices.extend(_operational(engine, open_rt is not None))
 
 
-def _operational(engine: Engine, position_open: bool) -> list[str]:
-    found: list[str] = []
+def _operational(engine: Engine, position_open: bool) -> list[Notice]:
+    found: list[Notice] = []
     if engine.rejected:
         first = engine.rejected[0]
         found.append(
-            f"{len(engine.rejected)} order(s) rejected; first: {first.code}: {first.message}"
+            Notice(
+                "orders_rejected",
+                f"{len(engine.rejected)} order(s) rejected; first: {first.code}: {first.message}",
+                {"count": len(engine.rejected), "first_code": str(first.code)},
+            )
         )
     if engine.matcher.ambiguous_candles:
         found.append(
-            f"{engine.matcher.ambiguous_candles} ambiguous candle(s): the order of fills "
-            "inside them is assumed"
+            Notice(
+                "ambiguous_candles",
+                f"{engine.matcher.ambiguous_candles} ambiguous candle(s): the order of fills "
+                "inside them is assumed",
+                {"count": engine.matcher.ambiguous_candles},
+            )
         )
     if position_open:
-        found.append("a position is still open at the end; its P&L is unrealized")
+        found.append(
+            Notice("position_open", "a position is still open at the end; its P&L is unrealized")
+        )
     return found

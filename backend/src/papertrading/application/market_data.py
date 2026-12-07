@@ -181,8 +181,16 @@ class MarketDataService:
             gaps=find_gaps([c.t for c in candles], timeframe, start, end),
         )
 
+    def read_stored(self, symbol: str, timeframe: str, start: int, end: int) -> list[Candle]:
+        """Stored candles in [start, end) with no download, for the charts."""
+        return self._candles.read(self._source.exchange, symbol, timeframe, start, end)
+
     def list(self) -> list[DatasetInfo]:
         return self._candles.list()
+
+    @property
+    def exchange(self) -> str:
+        return self._source.exchange
 
     def stored_range(self, symbol: str, timeframe: str) -> tuple[int, int] | None:
         """Open times of the first and the last stored candle, or None when nothing is stored."""

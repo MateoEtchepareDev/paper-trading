@@ -6,7 +6,9 @@ from papertrading.adapters.inbound.rest.errors import error_body
 from papertrading.adapters.inbound.rest.schemas import (
     CompareOut,
     CompareRowOut,
+    DifferenceOut,
     MetricsOut,
+    NoticeOut,
     RequestOut,
     RunListOut,
     RunOut,
@@ -14,6 +16,7 @@ from papertrading.adapters.inbound.rest.schemas import (
 )
 from papertrading.application.ports import RunRow
 from papertrading.application.runs import Comparison, RunRecord, code_hash
+from papertrading.domain.guard.warnings import Notice
 from papertrading.domain.metrics.report import Metrics
 
 
@@ -41,6 +44,10 @@ def metrics_out(m: Metrics | None) -> MetricsOut | None:
         return_ci_low_pct=m.return_ci_low_pct,
         return_ci_high_pct=m.return_ci_high_pct,
     )
+
+
+def notice_out(notices: list[Notice]) -> list[NoticeOut]:
+    return [NoticeOut(code=n.code, message=n.message, values=dict(n.values)) for n in notices]
 
 
 def request_out(record: RunRecord, include_code: bool = False) -> RequestOut:
@@ -72,6 +79,7 @@ def run_out(record: RunRecord, include_code: bool = False) -> RunOut:
         quote_asset=record.quote_asset,
         fingerprint=record.fingerprint,
         warnings=list(record.warnings),
+        notices=notice_out(record.notices),
         error=None if record.error is None else error_body(record.error),
         metrics=metrics_out(record.metrics),
         request=request_out(record, include_code),
@@ -111,5 +119,9 @@ def compare_out(comparison: Comparison) -> CompareOut:
     return CompareOut(
         runs=runs,
         differences=comparison.differences,
+        difference_items=[
+            DifferenceOut(field=item.field, values=dict(item.values))
+            for item in comparison.difference_items
+        ],
         best_by_sharpe=comparison.best_by_sharpe,
     )

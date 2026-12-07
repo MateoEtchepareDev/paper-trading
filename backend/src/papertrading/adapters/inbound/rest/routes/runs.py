@@ -10,6 +10,7 @@ from papertrading.adapters.inbound.rest.context import ApiContext, ApiDep
 from papertrading.adapters.inbound.rest.presenters import (
     compare_out,
     metrics_out,
+    notice_out,
     run_list_out,
     run_out,
 )
@@ -17,15 +18,18 @@ from papertrading.adapters.inbound.rest.schemas import (
     CompareOut,
     EquityOut,
     FillsPage,
+    GuardOut,
     HoldoutOut,
     LogsPage,
     OrdersPage,
+    ReportOut,
     RunIn,
     RunListOut,
     RunOut,
     TradesPage,
 )
-from papertrading.application.ports import RunQuery
+from papertrading.application.benchmark import buy_and_hold
+from papertrading.application.ports import TIMEFRAME_MS, RunQuery
 from papertrading.application.runs import (
     BacktestRequest,
     RunRecord,
@@ -43,18 +47,23 @@ POINTS_MAX = 10000
 POINTS_MIN = 4
 
 
-def downsample(points: list[EquityPoint], keep: int) -> list[EquityPoint]:
-    """Evenly spaced points, always with the first, last, minimum and maximum equity."""
-    count = len(points)
+def downsample_indices(values: list[float], keep: int) -> list[int]:
+    """Evenly spaced indices, always with the first, last, minimum and maximum value."""
+    count = len(values)
     if count <= keep:
-        return list(points)
+        return list(range(count))
     picks = {0, count - 1}
-    picks.add(min(range(count), key=lambda i: points[i].equity))
-    picks.add(max(range(count), key=lambda i: points[i].equity))
+    picks.add(min(range(count), key=lambda i: values[i]))
+    picks.add(max(range(count), key=lambda i: values[i]))
     fill = keep - len(picks)
     for k in range(fill):
         picks.add(round(k * (count - 1) / max(fill - 1, 1)))
-    return [points[i] for i in sorted(picks)]
+    return sorted(picks)
+
+
+def downsample(points: list[EquityPoint], keep: int) -> list[EquityPoint]:
+    picks = downsample_indices([float(p.equity) for p in points], keep)
+    return [points[i] for i in picks]
 
 
 async def _start(api: ApiContext, body: RunIn) -> RunRecord:
@@ -241,17 +250,55 @@ async def get_logs(
 @router.get(
     "/runs/{run_id}/equity",
     response_model=EquityOut,
-    summary="Equity curve of a run, downsampled to a number of points",
+    summary="Equity curve of a run and the buy-and-hold benchmark, downsampled",
 )
 async def get_equity(
     api: ApiDep, run_id: str, points: int = Query(POINTS_DEFAULT, ge=POINTS_MIN, le=POINTS_MAX)
 ) -> EquityOut:
     record = await _record(api, run_id)
     curve = record.equity_curve
+    req = record.request
+    benchmark: list[EquityPoint] = []
+    if curve:
+        step = TIMEFRAME_MS[req.timeframe]
+        stored = api.services.market.read_stored(
+            req.symbol, req.timeframe, curve[0].time, curve[-1].time + step
+        )
+        closes = {candle.t: candle.c for candle in stored}
+        held = buy_and_hold([p.time for p in curve], closes, req.initial_quote)
+        benchmark = [EquityPoint(time=t, equity=value) for t, value in held]
+    picks = downsample_indices([float(p.equity) for p in curve], points)
     return EquityOut(
         run_id=run_id,
         total=len(curve),
-        points=downsample(curve, points),
+        points=[curve[i] for i in picks],
+        benchmark=[benchmark[i] for i in picks if i < len(benchmark)],
+    )
+
+
+@router.get(
+    "/runs/{run_id}/report",
+    response_model=ReportOut,
+    summary="Full metrics of a run (all groups, long and short) and its guard block",
+)
+async def get_report(api: ApiDep, run_id: str) -> ReportOut:
+    record = await _record(api, run_id)
+    metrics = record.metrics
+    guard = GuardOut(
+        holdout=api.guard.holdout_state(record),
+        attempts=None if metrics is None else metrics.attempts,
+        deflated_sharpe=None if metrics is None else metrics.deflated_sharpe,
+        psr=None if metrics is None else metrics.psr,
+        t_stat=None if metrics is None else metrics.t_stat,
+        return_ci_low_pct=None if metrics is None else metrics.return_ci_low_pct,
+        return_ci_high_pct=None if metrics is None else metrics.return_ci_high_pct,
+    )
+    return ReportOut(
+        run_id=run_id,
+        status=str(record.status),
+        metrics=metrics,
+        guard=guard,
+        notices=notice_out(record.notices),
     )
 
 
@@ -270,4 +317,5 @@ async def validate_on_holdout(api: ApiDep, run_id: str) -> HoldoutOut:
         in_sample=metrics_out(check.source.metrics),
         holdout=metrics_out(check.holdout.metrics),
         warnings=check.warnings,
+        notices=notice_out(check.notices),
     )

@@ -23,7 +23,7 @@ Updated by the lead at the end of each loop (see [development.md](development.md
 | F17 | Events and alerts | R16 | **done** | [F17](specs/F17-events-alerts.md) | 2026-12-08 |
 | F18 | Web app setup: React, i18n, themes | R14 | **done** | [F18](specs/F18-web-setup.md) | 2026-12-08 |
 | F19 | Web: Markets, Spot, Wallet, Orders, Alerts, Settings | R14, R17, R18 | **done** | [F19](specs/F19-web-trading-pages.md) | 2026-12-08 |
-| F20 | Web: Strategies, Runs, Run detail, Compare, Live, Data | R14 | in progress | [F20](specs/F20-web-research-pages.md) | |
+| F20 | Web: Strategies, Runs, Run detail, Compare, Live, Data | R14 | **done** | [F20](specs/F20-web-research-pages.md) | 2026-12-08 |
 | F30 | Market briefing (`get_briefing`) | R24 | todo | | |
 | F31 | Agent sessions, hard limits and decision journal (external drivers) | R23, R25, R26 | todo | | |
 | F32 | Built-in agent runner and model connection | R23, R28 | todo | | |
@@ -63,3 +63,4 @@ Each entry: date, how to test it, how it was tested, known limits.
 - **F17 Events and alerts** (2026-12-08): `uv run pytest backend/tests/application/test_f17_tester.py`. One ordered event feed written in the same transaction as each change; Binance-style price alerts; an at-least-once, batched webhook set only by the person; SSE for the web app; `get_events` and `set_alerts` (22 MCP tools). [Details](specs/F17-events-alerts.md#result).
 - **F18 Web app setup** (2026-12-08): `cd web && npm ci && npm run test && npm run build && npm run e2e`. React and TypeScript shell with navigation for every section, light and dark themes, English and Spanish, a typed API client, live events over SSE, the admin state, and the backend serving `web/dist`. [Details](specs/F18-web-setup.md#result).
 - **F19 Web: Markets, Spot, Wallet, Orders, Alerts, Settings** (2026-12-08): `cd web && npm run build && npx playwright test`. Binance-style trading pages with the chart, book, trades, five order types, wallet with live sub-wallets, order history and CSV, alerts and settings. Money stays exact as decimal strings. A host sandbox and a fake market make e2e run offline. [Details](specs/F19-web-trading-pages.md#result).
+- **F20 Web: Strategies, Runs, Run detail, Compare, Live, Data** (2026-12-08): `cd web && npm run build && npx playwright test`. The person sees and checks the LLM's work: versions and code, runs with the full F07 report (monthly, long/short, buy and hold), the guard panel, trades on the chart, comparisons, and live runs with their stops. Backtests, live runs and downloads can be started from the web under the same rules (attempts, holdout). [Details](specs/F20-web-research-pages.md#result).

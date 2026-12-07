@@ -5,6 +5,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
 from papertrading.domain.engine.step import EquityPoint
+from papertrading.domain.metrics.report import Metrics
 from papertrading.domain.metrics.round_trips import RoundTrip
 from papertrading.domain.models import Fill, Order
 
@@ -41,6 +42,28 @@ class DatasetOut(BaseModel):
     end: int
     candles: int
     gaps: int
+
+
+class StoredCandleOut(BaseModel):
+    time: int
+    open: str
+    high: str
+    low: str
+    close: str
+    volume: str
+
+
+class StoredCandlesOut(BaseModel):
+    exchange: str
+    symbol: str
+    timeframe: str
+    requested_timeframe: str
+    resampled_from: str | None
+    start: int
+    end: int
+    holdout_cutoff: int | None
+    count: int
+    candles: list[StoredCandleOut]
 
 
 class DownloadIn(Body):
@@ -147,6 +170,35 @@ class MetricsOut(BaseModel):
     return_ci_high_pct: float | None
 
 
+class NoticeOut(BaseModel):
+    code: str
+    message: str
+    values: dict[str, float | int | str]
+
+
+class GuardOut(BaseModel):
+    holdout: str
+    attempts: int | None
+    deflated_sharpe: float | None
+    psr: float | None
+    t_stat: float | None
+    return_ci_low_pct: float | None
+    return_ci_high_pct: float | None
+
+
+class ReportOut(BaseModel):
+    run_id: str
+    status: str
+    metrics: Metrics | None
+    guard: GuardOut
+    notices: list[NoticeOut]
+
+
+class DifferenceOut(BaseModel):
+    field: str
+    values: dict[str, str]
+
+
 class RequestOut(BaseModel):
     strategy: str | None
     strategy_version: int | None
@@ -172,6 +224,7 @@ class RunOut(BaseModel):
     quote_asset: str
     fingerprint: str | None
     warnings: list[str]
+    notices: list[NoticeOut]
     error: ErrorBody | None
     metrics: MetricsOut | None
     request: RequestOut
@@ -226,6 +279,7 @@ class CompareRowOut(BaseModel):
 class CompareOut(BaseModel):
     runs: list[CompareRowOut]
     differences: list[str]
+    difference_items: list[DifferenceOut]
     best_by_sharpe: str | None
 
 
@@ -265,6 +319,7 @@ class EquityOut(BaseModel):
     run_id: str
     total: int
     points: list[EquityPoint]
+    benchmark: list[EquityPoint]
 
 
 class HoldoutOut(BaseModel):
@@ -275,6 +330,7 @@ class HoldoutOut(BaseModel):
     in_sample: MetricsOut | None
     holdout: MetricsOut | None
     warnings: list[str]
+    notices: list[NoticeOut]
 
 
 class HoldoutSettingIn(Body):
