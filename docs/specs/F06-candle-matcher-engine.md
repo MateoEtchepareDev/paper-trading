@@ -102,7 +102,7 @@ Unit tests with small hand-built candle lists for AC1–AC6. Generated candles (
 
 ## Progress
 
-- 2026-12-07: spec written.
+- 2026-12-07: spec written. Built (30 tests; 352 domain tests pass). Lead decisions on the builder's questions: a marketable limit fills at the open with slippage, capped at the limit price; market and triggered stop orders never rest; quote-sized market buys are sized from the fill price. The model now allows `stop_price` + `trailing_delta` together (Binance's activation price; the F03 test was updated). Known limit: a quantity-sized market buy that gaps more than 5% above the reference is expired, even with free funds. Tester started.
 
 ## Result
 
