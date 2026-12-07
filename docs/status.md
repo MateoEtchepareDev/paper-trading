@@ -19,7 +19,7 @@ Updated by the lead at the end of each loop (see [development.md](development.md
 | F13 | REST API and host/origin security | R7 | **done** | [F13](specs/F13-rest-api-security.md) | 2026-12-07 |
 | F14 | Live order book stream and matcher | R20 | **done** | [F14](specs/F14-live-book-matcher.md) | 2026-12-07 |
 | F15 | Paper orders and wallets through MCP and REST | R18, R19 | **done** | [F15](specs/F15-paper-orders-wallets.md) | 2026-12-08 |
-| F16 | Live strategies, recovery and risk stops | R13 | in progress | [F16](specs/F16-live-strategies.md) | |
+| F16 | Live strategies, recovery and risk stops | R13 | **done** | [F16](specs/F16-live-strategies.md) | 2026-12-08 |
 | F17 | Events and alerts | R16 | todo | | |
 | F18 | Web app setup: React, i18n, themes | R14 | todo | | |
 | F19 | Web: Markets, Spot, Wallet, Orders, Alerts, Settings | R14, R17, R18 | todo | | |
@@ -52,3 +52,4 @@ Each entry: date, how to test it, how it was tested, known limits.
 - **F13 REST API and host/origin security** (2026-12-07): `uv run pytest backend/tests/adapters/rest`. Everything MCP does is under `/api` (docs at `/api/docs`); foreign hosts and origins are refused; person-only settings need the admin token from the startup link. [Details](specs/F13-rest-api-security.md#result).
 - **F14 Live order book stream and matcher** (2026-12-07): `uv run pytest backend/tests/domain/exchange/test_f14_tester.py` and `uv run pytest -m network backend/tests/network/test_live_stream.py`. Market orders walk the live 20-level Binance book with one fill per level; resting limits fill when trades print through; stops on the last trade; deterministic replay of recordings. [Details](specs/F14-live-book-matcher.md#result).
 - **F15 Paper orders and wallets** (2026-12-08): `uv run pytest -m llm -s backend/tests/llm/test_trading_scenario.py`. The person (REST) and the LLM (MCP, 17 tools) trade one saved virtual spot account against the live Binance book; the ledger reconciles exactly; top-up and reset are person-only. [Details](specs/F15-paper-orders-wallets.md#result).
+- **F16 Live strategies, recovery and risk stops** (2026-12-08): `uv run pytest backend/tests/application/test_f16_tester.py` and `uv run pytest -m llm -s backend/tests/llm/test_live_scenario.py`. Backtested strategies run on live Binance candles with reserved funds, fill on the live book, recover from restarts and sleep without inventing trades, and stop themselves at a loss, profit or price; stop and start are single transactions. 20 MCP tools. [Details](specs/F16-live-strategies.md#result).

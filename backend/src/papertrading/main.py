@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from papertrading import __version__
+from papertrading.adapters.inbound.mcp.live_tools import LiveTools
 from papertrading.adapters.inbound.mcp.server import build_mcp_server
 from papertrading.adapters.inbound.mcp.tools import BacktestTools
 from papertrading.adapters.inbound.mcp.trading_tools import TradingTools
@@ -27,6 +28,7 @@ from papertrading.adapters.outbound.sandbox.session import SandboxPortAdapter
 from papertrading.adapters.outbound.storage.candle_store import ParquetCandleStore
 from papertrading.adapters.outbound.storage.database import Database
 from papertrading.adapters.outbound.storage.guard_store import SqliteGuardStore
+from papertrading.adapters.outbound.storage.live_store import SqliteLiveStore
 from papertrading.adapters.outbound.storage.run_store import SqliteRunStore
 from papertrading.adapters.outbound.storage.strategy_store import SqliteStrategyStore
 from papertrading.adapters.outbound.storage.symbol_store import JsonSymbolInfoStore
@@ -34,6 +36,7 @@ from papertrading.adapters.outbound.storage.trading_store import SqliteTradingSt
 from papertrading.application.get_guide import GetGuide
 from papertrading.application.guard import GuardService
 from papertrading.application.jobs import JobRunner
+from papertrading.application.live_control import LiveControl
 from papertrading.application.market_data import MarketDataService
 from papertrading.application.paper_book import Catalog, PaperBook
 from papertrading.application.run_backtest import RunBacktest
@@ -55,8 +58,9 @@ def _now_ms() -> int:
 
 def build_services(settings: Settings) -> Services:
     clock = _now_ms
+    source = CcxtBinanceSource()
     market = MarketDataService(
-        CcxtBinanceSource(),
+        source,
         ParquetCandleStore(settings.data_dir),
         JsonSymbolInfoStore(settings.data_dir),
         clock=clock,
@@ -75,6 +79,7 @@ def build_services(settings: Settings) -> Services:
         clock,
         settings.initial_balances,
     )
+    strategies = StrategyService(SqliteStrategyStore(db), sandbox, market, clock)
     return Services(
         paper=paper,
         trading=Trading(paper, TickerService(CcxtBinanceTicker(), clock)),
@@ -86,13 +91,22 @@ def build_services(settings: Settings) -> Services:
         guide=GetGuide(load_guide(), load_examples(), market, guard),
         validate=ValidateStrategy(market, sandbox, clock, guard),
         backtests=RunBacktest(market, sandbox, registry, clock, guard),
-        strategies=StrategyService(SqliteStrategyStore(db), sandbox, market, clock),
+        strategies=strategies,
         max_wait_s=float(settings.backtest_max_wait_s),
         guard=guard,
         max_live_runs=settings.max_live_runs,
         admin_token=token,
         allowed_hosts=tuple(settings.allowed_hosts),
         open_url=f"http://127.0.0.1:{settings.port}/?token={token}",
+        live=LiveControl(
+            paper,
+            SqliteLiveStore(db),
+            sandbox,
+            source,
+            strategies,
+            clock,
+            settings.max_live_runs,
+        ),
     )
 
 
@@ -107,6 +121,12 @@ def build_trading_tools(services: Services) -> TradingTools | None:
     if services.trading is None or services.wallets is None:
         return None
     return TradingTools(services.trading, services.wallets)
+
+
+def build_live_tools(services: Services) -> LiveTools | None:
+    if services.live is None:
+        return None
+    return LiveTools(services.live)
 
 
 def build_tools(services: Services) -> BacktestTools:
@@ -127,7 +147,10 @@ def create_app(services: Services | None = None) -> FastAPI:
     deps = services if services is not None else build_services(get_settings())
     names = allowed_names(deps.allowed_hosts)
     mcp_server = build_mcp_server(
-        build_tools(deps), mcp_transport_security(names), build_trading_tools(deps)
+        build_tools(deps),
+        mcp_transport_security(names),
+        build_trading_tools(deps),
+        build_live_tools(deps),
     )
     mcp_app = mcp_server.streamable_http_app()
 
@@ -136,10 +159,17 @@ def create_app(services: Services | None = None) -> FastAPI:
         await deps.registry.recover()
         if deps.paper is not None:
             await deps.paper.resume_if_open()
+        if deps.live is not None:
+            recovered = await deps.live.recover()
+            if recovered:
+                logger.info("Recovered %d live run(s)", len(recovered))
+            deps.live.start_background()
         if deps.open_url is not None:
             logger.info("Open the app: %s", deps.open_url)
         async with mcp_server.session_manager.run():
             yield
+        if deps.live is not None:
+            await deps.live.close()
         if deps.paper is not None:
             await deps.paper.close()
 

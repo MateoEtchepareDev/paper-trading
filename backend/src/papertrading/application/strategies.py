@@ -241,7 +241,10 @@ def _not_found(ref: str) -> DomainError:
         ErrorInfo(
             code="strategy_not_found",
             message=f"No strategy {ref}.",
-            hint="save it with save_strategy first, or use the name without @version",
+            hint=(
+                "save it with save_strategy first, or use the name without @version; "
+                "the examples' code is in get_guide(include_examples=true)"
+            ),
             location="strategy",
         )
     )

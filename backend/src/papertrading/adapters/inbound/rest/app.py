@@ -18,6 +18,7 @@ from papertrading.adapters.inbound.rest.errors import (
 from papertrading.adapters.inbound.rest.routes import (
     data,
     guide,
+    live,
     markets,
     orders,
     runs,
@@ -66,7 +67,7 @@ def install_api(app: FastAPI, services: Services) -> None:
     app.add_exception_handler(RequestValidationError, validation_handler)
     app.add_exception_handler(StarletteHTTPException, http_error_handler)
     app.add_exception_handler(Exception, unexpected_error_handler)
-    for module in (guide, data, strategies, runs, settings, orders, wallet, markets):
+    for module in (guide, data, strategies, runs, settings, orders, wallet, markets, live):
         app.include_router(module.router, prefix=API_PREFIX)
 
     @app.get("/", include_in_schema=False, response_model=None)

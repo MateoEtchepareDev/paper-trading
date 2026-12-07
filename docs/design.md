@@ -85,16 +85,17 @@ Attempts are counted per symbol and period as well as per strategy, so renaming 
 
 ### Live paper trading (U10, U12)
 
-1. Check the active run limit.
-2. Load warm-up candles and open a sandbox session.
-3. The poller waits for each closed candle.
-4. Process it with the same engine step as the backtest.
-5. Save candle time, orders, trades and portfolio in one transaction, so no candle is processed twice.
-6. Check the run's risk stops (loss %, profit target, price). If one is hit, close positions at the next open, stop the run and record why.
-7. Write events (fill, risk stop, gap, failure) and send the alerts the user set up (U15).
-8. Stop closes the session and saves the final state.
+1. Check the active run limit (person-only setting, default 3).
+2. Write the run as `starting`; in the same transaction, reserve its funds from the spot wallet into its own sub-wallet and mark it `running`.
+3. Load warm-up candles and open a sandbox session.
+4. The poller fetches each closed candle 2 s after the candle boundary. The strategy's `on_candle` runs with the same context as in backtests.
+5. The strategy's orders go to the live order book matcher (as the person's and the LLM's orders do), under source `strategy` with the run id.
+6. Save candle time, orders, fills, the equity point and events in one transaction, so no candle is processed twice.
+7. Check the run's risk stops after every candle and on trade prices (loss %, profit target, price levels). If one hits, cancel the run's orders, market-sell its base, and release its funds. All of this is one transaction with the run's final state.
+8. Write events (fill, risk stop, gap, failure) and send the alerts the user set up (U15).
+9. Stop releases what is left to the spot wallet (with `close=true`, the base is sold first).
 
-A fill uses the next candle's open, so it is recorded once that candle closes.
+Live fills come from the live book, so live results differ from the backtest by spread, slippage and timing (see exchange-parity.md).
 
 ### Paper order (U17)
 
@@ -108,7 +109,7 @@ A fill uses the next candle's open, so it is recorded once that candle closes.
 
 1. On start, or when a time jump is detected, find runs marked as running.
 2. Fetch the missed candles.
-3. Rebuild the strategy by replaying history and ignoring the orders it returns.
+3. Rebuild the strategy by replaying history and ignoring the orders it returns. Settle runs left `starting`, and any run whose status and reservation disagree.
 4. Update the portfolio value, record the gap and resume. No trades are invented for the gap.
 5. Orders left pending from before the gap are cancelled.
 

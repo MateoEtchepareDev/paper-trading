@@ -12,16 +12,19 @@ from mcp.server.fastmcp import FastMCP
 from mcp.shared.memory import create_connected_server_and_client_session
 from mcp.types import CallToolResult
 
+from papertrading.adapters.inbound.mcp.live_tools import LiveTools
 from papertrading.adapters.inbound.mcp.server import build_mcp_server
 from papertrading.adapters.inbound.mcp.tools import BacktestTools
 from papertrading.adapters.inbound.mcp.trading_tools import TradingTools
 from papertrading.adapters.outbound.storage.database import Database
 from papertrading.adapters.outbound.storage.guard_store import SqliteGuardStore
+from papertrading.adapters.outbound.storage.live_store import SqliteLiveStore
 from papertrading.adapters.outbound.storage.run_store import SqliteRunStore
 from papertrading.adapters.outbound.storage.strategy_store import SqliteStrategyStore
 from papertrading.application.get_guide import GetGuide
 from papertrading.application.guard import GuardService
 from papertrading.application.jobs import JobRunner
+from papertrading.application.live_control import LiveControl
 from papertrading.application.paper_book import PaperBook
 from papertrading.application.run_backtest import RunBacktest
 from papertrading.application.runs import RunRegistry
@@ -70,19 +73,35 @@ def base_tools(path: Path) -> BacktestTools:
     )
 
 
+class NoCandles:
+    async def fetch_candles(self, symbol: str, timeframe: str, start: int, end: int) -> list[Any]:
+        return []
+
+
 def paper_server(tmp_path: Path) -> tuple[FastMCP, PaperBook]:
     book, _, _ = make_book(tmp_path / "paper.sqlite", Clock(1000))
     trading = TradingTools(Trading(book), WalletService(book))
-    return build_mcp_server(base_tools(tmp_path / "db.sqlite"), None, trading), book
+    live = LiveControl(
+        book,
+        SqliteLiveStore(Database(tmp_path / "live.sqlite")),
+        FakeSandbox(),
+        NoCandles(),  # pyright: ignore[reportArgumentType]
+        None,
+        FakeClock(NOW).__call__,
+        3,
+    )
+    server = build_mcp_server(base_tools(tmp_path / "db.sqlite"), None, trading, LiveTools(live))
+    return server, book
 
 
 async def test_seventeen_tools_and_no_top_up_or_reset(tmp_path: Path) -> None:
     server, book = paper_server(tmp_path)
     async with create_connected_server_and_client_session(server) as client:
         names = {tool.name for tool in (await client.list_tools()).tools}
-    assert len(names) == 17
+    assert len(names) == 20
     assert names >= NEW_TOOLS
-    assert not {n for n in names if "top" in n or "reset" in n}
+    assert {"start_live", "get_live", "stop_live"} <= names
+    assert not {n for n in names if "top_up" in n or "reset" in n}
     await book.close()
 
 

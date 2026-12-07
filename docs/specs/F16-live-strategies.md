@@ -1,6 +1,6 @@
 # F16 Live strategies, recovery and risk stops
 
-Status: todo. Requirements: R13 (and R19 for reservations). Depends on F09, F14 and F15.
+Status: **done** (2026-12-08). Requirements: R13 (and R19 for reservations). Depends on F09, F14 and F15.
 
 ## Goal
 
@@ -77,8 +77,57 @@ REST: `POST /api/live`, `GET /api/live`, `GET /api/live/{id}` (with `/equity`, `
 
 ## Progress
 
-- 2026-12-08: spec written.
+- 2026-12-08: spec written. Builder started.
+- 2026-12-08: built. 1,022 tests pass, and 6 network tests. The builder fixed a failed strategy leaving its order `NEW`: the saved snapshot shared mutable orders.
+  - Deviations, accepted: price stops are scheduled from the trade hook; stream reconnects do not trigger candle recovery, since candles come over REST; drawdown is negative (F07); the metrics are Sharpe, Sortino and drawdown.
+- Fix round 1 (lead): `start_live` reserved funds and created the run in two transactions, so a crash between them left an orphan reservation. Now the run row is written first as `starting`, and recovery settles `starting` runs: it releases the funds with a ledger note and marks the run `failed` (`interrupted_start`). There are crash tests at each step. 1,025 tests pass.
+- AC8, live BTCUSDT 1m: BUY 0.00031 at 47,402.12 (14.69 USDT), then SELL 0.0003 at 47,320.50 a candle later (the fee was in BTC, so the step-rounded remainder was 0.0003). Clean stop.
+- AC9 passed on the first attempt (68 s, 5 calls). The model first used a made-up strategy name, got `strategy_not_found`, read the guide, saved the example, then started the run (100 USDT, 5% loss stop) and reported it. Transcript: [transcripts/F16-live-2026-12-08.log](transcripts/F16-live-2026-12-08.log). The `strategy_not_found` hint now also points to `get_guide(include_examples=true)`.
+- Tester started.
+- Tester (21 tests, 3 failing). These pass:
+  - money over two runs and manual orders;
+  - a 3-hour sleep: 180 candles replayed without orders, then one gap event;
+  - limits, strategy errors and timeouts, and output limits.
+  Bugs:
+  - B1, critical: a crash between the paper release and the live stop save counted the base twice after restart.
+  - B2: a failed stop save left the run stuck in a "No reservation exists" loop.
+  - B3: equity stops were checked only at candle close, not on trade prices as the spec says.
+- Fix round 2 (lead decisions):
+  - Stop and start become ONE SQLite transaction across the paper and live stores (same database). Recovery is made idempotent for any mismatched run and reservation.
+  - Equity stops are also checked on trades, at most once a second.
+  - `stop_below`/`stop_above` on the wrong side of the price are rejected at start.
+- 2026-12-08: fix round 2 done. Paper and live stores share one database transaction for stop and start. A failed commit rolls back and both stores reload, and the next check stops the run. Recovery fixes runs that are running without a reservation, and reservations left by stopped runs. Equity stops are checked on trades, at most once a second. The tester's 3 failing tests now pass; two expectations changed only as the decisions required (a rejection at start; a sale at the next bid after a failed save). 1,048 tests pass. AC8 rerun: BUY 0.00031 at 47,495.78, then SELL 0.0003 at 47,462.67. design.md U10 and U13 are updated. Done.
 
 ## Result
 
-_Not finished._
+**Finished:** 2026-12-08.
+
+**How to test it:**
+
+```
+uv run pytest backend/tests/application/test_f16_live.py backend/tests/application/test_f16_tester.py backend/tests/domain/live backend/tests/adapters/test_f16_mcp.py backend/tests/adapters/rest/test_f16_rest.py
+uv run pytest -m network backend/tests/network/test_f16_live_network.py   # a real strategy on BTCUSDT 1m, about 2 min
+uv run pytest -m llm -s backend/tests/llm/test_live_scenario.py           # the local model starts a live run
+```
+
+**How it was tested:**
+
+- Builder tests for AC1 to AC10, and 21 tester tests on a fake clock, fake candles and the real recording.
+- Money: two runs and manual orders on one symbol reconcile exactly. The spot wallet does not move while runs trade; each run's sub-wallet ledger nets to zero after release; no reservation is left.
+- Exactly once: duplicate, shuffled and failed-save candles are each processed once.
+- Recovery: a restart, and a 3-hour clock jump (180 candles replayed without orders, one gap event, normal trading after).
+- Crash safety: crashes during start and during a risk stop leave the run fully stopped or still running, never half. Base is never counted twice. Mismatched states are settled at recovery.
+- Risk stops: loss, profit and both price levels, on candle close and on trade prices; bad levels are rejected at start.
+- Limits: 3 runs; failed and starting runs do not hold a slot; the limit is admin-only.
+- Strategy errors and timeouts: the run fails with line and hint, orders are cancelled, funds released, and other runs keep going.
+- Live Binance (AC8): BUY 0.00031 BTC, then SELL 0.0003 a candle later, on the live book.
+- LLM (AC9): the local model started the SMA cross example live with 100 USDT and a 5% stop, and reported it. Transcript: [transcripts/F16-live-2026-12-08.log](transcripts/F16-live-2026-12-08.log).
+- 1,048 tests pass; ruff and pyright are clean.
+
+**Known limits and notes:**
+
+- Live fills include the real spread and slippage, so live results differ from the backtest.
+- Candles come by polling REST 2 s after each close; a stream reconnect does not trigger candle recovery (not needed).
+- APR is shown after 24 hours of runtime.
+- The metrics on live runs are Sharpe, Sortino and drawdown (30 or more points).
+- Live runs are not attempts, so they do not count in F12.

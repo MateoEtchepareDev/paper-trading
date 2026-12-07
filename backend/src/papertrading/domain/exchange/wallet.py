@@ -138,21 +138,35 @@ class Wallets:
         self._reservations[owner_id] = sub
         return sub
 
+    def adopt(self, owner_id: str, sub: Wallet) -> None:
+        """Attach a reservation saved before a restart, so that release can find it again."""
+        if owner_id in self._reservations:
+            raise reservation_exists_error(owner_id)
+        self._reservations[owner_id] = sub
+
     def reserved(self, owner_id: str) -> Wallet:
         sub = self._reservations.get(owner_id)
         if sub is None:
             raise reservation_not_found_error(owner_id)
         return sub
 
-    def release(self, owner_id: str) -> dict[str, Decimal]:
+    def release_plan(self, owner_id: str) -> dict[str, Decimal]:
+        """The free amounts a release would return to spot. Changes nothing."""
         sub = self.reserved(owner_id)
         stuck = sub.locked_balances()
         if stuck:
             raise reservation_has_locked_funds_error(owner_id, stuck[0].asset, stuck[0].locked)
-        moved = {b.asset: b.free for b in sub.balances() if b.free > _ZERO}
+        return {b.asset: b.free for b in sub.balances() if b.free > _ZERO}
+
+    def drop(self, owner_id: str) -> None:
+        """Forget a reservation without moving funds (after its release is saved)."""
+        self._reservations.pop(owner_id, None)
+
+    def release(self, owner_id: str) -> dict[str, Decimal]:
+        moved = self.release_plan(owner_id)
         for asset, amount in moved.items():
             self.spot.credit(asset, amount)
-        del self._reservations[owner_id]
+        self.drop(owner_id)
         return moved
 
     def top_up(self, asset: str, amount: Decimal) -> None:

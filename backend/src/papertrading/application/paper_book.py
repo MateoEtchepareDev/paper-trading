@@ -6,7 +6,8 @@ database before the error is raised, so memory and disk agree.
 """
 
 import asyncio
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Iterator, Mapping
+from contextlib import contextmanager
 from decimal import Decimal
 
 from papertrading.application.live_matching import LiveMatchingService
@@ -66,6 +67,7 @@ class PaperBook:
         self._persisted_version = -1
         self._persisted_matcher = MatcherState(frozenset(), {}, {})
         self._pending_ledger: list[LedgerRow] = []
+        self._held = 0  # > 0 while a stop holds back matcher saves (see hold)
         self._persisted_fills = 0
         self._pending_events: list[AccountEventRow] = []
         self._last_seen: int | None = None
@@ -118,15 +120,36 @@ class PaperBook:
         if self._live is not None:
             await self._live.close()
 
-    def write(self, kind: str, mutate: Callable[[], None]) -> None:
-        """Apply a wallet change and save it as one ledger entry of `kind`."""
+    def note_ledger(self, rows: list[LedgerRow]) -> None:
+        """Ledger rows saved with the next write, in the same transaction as the balance change."""
+        self._pending_ledger.extend(rows)
+
+    def write(
+        self, kind: str, mutate: Callable[[], None], also: Callable[[], None] | None = None
+    ) -> None:
+        """Apply a wallet change and save it as one ledger entry of `kind`. `also` writes more
+        in the same transaction (see LiveControl). If it or the save fails, the caller reloads."""
         self._require_started()
         mutate()
-        self._commit(kind)
+        self._commit(kind, also)
+
+    def reload(self) -> None:
+        """Load the saved state again, dropping anything not saved."""
+        self._reload()
+
+    @contextmanager
+    def hold(self) -> Iterator[None]:
+        """Hold back matcher saves until the block ends. A stop saves its fills with its release,
+        in one transaction, instead of as separate saves that could land before a failure."""
+        self._held += 1
+        try:
+            yield
+        finally:
+            self._held -= 1
 
     def persist(self) -> None:
         """Save whatever the live matcher changed. Called after every matcher change."""
-        if not self._started:
+        if not self._started or self._held:
             return
         if not self._dirty():
             # Refresh last_seen now and then, so a later restart reports the real pause start.
@@ -196,6 +219,8 @@ class PaperBook:
         self._mark(self._balances(), state.matcher)
 
     def _reload(self) -> None:
+        self._pending_ledger = []
+        self._pending_events = []
         self._apply(self._store.load())
 
     def _dirty(self) -> bool:
@@ -211,7 +236,7 @@ class PaperBook:
         self._persisted_matcher = matcher
         self._persisted_fills = len(self.account.fills())
 
-    def _commit(self, kind: str | None) -> None:
+    def _commit(self, kind: str | None, also: Callable[[], None] | None = None) -> None:
         now = self._clock()
         self._saved_at = now
         balances = self._balances()
@@ -232,8 +257,11 @@ class PaperBook:
         )
         try:
             self._store.commit(change)
+            if also is not None:
+                also()
         except Exception:
-            self._reload()
+            if also is None:
+                self._reload()
             raise
         self._pending_events = []
         self._pending_ledger = []

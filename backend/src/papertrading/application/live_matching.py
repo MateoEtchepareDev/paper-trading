@@ -1,4 +1,8 @@
-"""Live matching service: feeds the book matcher from a market stream.
+"""Live matching service: feeds the book matchers from one market stream.
+
+The paper account has one matcher; each live run has its own (F16). Every book and trade event
+goes to all of them, in a fixed order: the paper account, then the runs in the order they were
+attached, so replays stay deterministic.
 
 Callers must not busy-poll the service or the stream. A tight asyncio.sleep(0.01)
 loop starved the ccxt.pro socket on Windows; poll at >= 0.1 s or await events.
@@ -10,6 +14,7 @@ import logging
 import time
 from collections import deque
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from decimal import Decimal
 
 from papertrading.application.ports import MarketStream, StreamEvent, StreamState, StreamStatus
@@ -28,6 +33,13 @@ def _wall_clock_ms() -> int:
     return int(time.time() * 1000)
 
 
+@dataclass(slots=True)
+class _Attached:
+    account: Account
+    matcher: BookMatcher
+    on_change: Callable[[], None] | None
+
+
 class LiveMatchingService:
     def __init__(
         self,
@@ -37,13 +49,17 @@ class LiveMatchingService:
         settings: BookSettings | None = None,
         clock: Callable[[], int] = _wall_clock_ms,
         on_change: Callable[[], None] | None = None,
+        on_trade: Callable[[PublicTrade], None] | None = None,
     ) -> None:
         self._stream = stream
         self._account = account
         self._settings = settings or BookSettings()
-        self._matcher = BookMatcher(account, self._settings, symbols)
+        self._symbols: dict[str, SymbolInfo] = dict(symbols)
+        self._matcher = BookMatcher(account, self._settings, self._symbols)
         self._clock = clock
         self._on_change = on_change
+        self._on_trade = on_trade
+        self._runs: dict[str, _Attached] = {}
         self._subscribed: set[str] = set()
         self._watchers: dict[str, int] = {}
         self._seen: dict[str, int] = {}
@@ -55,10 +71,45 @@ class LiveMatchingService:
         """Called after every change that may need saving; it raises if the save fails."""
         self._on_change = callback
 
+    def set_on_trade(self, callback: Callable[[PublicTrade], None] | None) -> None:
+        """Called for each public trade after the matchers have seen it. Must not await."""
+        self._on_trade = callback
+
+    def attach(
+        self, key: str, account: Account, on_change: Callable[[], None] | None = None
+    ) -> None:
+        """Give an account its own matcher on this stream. Events reach it after the paper one."""
+        if key in self._runs:
+            raise RuntimeError(f"account {key} is already attached")
+        matcher = BookMatcher(account, self._settings, self._symbols)
+        self._runs[key] = _Attached(account, matcher, on_change)
+
+    def detach(self, key: str) -> None:
+        self._runs.pop(key, None)
+
+    def attached(self) -> list[str]:
+        return list(self._runs)
+
+    def snapshot_of(self, key: str) -> MatcherState:
+        return self._runs[key].matcher.snapshot()
+
+    def restore_of(self, key: str, state: MatcherState) -> None:
+        self._runs[key].matcher.restore(state, self._clock())
+
     async def place(self, req: OrderRequest) -> Order:
         await self._ensure(req.symbol)
         try:
             order = self._matcher.place(req, self._clock())
+            self._changed()
+            return order
+        finally:
+            await self._release_if_idle(req.symbol)
+
+    async def place_for(self, key: str, req: OrderRequest) -> Order:
+        attached = self._runs[key]
+        await self._ensure(req.symbol)
+        try:
+            order = attached.matcher.place(req, self._clock())
             self._changed()
             return order
         finally:
@@ -73,8 +124,26 @@ class LiveMatchingService:
         finally:
             await self._release_if_idle(above.symbol)
 
+    async def place_oco_for(
+        self, key: str, above: OrderRequest, below: OrderRequest
+    ) -> tuple[Order, Order]:
+        attached = self._runs[key]
+        await self._ensure(above.symbol)
+        try:
+            legs = attached.matcher.place_oco(above, below, self._clock())
+            self._changed()
+            return legs
+        finally:
+            await self._release_if_idle(above.symbol)
+
     async def cancel(self, order_id: int) -> Order:
         order = self._matcher.cancel(order_id, self._clock())
+        self._changed()
+        await self._release_if_idle(order.symbol)
+        return order
+
+    async def cancel_for(self, key: str, order_id: int) -> Order:
+        order = self._runs[key].matcher.cancel(order_id, self._clock())
         self._changed()
         await self._release_if_idle(order.symbol)
         return order
@@ -97,12 +166,18 @@ class LiveMatchingService:
 
     async def resume(self) -> None:
         """Subscribe to every symbol with an open order, so matching carries on after a restart."""
-        for symbol in sorted({o.symbol for o in self._account.open_orders()}):
+        symbols = {o.symbol for o in self._account.open_orders()}
+        for attached in self._runs.values():
+            symbols |= {o.symbol for o in attached.account.open_orders()}
+        for symbol in sorted(symbols):
             await self._ensure(symbol)
 
     def _changed(self) -> None:
         if self._on_change is not None:
             self._on_change()
+        for attached in list(self._runs.values()):
+            if attached.on_change is not None:
+                attached.on_change()
 
     def open_orders(self, symbol: str | None = None) -> list[Order]:
         return self._account.open_orders(symbol)
@@ -151,15 +226,25 @@ class LiveMatchingService:
         self._reconnecting.discard(event.symbol)
         if isinstance(event, OrderBook):
             fills = self._matcher.on_book(event)
+            for attached in self._runs.values():
+                attached.matcher.on_book(event)
         else:
             fills = self._matcher.on_trade(event)
+            for attached in self._runs.values():
+                attached.matcher.on_trade(event)
             self._trades.setdefault(event.symbol, deque(maxlen=5)).append(event)
+            if self._on_trade is not None:
+                self._on_trade(event)
         self._changed()
         await self._release_if_idle(event.symbol)
         return fills
 
     async def tick(self) -> list[Order]:
-        expired = self._matcher.on_tick(self._clock())
+        now = self._clock()
+        expired = self._matcher.on_tick(now)
+        for attached in self._runs.values():
+            attached.matcher.on_tick(now)
+            attached.matcher.drain_events()
         self._changed()
         for symbol in list(self._subscribed):
             await self._release_if_idle(symbol)
@@ -199,10 +284,15 @@ class LiveMatchingService:
         if self._run_task is None or self._run_task.done():
             self._run_task = asyncio.create_task(self.run())
 
+    def _any_open(self, symbol: str) -> bool:
+        if self._account.open_orders(symbol):
+            return True
+        return any(a.account.open_orders(symbol) for a in self._runs.values())
+
     async def _release_if_idle(self, symbol: str) -> None:
         if symbol not in self._subscribed:
             return
-        if self._watchers.get(symbol, 0) > 0 or self._account.open_orders(symbol):
+        if self._watchers.get(symbol, 0) > 0 or self._any_open(symbol):
             return
         self._subscribed.discard(symbol)
         self._reconnecting.discard(symbol)

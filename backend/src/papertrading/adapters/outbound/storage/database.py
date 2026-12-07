@@ -203,6 +203,45 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
             PRIMARY KEY (order_id, price)
         )""",
     ),
+    (
+        """CREATE TABLE live_runs (
+            run_id TEXT PRIMARY KEY,
+            created INTEGER NOT NULL,
+            status TEXT NOT NULL,
+            label TEXT NOT NULL,
+            symbol TEXT NOT NULL,
+            timeframe TEXT NOT NULL,
+            config TEXT NOT NULL,
+            state TEXT NOT NULL
+        )""",
+        "CREATE INDEX live_runs_status ON live_runs(status, created)",
+        """CREATE TABLE live_orders (
+            run_id TEXT NOT NULL REFERENCES live_runs(run_id),
+            order_id INTEGER NOT NULL,
+            body TEXT NOT NULL,
+            PRIMARY KEY (run_id, order_id)
+        )""",
+        """CREATE TABLE live_fills (
+            run_id TEXT NOT NULL REFERENCES live_runs(run_id),
+            trade_id INTEGER NOT NULL,
+            body TEXT NOT NULL,
+            PRIMARY KEY (run_id, trade_id)
+        )""",
+        """CREATE TABLE live_equity (
+            run_id TEXT NOT NULL REFERENCES live_runs(run_id),
+            time INTEGER NOT NULL,
+            equity TEXT NOT NULL,
+            PRIMARY KEY (run_id, time)
+        )""",
+        """CREATE TABLE live_events (
+            event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            run_id TEXT NOT NULL REFERENCES live_runs(run_id),
+            time INTEGER NOT NULL,
+            kind TEXT NOT NULL,
+            detail TEXT NOT NULL
+        )""",
+        "CREATE INDEX live_events_run ON live_events(run_id, event_id)",
+    ),
 )
 SCHEMA_VERSION = len(MIGRATIONS)
 
@@ -215,6 +254,7 @@ class Database:
     def __init__(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
+        self._depth = 0  # > 0 while a transaction is open; nested calls join it
         self._conn = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA journal_mode=WAL")
@@ -227,13 +267,25 @@ class Database:
 
     @contextmanager
     def transaction(self) -> Iterator[sqlite3.Connection]:
+        """One transaction. A call made inside an open one joins it: the outer block commits or
+        rolls back everything, so two stores can share one unit of work."""
         with self._lock:
+            if self._depth:
+                self._depth += 1
+                try:
+                    yield self._conn
+                finally:
+                    self._depth -= 1
+                return
             self._conn.execute("BEGIN IMMEDIATE")
+            self._depth = 1
             try:
                 yield self._conn
             except BaseException:
+                self._depth = 0
                 self._conn.execute("ROLLBACK")
                 raise
+            self._depth = 0
             self._conn.execute("COMMIT")
 
     def schema_version(self) -> int:

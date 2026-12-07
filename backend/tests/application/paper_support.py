@@ -109,9 +109,10 @@ def make_book(
     initial: Mapping[str, Decimal] | None = None,
     fail_on: int | None = None,
     stream: QueueStream | None = None,
+    db: Database | None = None,
 ) -> tuple[PaperBook, FailingStore, QueueStream]:
     feed = stream or QueueStream()
-    store = FailingStore(SqliteTradingStore(Database(db_path)), fail_on)
+    store = FailingStore(SqliteTradingStore(db or Database(db_path)), fail_on)
 
     async def catalog() -> Catalog:
         return await catalog_for(fees)

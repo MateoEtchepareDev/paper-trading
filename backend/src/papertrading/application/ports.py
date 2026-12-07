@@ -1,16 +1,19 @@
 from collections.abc import AsyncIterator, Mapping, Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
-from papertrading.domain.engine.step import PortfolioView
+from papertrading.domain.engine.step import EquityPoint, PortfolioView
+from papertrading.domain.errors import ErrorInfo
 from papertrading.domain.exchange.account import AccountState
 from papertrading.domain.exchange.book import OrderBook, PublicTrade
 from papertrading.domain.exchange.book_matcher import MatcherState
 from papertrading.domain.exchange.fees import FeeSchedule
 from papertrading.domain.exchange.symbols import SymbolInfo
-from papertrading.domain.models import Candle
+from papertrading.domain.live.risk import RiskStops
+from papertrading.domain.models import Candle, Fill, Order
 
 if TYPE_CHECKING:
     from papertrading.application.runs import RunRecord
@@ -378,3 +381,105 @@ class TickerSource(Protocol):
     async def fetch_tickers(self) -> list[Ticker]: ...
 
     async def fetch_trades(self, symbol: str, limit: int) -> list[PublicTrade]: ...
+
+
+class ClosedCandleSource(Protocol):
+    """Candles over REST for live runs. The caller keeps only the closed ones."""
+
+    async def fetch_candles(
+        self, symbol: str, timeframe: str, start: int, end: int
+    ) -> list[Candle]: ...
+
+
+@dataclass(frozen=True, slots=True)
+class LiveRunConfig:
+    """What a live run was started with. Never changes after start."""
+
+    run_id: str
+    created: int
+    label: str
+    code: str
+    params: dict[str, object]
+    seed: int
+    symbol: str
+    timeframe: str
+    quote_asset: str
+    base_asset: str
+    start_quote: Decimal
+    start_base: Decimal
+    start_value: Decimal
+    stops: RiskStops
+
+
+@dataclass(frozen=True, slots=True)
+class LiveRunState:
+    """What changes while a run lives. `wallet` is the run's sub-wallet: asset -> (free, locked).
+
+    `account` carries the orders and fills too, in memory. The store writes only the changed
+    orders and the new fills, as separate rows (see LiveChange).
+    """
+
+    status: str
+    last_candle: int | None
+    wallet: dict[str, tuple[Decimal, Decimal]]
+    account: AccountState
+    matcher: MatcherState
+    processed: int
+    ended: int | None
+    stop_reason: str | None
+    error: ErrorInfo | None
+
+
+@dataclass(frozen=True, slots=True)
+class LiveRunRecord:
+    config: LiveRunConfig
+    state: LiveRunState
+
+
+@dataclass(frozen=True, slots=True)
+class LiveChange:
+    """One save of a run, written in one transaction: the state, the orders that changed, the
+    new fills, the new equity points, the events and the ledger rows of the run's wallet."""
+
+    run_id: str
+    state: LiveRunState
+    orders: list[Order]
+    fills: list[Fill]
+    equity: list[EquityPoint]
+    events: list[AccountEventRow]
+    ledger: list[LedgerRow]
+
+
+class LiveRunStore(Protocol):
+    """Live runs on disk. `create` and `commit` each write one transaction, or nothing."""
+
+    def create(self, config: LiveRunConfig, change: LiveChange) -> None: ...
+
+    def commit(self, change: LiveChange) -> None: ...
+
+    def load(self, run_id: str) -> LiveRunRecord | None: ...
+
+    def active(self) -> list[LiveRunRecord]:
+        """Runs that are still running, oldest first."""
+        ...
+
+    def starting(self) -> list[LiveRunRecord]:
+        """Runs whose start did not finish (saved before the reservation), oldest first."""
+        ...
+
+    def unit(self) -> AbstractContextManager[Any]:
+        """One transaction for this store and any others on the same database. Calls inside it
+        join it and commit or roll back together."""
+        ...
+
+    def runs(self, limit: int) -> list[LiveRunRecord]:
+        """The newest runs first, of any status."""
+        ...
+
+    def equity(self, run_id: str) -> list[EquityPoint]: ...
+
+    def events(self, run_id: str) -> list[AccountEventRow]: ...
+
+    def get_limit(self) -> int | None: ...
+
+    def set_limit(self, value: int) -> None: ...

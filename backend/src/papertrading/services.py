@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from papertrading.application.get_guide import GetGuide
 from papertrading.application.guard import GuardService
 from papertrading.application.jobs import JobRunner
+from papertrading.application.live_control import LiveControl
 from papertrading.application.market_data import MarketDataService
 from papertrading.application.paper_book import PaperBook
 from papertrading.application.ports import SandboxPort
@@ -34,3 +35,4 @@ class Services:
     paper: PaperBook | None = None
     trading: Trading | None = None
     wallets: WalletService | None = None
+    live: LiveControl | None = None
