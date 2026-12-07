@@ -1,6 +1,6 @@
 # F17 Events and alerts
 
-Status: todo. Requirements: R16 (and R17: Binance price alerts). Depends on F15 and F16.
+Status: **done** (2026-12-08). Requirements: R16 (and R17: Binance price alerts). Depends on F15 and F16.
 
 ## Goal
 
@@ -77,8 +77,68 @@ REST: `GET /api/events` (same filters), `GET /api/events/stream` (SSE), `GET|POS
 
 ## Progress
 
-- 2026-12-08: spec written.
+- 2026-12-08: spec written. Builder started.
+- 2026-12-08: built. 1,096 tests pass (48 new). Builder choices, accepted:
+  - `live_fill` is a notify pseudo-kind.
+  - Batched webhook payloads use `event = {"batch": [...]}`.
+  - SSE polls the feed by id every 0.5 s.
+  - Trade hooks support several listeners.
+  - Stream stale and recovered events commit on their own.
+  To change: the webhook cursor advances before sending, so it is at-most-once and a crash can lose an alert. The lead decides at-least-once (advance after a successful send; a rare duplicate is better than a lost risk-stop alert). This comes after the tester.
+- Tester started.
+- Tester (24 tests): passed
+  - exactly-once feed events across a crash;
+  - credential, path and scheme protection for the webhook;
+  - a 200-event flood (4 posts, all delivered);
+  - two SSE clients.
+  Failed or found:
+  - a 1,000-event burst went out as one 623 KB post;
+  - at-most-once delivery was confirmed;
+  - `price_above` created above the price fired at once;
+  - `get_events` was too large for the LLM (30 lines, 6 KB);
+  - MCP accepted a negative `since_id`;
+  - SSE resumed past pruned events silently.
+- Fix round 1 (lead decisions):
+  - at-least-once, cursor-driven webhook delivery that resumes after a restart;
+  - batches of at most 50 events and 60 KB;
+  - price alerts only on a cross (rejected with a hint when already beyond);
+  - `get_events` defaults to 20 lines, cuts lines at 140 characters and the text at 4,000;
+  - a negative `since_id` is refused;
+  - an SSE `gap` frame after pruning.
+  The tester's assertions were updated only where these decisions change them. The lead made the newest-event SSE test deterministic: it waits for a keep-alive instead of a fixed 0.1 s sleep, which raced. 1,120 tests pass. Done.
 
 ## Result
 
-_Not finished._
+**Finished:** 2026-12-08.
+
+**How to test it:**
+
+```
+uv run pytest backend/tests/application/test_f17_feed.py backend/tests/application/test_f17_alerts.py backend/tests/application/test_f17_tester.py backend/tests/adapters/test_f17_store.py backend/tests/adapters/test_f17_mcp.py backend/tests/adapters/rest/test_f17_rest.py backend/tests/adapters/rest/test_f17_tester_rest.py
+```
+
+**How it was tested:**
+
+- 48 builder tests and 24 tester tests.
+- Feed: each producer (paper fills and cancels, live start, fill, risk stop and failure, gap, `matching_paused`, stale and recovered streams) writes its event once, in commit order. A rolled-back change leaves no event, including after a crash during a risk stop. Paging by `since_id` under concurrent writes has no gaps or repeats.
+- Price alerts: they fire strictly beyond the level, once or repeated with a cooldown, also on the 24-hour change. The 51st is refused; a level already crossed is refused with a hint.
+- Webhook, against a real local HTTP server:
+  - `text` and `content` fields;
+  - only notifying kinds are sent;
+  - 3 tries, then `webhook_failed` (not posted);
+  - at most 1 post per second, with batches of at most 50 events and 60 KB;
+  - a 1,000-event burst is fully delivered;
+  - at-least-once across a crash;
+  - a hanging server never blocks trading;
+  - credentials and non-http schemes are refused, and only the host is ever shown;
+  - only the person can set it.
+- SSE: live push to two clients, resume with `Last-Event-ID`, a `gap` frame after pruning, keep-alives, and foreign Origin or Host refused.
+- Retention prunes and keeps ids increasing.
+- 1,120 tests pass; ruff and pyright are clean. 22 MCP tools.
+
+**Known limits and notes:**
+
+- At-least-once means a rare duplicate webhook after a crash.
+- SSE polls the feed every 0.5 s.
+- Browser notifications come with the web app (F19).
+- Alerts on the same millisecond fire in id order.

@@ -1,6 +1,6 @@
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import AbstractContextManager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Protocol
@@ -12,6 +12,7 @@ from papertrading.domain.exchange.book import OrderBook, PublicTrade
 from papertrading.domain.exchange.book_matcher import MatcherState
 from papertrading.domain.exchange.fees import FeeSchedule
 from papertrading.domain.exchange.symbols import SymbolInfo
+from papertrading.domain.live.events import FeedDraft, NotifyRule, PriceAlert
 from papertrading.domain.live.risk import RiskStops
 from papertrading.domain.models import Candle, Fill, Order
 
@@ -345,6 +346,7 @@ class TradingChange:
     events: list[AccountEventRow]
     last_seen: int
     initialized: bool = True
+    feed: list[FeedDraft] = field(default_factory=list)
 
 
 class TradingStore(Protocol):
@@ -448,6 +450,7 @@ class LiveChange:
     equity: list[EquityPoint]
     events: list[AccountEventRow]
     ledger: list[LedgerRow]
+    feed: list[FeedDraft] = field(default_factory=list)
 
 
 class LiveRunStore(Protocol):
@@ -483,3 +486,96 @@ class LiveRunStore(Protocol):
     def get_limit(self) -> int | None: ...
 
     def set_limit(self, value: int) -> None: ...
+
+
+@dataclass(frozen=True, slots=True)
+class FeedEvent:
+    """A stored feed event. `id` is the cursor: increasing, never reused."""
+
+    id: int
+    time: int
+    kind: str
+    severity: str
+    source: str
+    message: str
+    data: dict[str, object]
+
+
+class EventStore(Protocol):
+    """The append-only feed. `append` joins the transaction that is open, so an event is saved
+    exactly when the change it describes is. Calls are blocking."""
+
+    def append(self, drafts: Sequence[FeedDraft]) -> None: ...
+
+    def after(
+        self,
+        cursor: int,
+        kinds: frozenset[str] | None,
+        source: str | None,
+        min_rank: int,
+        limit: int,
+    ) -> list[FeedEvent]:
+        """Events with id above `cursor`, oldest first."""
+        ...
+
+    def tail(
+        self,
+        kinds: frozenset[str] | None,
+        source: str | None,
+        min_rank: int,
+        limit: int,
+    ) -> list[FeedEvent]:
+        """The newest `limit` events that match, oldest first."""
+        ...
+
+    def latest_id(self) -> int: ...
+
+    def oldest_id(self) -> int | None:
+        """The id of the oldest kept event, or None when the feed is empty."""
+        ...
+
+    def prune(self, keep: int) -> int:
+        """Delete all but the newest `keep` events; returns how many were deleted."""
+        ...
+
+    def unit(self) -> AbstractContextManager[Any]: ...
+
+
+class AlertStore(Protocol):
+    """Price alerts, the notify rule, the webhook URL and the dispatch cursor."""
+
+    def unit(self) -> AbstractContextManager[Any]: ...
+
+    def add(self, alert: PriceAlert) -> None: ...
+
+    def remove(self, alert_id: str) -> None: ...
+
+    def alerts(self) -> list[PriceAlert]: ...
+
+    def mark_fired(self, alert_id: str, time: int) -> None: ...
+
+    def rule(self) -> NotifyRule | None: ...
+
+    def set_rule(self, rule: NotifyRule) -> None: ...
+
+    def webhook(self) -> str | None: ...
+
+    def set_webhook(self, url: str | None) -> None: ...
+
+    def dispatch_cursor(self) -> int | None: ...
+
+    def set_dispatch_cursor(self, cursor: int) -> None: ...
+
+
+class NotifyError(Exception):
+    """A webhook post failed. `reason` is short and never contains the URL."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+class Notifier(Protocol):
+    """Posts one JSON message. Raises NotifyError on any failure (timeout, HTTP error, network)."""
+
+    async def post(self, url: str, payload: Mapping[str, object]) -> None: ...

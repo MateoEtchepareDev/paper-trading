@@ -9,6 +9,7 @@ from decimal import Decimal
 from typing import Any
 
 from papertrading.adapters.outbound.storage.database import Database
+from papertrading.adapters.outbound.storage.event_store import insert_feed
 from papertrading.application.ports import (
     AccountEventRow,
     BalanceRow,
@@ -292,6 +293,7 @@ class SqliteTradingStore:
                 "INSERT INTO account_events (time, kind, detail) VALUES (?, ?, ?)",
                 [(e.time, e.kind, e.detail) for e in change.events],
             )
+            insert_feed(conn, change.feed)
             if change.initialized:
                 conn.execute(
                     "INSERT INTO trading_meta (key, value) VALUES ('initialized', '1') "

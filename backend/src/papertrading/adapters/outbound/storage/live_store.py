@@ -12,6 +12,7 @@ from decimal import Decimal
 from typing import Any
 
 from papertrading.adapters.outbound.storage.database import Database
+from papertrading.adapters.outbound.storage.event_store import insert_feed
 from papertrading.adapters.outbound.storage.trading_store import (
     _ORDER_COLUMNS,
     _fill_from,
@@ -346,6 +347,7 @@ class SqliteLiveStore:
             "order_id, trade_id, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             [_ledger_values(row) for row in change.ledger],
         )
+        insert_feed(conn, change.feed)
 
 
 def _ledger_values(row: LedgerRow) -> tuple[Any, ...]:

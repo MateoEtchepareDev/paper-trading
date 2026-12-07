@@ -47,6 +47,7 @@ from papertrading.domain.exchange.book import PublicTrade
 from papertrading.domain.exchange.book_matcher import MatcherState
 from papertrading.domain.exchange.positions import realized_by_quote
 from papertrading.domain.exchange.wallet import Wallet
+from papertrading.domain.live.events import EventKind, draft
 from papertrading.domain.live.performance import Performance, performance
 from papertrading.domain.live.risk import RiskStops, equity_hit, price_hit, validate_stops
 from papertrading.domain.models import Fill, Order, OrderStatus
@@ -382,7 +383,7 @@ class LiveControl:
     async def _ready(self) -> None:
         await self._paper.ensure_started()
         if not self._hooked:
-            self._paper.live.set_on_trade(self._on_trade)
+            self._paper.live.add_on_trade(self._on_trade)
             self._hooked = True
 
     async def _code(self, req: StartRequest) -> tuple[str, str]:
@@ -475,8 +476,12 @@ class LiveControl:
         state = replace(record.state, status="failed", ended=now, stop_reason=reason, error=error)
         detail = f"start failed ({reason}); returned to spot: {_amounts(held) or 'nothing'}"
         event = AccountEventRow(now, "failed", detail)
+        failed = draft(EventKind.RUN_FAILED, now, run_id, f"start failed ({reason})")
         self._settle(
-            run_id, held, ORPHAN_START_NOTE, LiveChange(run_id, state, [], [], [], [event], [])
+            run_id,
+            held,
+            ORPHAN_START_NOTE,
+            LiveChange(run_id, state, [], [], [], [event], [], [failed]),
         )
 
     def _end_recovered(self, record: LiveRunRecord) -> None:
@@ -486,7 +491,10 @@ class LiveControl:
             record.state, status="stopped", ended=now, stop_reason="recovered", error=None
         )
         event = AccountEventRow(now, "stopped", "recovered: no reservation was held at restart")
-        self._store.commit(LiveChange(record.config.run_id, state, [], [], [], [event], []))
+        stopped = draft(EventKind.RUN_STOPPED, now, record.config.run_id, "recovered at restart")
+        self._store.commit(
+            LiveChange(record.config.run_id, state, [], [], [], [event], [], [stopped])
+        )
 
     def _release_orphan(self, record: LiveRunRecord, held: dict[str, Decimal]) -> None:
         """A finished run that still holds funds (an interrupted stop): give them back."""

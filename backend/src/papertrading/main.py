@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from papertrading import __version__
+from papertrading.adapters.inbound.mcp.event_tools import EventTools
 from papertrading.adapters.inbound.mcp.live_tools import LiveTools
 from papertrading.adapters.inbound.mcp.server import build_mcp_server
 from papertrading.adapters.inbound.mcp.tools import BacktestTools
@@ -24,21 +25,26 @@ from papertrading.adapters.outbound.guide_files import load_examples, load_guide
 from papertrading.adapters.outbound.market_data.ccxt_source import CcxtBinanceSource
 from papertrading.adapters.outbound.market_data.ccxt_stream import CcxtBinanceStream
 from papertrading.adapters.outbound.market_data.ccxt_ticker import CcxtBinanceTicker
+from papertrading.adapters.outbound.notify.webhook import HttpxNotifier
 from papertrading.adapters.outbound.sandbox.session import SandboxPortAdapter
 from papertrading.adapters.outbound.storage.candle_store import ParquetCandleStore
 from papertrading.adapters.outbound.storage.database import Database
+from papertrading.adapters.outbound.storage.event_store import SqliteFeedStore
 from papertrading.adapters.outbound.storage.guard_store import SqliteGuardStore
 from papertrading.adapters.outbound.storage.live_store import SqliteLiveStore
 from papertrading.adapters.outbound.storage.run_store import SqliteRunStore
 from papertrading.adapters.outbound.storage.strategy_store import SqliteStrategyStore
 from papertrading.adapters.outbound.storage.symbol_store import JsonSymbolInfoStore
 from papertrading.adapters.outbound.storage.trading_store import SqliteTradingStore
+from papertrading.application.alerts import AlertService, WebhookSender
+from papertrading.application.events import EventFeed
 from papertrading.application.get_guide import GetGuide
 from papertrading.application.guard import GuardService
 from papertrading.application.jobs import JobRunner
 from papertrading.application.live_control import LiveControl
 from papertrading.application.market_data import MarketDataService
 from papertrading.application.paper_book import Catalog, PaperBook
+from papertrading.application.ports import StreamState, StreamStatus
 from papertrading.application.run_backtest import RunBacktest
 from papertrading.application.runs import RunRegistry
 from papertrading.application.strategies import StrategyService, ValidateStrategy
@@ -46,6 +52,7 @@ from papertrading.application.tickers import TickerService
 from papertrading.application.trading import Trading
 from papertrading.application.wallets import WalletService
 from papertrading.config import Settings, get_settings
+from papertrading.domain.live.events import stream_draft
 from papertrading.services import Services
 from pt_protocol.address import parse_address
 
@@ -72,17 +79,23 @@ def build_services(settings: Settings) -> Services:
         SqliteGuardStore(db), market, clock, initial_holdout_pct=settings.holdout_pct
     )
     token = load_or_create_admin_token(settings.data_dir)
+    feed_store = SqliteFeedStore(db)
+    feed = EventFeed(feed_store, clock)
     paper = PaperBook(
         SqliteTradingStore(db),
         CcxtBinanceStream,
         _catalog(market),
         clock,
         settings.initial_balances,
+        on_stream=_stream_recorder(feed),
     )
+    ticker = CcxtBinanceTicker()
+    sender = WebhookSender(HttpxNotifier(), feed, feed_store, clock)
+    alerts = AlertService(feed_store, feed, paper, ticker, clock, sender)
     strategies = StrategyService(SqliteStrategyStore(db), sandbox, market, clock)
     return Services(
         paper=paper,
-        trading=Trading(paper, TickerService(CcxtBinanceTicker(), clock)),
+        trading=Trading(paper, TickerService(ticker, clock)),
         wallets=WalletService(paper),
         market=market,
         sandbox=sandbox,
@@ -107,7 +120,17 @@ def build_services(settings: Settings) -> Services:
             clock,
             settings.max_live_runs,
         ),
+        feed=feed,
+        alerts=alerts,
     )
+
+
+def _stream_recorder(feed: EventFeed) -> Callable[[StreamStatus], None]:
+    def record(status: StreamStatus) -> None:
+        stale = status.state is StreamState.STALE
+        feed.record([stream_draft(status.symbol, stale, status.time)])
+
+    return record
 
 
 def _catalog(market: MarketDataService) -> Callable[[], Awaitable[Catalog]]:
@@ -127,6 +150,12 @@ def build_live_tools(services: Services) -> LiveTools | None:
     if services.live is None:
         return None
     return LiveTools(services.live)
+
+
+def build_event_tools(services: Services) -> EventTools | None:
+    if services.feed is None or services.alerts is None:
+        return None
+    return EventTools(services.feed, services.alerts)
 
 
 def build_tools(services: Services) -> BacktestTools:
@@ -151,6 +180,7 @@ def create_app(services: Services | None = None) -> FastAPI:
         mcp_transport_security(names),
         build_trading_tools(deps),
         build_live_tools(deps),
+        build_event_tools(deps),
     )
     mcp_app = mcp_server.streamable_http_app()
 
@@ -164,10 +194,14 @@ def create_app(services: Services | None = None) -> FastAPI:
             if recovered:
                 logger.info("Recovered %d live run(s)", len(recovered))
             deps.live.start_background()
+        if deps.alerts is not None:
+            await deps.alerts.start()
         if deps.open_url is not None:
             logger.info("Open the app: %s", deps.open_url)
         async with mcp_server.session_manager.run():
             yield
+        if deps.alerts is not None:
+            await deps.alerts.close()
         if deps.live is not None:
             await deps.live.close()
         if deps.paper is not None:

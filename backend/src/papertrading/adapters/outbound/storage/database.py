@@ -242,6 +242,28 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
         )""",
         "CREATE INDEX live_events_run ON live_events(run_id, event_id)",
     ),
+    (
+        """CREATE TABLE events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            time INTEGER NOT NULL,
+            kind TEXT NOT NULL,
+            severity TEXT NOT NULL,
+            source TEXT NOT NULL,
+            message TEXT NOT NULL,
+            data TEXT NOT NULL
+        )""",
+        "CREATE INDEX events_kind ON events(kind, id)",
+        """CREATE TABLE price_alerts (
+            alert_id TEXT PRIMARY KEY,
+            symbol TEXT NOT NULL,
+            condition TEXT NOT NULL,
+            value TEXT NOT NULL,
+            mode TEXT NOT NULL,
+            cooldown_ms INTEGER NOT NULL,
+            created INTEGER NOT NULL,
+            last_fired INTEGER
+        )""",
+    ),
 )
 SCHEMA_VERSION = len(MIGRATIONS)
 

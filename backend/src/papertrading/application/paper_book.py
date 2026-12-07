@@ -6,7 +6,7 @@ database before the error is raised, so memory and disk agree.
 """
 
 import asyncio
-from collections.abc import Awaitable, Callable, Iterator, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from decimal import Decimal
 
@@ -16,6 +16,7 @@ from papertrading.application.ports import (
     BalanceRow,
     LedgerRow,
     MarketStream,
+    StreamStatus,
     TradingChange,
     TradingState,
     TradingStore,
@@ -27,7 +28,15 @@ from papertrading.domain.exchange.fees import FeeSchedule
 from papertrading.domain.exchange.positions import realized_by_quote
 from papertrading.domain.exchange.symbols import SymbolInfo
 from papertrading.domain.exchange.wallet import Wallets
-from papertrading.domain.models import Fill
+from papertrading.domain.live.events import (
+    PAPER_SOURCE,
+    EventKind,
+    FeedDraft,
+    draft,
+    fill_drafts,
+    status_drafts,
+)
+from papertrading.domain.models import Fill, Order, OrderStatus
 
 Key = tuple[str, str]
 Amounts = tuple[Decimal, Decimal]
@@ -49,8 +58,12 @@ class PaperBook:
         clock: Callable[[], int],
         initial_balances: Mapping[str, Decimal],
         settings: BookSettings | None = None,
+        on_stream: Callable[[StreamStatus], None] | None = None,
     ) -> None:
         self._store = store
+        self._on_stream = on_stream
+        self._pending_feed: list[FeedDraft] = []
+        self._persisted_status: dict[int, OrderStatus] = {}
         self._stream_factory = stream_factory
         self._catalog = catalog
         self._clock = clock
@@ -184,6 +197,7 @@ class PaperBook:
             self._settings,
             self._clock,
             on_change=self.persist,
+            on_stream=self._on_stream,
         )
         state = self._store.load()
         self._started = True
@@ -206,6 +220,9 @@ class PaperBook:
             self._pending_ledger.append(
                 LedgerRow(now, _SPOT, "matching_paused", "USDT", _ZERO, _ZERO, note=detail)
             )
+            self._pending_feed.append(
+                draft(EventKind.MATCHING_PAUSED, now, PAPER_SOURCE, f"matching paused {detail}")
+            )
         self._commit(None)
 
     def _apply(self, state: TradingState) -> None:
@@ -216,11 +233,13 @@ class PaperBook:
         self.live.restore(state.matcher)
         self._pending_events = []
         self._pending_ledger = []
-        self._mark(self._balances(), state.matcher)
+        self._pending_feed = []
+        self._mark(self._balances(), state.matcher, _statuses(state.account.orders))
 
     def _reload(self) -> None:
         self._pending_ledger = []
         self._pending_events = []
+        self._pending_feed = []
         self._apply(self._store.load())
 
     def _dirty(self) -> bool:
@@ -230,11 +249,14 @@ class PaperBook:
             or self._balances() != self._committed
         )
 
-    def _mark(self, balances: Balances, matcher: MatcherState) -> None:
+    def _mark(
+        self, balances: Balances, matcher: MatcherState, statuses: dict[int, OrderStatus]
+    ) -> None:
         self._committed = balances
         self._persisted_version = self.account.version
         self._persisted_matcher = matcher
         self._persisted_fills = len(self.account.fills())
+        self._persisted_status = statuses
 
     def _commit(self, kind: str | None, also: Callable[[], None] | None = None) -> None:
         now = self._clock()
@@ -242,18 +264,25 @@ class PaperBook:
         balances = self._balances()
         matcher = self.live.snapshot()
         fills = self.account.fills()
-        ledger = self._pending_ledger + self._ledger(
-            kind, balances, fills[self._persisted_fills :], now
-        )
+        new_fills = fills[self._persisted_fills :]
+        ledger = self._pending_ledger + self._ledger(kind, balances, new_fills, now)
+        state = self.account.state()
+        statuses = _statuses(state.orders)
+        feed = [
+            *self._pending_feed,
+            *fill_drafts(now, new_fills, {o.order_id: o for o in state.orders}, PAPER_SOURCE),
+            *status_drafts(now, PAPER_SOURCE, self._persisted_status, state.orders),
+        ]
         change = TradingChange(
             balances=[
                 BalanceRow(w, a, f, locked) for (w, a), (f, locked) in sorted(balances.items())
             ],
-            account=self.account.state(),
+            account=state,
             matcher=matcher,
             ledger=ledger,
             events=list(self._pending_events),
             last_seen=now,
+            feed=feed,
         )
         try:
             self._store.commit(change)
@@ -265,7 +294,8 @@ class PaperBook:
             raise
         self._pending_events = []
         self._pending_ledger = []
-        self._mark(balances, matcher)
+        self._pending_feed = []
+        self._mark(balances, matcher, statuses)
 
     def _balances(self) -> Balances:
         out: Balances = {}
@@ -342,6 +372,10 @@ class PaperBook:
                     )
                 )
         return rows
+
+
+def _statuses(orders: Iterable[Order]) -> dict[int, OrderStatus]:
+    return {o.order_id: o.status for o in orders}
 
 
 def _split(

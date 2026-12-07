@@ -49,7 +49,7 @@ class LiveMatchingService:
         settings: BookSettings | None = None,
         clock: Callable[[], int] = _wall_clock_ms,
         on_change: Callable[[], None] | None = None,
-        on_trade: Callable[[PublicTrade], None] | None = None,
+        on_stream: Callable[[StreamStatus], None] | None = None,
     ) -> None:
         self._stream = stream
         self._account = account
@@ -58,7 +58,10 @@ class LiveMatchingService:
         self._matcher = BookMatcher(account, self._settings, self._symbols)
         self._clock = clock
         self._on_change = on_change
-        self._on_trade = on_trade
+        self._on_stream = on_stream
+        self._trade_hooks: list[Callable[[PublicTrade], None]] = []
+        self._stream_state: dict[str, StreamState] = {}
+        self._stale_reported: set[str] = set()
         self._runs: dict[str, _Attached] = {}
         self._subscribed: set[str] = set()
         self._watchers: dict[str, int] = {}
@@ -71,9 +74,10 @@ class LiveMatchingService:
         """Called after every change that may need saving; it raises if the save fails."""
         self._on_change = callback
 
-    def set_on_trade(self, callback: Callable[[PublicTrade], None] | None) -> None:
-        """Called for each public trade after the matchers have seen it. Must not await."""
-        self._on_trade = callback
+    def add_on_trade(self, callback: Callable[[PublicTrade], None]) -> None:
+        """Called for each public trade after the matchers have seen it, in the order added.
+        Must not await."""
+        self._trade_hooks.append(callback)
 
     def attach(
         self, key: str, account: Account, on_change: Callable[[], None] | None = None
@@ -233,8 +237,8 @@ class LiveMatchingService:
             for attached in self._runs.values():
                 attached.matcher.on_trade(event)
             self._trades.setdefault(event.symbol, deque(maxlen=5)).append(event)
-            if self._on_trade is not None:
-                self._on_trade(event)
+            for hook in list(self._trade_hooks):
+                hook(event)
         self._changed()
         await self._release_if_idle(event.symbol)
         return fills
@@ -246,6 +250,7 @@ class LiveMatchingService:
             attached.matcher.on_tick(now)
             attached.matcher.drain_events()
         self._changed()
+        self._check_streams()
         for symbol in list(self._subscribed):
             await self._release_if_idle(symbol)
         return expired
@@ -283,6 +288,31 @@ class LiveMatchingService:
             self._subscribed.add(symbol)
         if self._run_task is None or self._run_task.done():
             self._run_task = asyncio.create_task(self.run())
+
+    def _check_streams(self) -> None:
+        """Report a symbol whose stream went stale, and again when it recovers."""
+        for symbol in list(self._stream_state):
+            if symbol not in self._subscribed:
+                self._stream_state.pop(symbol, None)
+                self._stale_reported.discard(symbol)
+        for symbol in sorted(self._subscribed):
+            status = self.status(symbol)
+            previous = self._stream_state.get(symbol)
+            self._stream_state[symbol] = status.state
+            if previous is StreamState.LIVE and status.state is StreamState.STALE:
+                self._stale_reported.add(symbol)
+                self._report(status)
+            elif status.state is StreamState.LIVE and symbol in self._stale_reported:
+                self._stale_reported.discard(symbol)
+                self._report(status)
+
+    def _report(self, status: StreamStatus) -> None:
+        if self._on_stream is None:
+            return
+        try:
+            self._on_stream(status)
+        except Exception:
+            logger.exception("stream status could not be recorded")
 
     def _any_open(self, symbol: str) -> bool:
         if self._account.open_orders(symbol):

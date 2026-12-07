@@ -40,6 +40,13 @@ from papertrading.domain.exchange.fees import FeeSchedule
 from papertrading.domain.exchange.rules import round_qty
 from papertrading.domain.exchange.symbols import SymbolInfo
 from papertrading.domain.exchange.wallet import Wallet
+from papertrading.domain.live.events import (
+    EventKind,
+    FeedDraft,
+    draft,
+    fill_drafts,
+    status_drafts,
+)
 from papertrading.domain.live.risk import equity_hit
 from papertrading.domain.models import (
     Candle,
@@ -56,6 +63,13 @@ _OPEN = (OrderStatus.NEW, OrderStatus.PARTIALLY_FILLED)
 _BOOK_WAIT_S = 8.0
 _BOOK_POLL_S = 0.1
 _NOT_ENOUGH_HISTORY = "not_enough_history"
+# The run's own events that reach the feed, by their event name in the run's account events.
+_FEED_KINDS: dict[str, EventKind] = {
+    "gap": EventKind.GAP,
+    "risk_stop": EventKind.RISK_STOP,
+    "failed": EventKind.RUN_FAILED,
+    "stopped": EventKind.RUN_STOPPED,
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,6 +167,7 @@ class LiveRun:
         self._lock = asyncio.Lock()
         self._busy = False
         self._events: list[AccountEventRow] = []
+        self._feed: list[FeedDraft] = []
         self._equity: list[EquityPoint] = []
         self._rejected: list[ErrorInfo] = []
         self._view_fills = len(record.state.account.fills)
@@ -193,7 +208,15 @@ class LiveRun:
         reservation. The reserve ledger rows are already in that transaction, so none here."""
         wallet = _snapshot(self._wallet)
         state = self._current_state(wallet)
-        return LiveChange(self.run_id, state, [], [], [], [], []), state, wallet
+        now = self._env.clock()
+        started = draft(
+            EventKind.RUN_STARTED,
+            now,
+            self.run_id,
+            f"{self.config.label} started on {self.config.symbol} {self.config.timeframe}",
+        )
+        change = LiveChange(self.run_id, state, [], [], [], [], [], [started])
+        return change, state, wallet
 
     def mark_started(self, state: LiveRunState, wallet: WalletSnapshot) -> None:
         self._mark_saved(state, wallet)
@@ -439,7 +462,11 @@ class LiveRun:
         )
 
     def _event(self, kind: str, detail: str) -> None:
-        self._events.append(AccountEventRow(self._env.clock(), kind, detail))
+        now = self._env.clock()
+        self._events.append(AccountEventRow(now, kind, detail))
+        feed_kind = _FEED_KINDS.get(kind)
+        if feed_kind is not None:
+            self._feed.append(draft(feed_kind, now, self.run_id, detail))
 
     def _dirty(self) -> bool:
         return bool(
@@ -463,14 +490,23 @@ class LiveRun:
         wallet = _snapshot(self._wallet)
         fills = self._account.fills()[self._persisted_fills :]
         state = self._current_state(wallet)
+        changed = self._changed_orders()
+        before = {oid: order.status for oid, order in self._persisted_orders.items()}
+        by_id = {f.order_id: self._account.order(f.order_id) for f in fills}
+        feed = [
+            *self._feed,
+            *fill_drafts(now, fills, by_id, self.run_id),
+            *status_drafts(now, self.run_id, before, changed),
+        ]
         change = LiveChange(
             run_id=self.run_id,
             state=state,
-            orders=self._changed_orders(),
+            orders=changed,
             fills=list(fills),
             equity=list(self._equity),
             events=list(self._events),
             ledger=self._ledger(kind, wallet, bool(fills), now),
+            feed=feed,
         )
         return change, state, wallet
 
@@ -532,6 +568,7 @@ class LiveRun:
         self._persisted_wallet = wallet
         self._persisted_matcher = state.matcher
         self._events = []
+        self._feed = []
         self._equity = []
 
     def _reload(self) -> None:
