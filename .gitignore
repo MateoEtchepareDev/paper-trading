@@ -10,4 +10,4 @@ data/
 *.db
 .env
 .claude/settings.local.json
-graphify-out/cache/
+graphify-out/

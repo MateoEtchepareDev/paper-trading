@@ -1,0 +1,14 @@
+[project]
+name = "pt_sandbox"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "pt_protocol",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.uv.sources]
+pt_protocol = { workspace = true }

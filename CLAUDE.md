@@ -1,3 +1,9 @@
+## Project state
+
+- Development follows the loop in `docs/development.md`. Start every session by reading `docs/status.md`, then the spec in progress in `docs/specs/`.
+- Design docs: `docs/requirements.md`, `docs/architecture.md`, `docs/design.md`, `docs/exchange-parity.md`.
+- Local git only, branch `main`, never push. One commit per finished feature.
+
 ## graphify
 
 This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.

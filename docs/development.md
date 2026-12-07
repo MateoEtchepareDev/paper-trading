@@ -62,7 +62,36 @@ The lead fills in the spec's **Result** section and the feature's row in [status
 - **How it was tested:** the tests added, the results (counts, and which criteria passed) and any manual checks.
 - **Known limits:** what is left for later.
 
-Then it makes one local git commit for the feature.
+Then it makes one local git commit for the feature on `main`. Never push: there is no remote.
+
+## Cost policy
+
+Use only enough agents to test properly:
+
+- One builder and one tester per feature by default. More builders only when tasks are large and touch separate files.
+- Small features that depend on each other can share one loop.
+- Builders and testers use Haiku. The lead does the specs and reviews.
+- Fix rounds stop at 3. After that the lead fixes the code directly.
+
+## LLM tests (local model)
+
+The end-to-end tests where an LLM drives the app through MCP use the team's local model, not Claude:
+
+- Ollama at `http://10.1.1.52:11434`, model `qwen3.5:27b` (RTX 3090, 16k context, tool calling works).
+- The test harness (`backend/tests/llm/`) lists the MCP tools, passes them to Ollama's `/api/chat` as tools, runs the tool calls against the app and loops until the model answers.
+- The server is shared with the ebook project's hunts: run LLM tests one at a time, do not load other models on it, and never touch that project's n8n or containers.
+- LLM tests are marked `llm` and are not part of the normal test run. Settings: `PT_LLM_URL`, `PT_LLM_MODEL`.
+- The 16k context is a good stress test of principle 4: tool results must stay short.
+
+## Resuming in a new session
+
+Nothing depends on a chat session. To continue, read in this order:
+
+1. [status.md](status.md): which feature is next and what is in progress.
+2. The spec of the feature in progress in `docs/specs/`, and its **Progress** section.
+3. `git log --oneline`: one commit per finished feature, and work-in-progress commits.
+
+The lead writes progress into the spec after every step (spec written, build done, test results, fix round), so a new session can pick up mid-feature.
 
 ## Rules for all agents
 
