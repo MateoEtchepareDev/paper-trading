@@ -100,3 +100,5 @@ The lead writes progress into the spec after every step (spec written, build don
 - Backend messages are in English and carry codes. The UI texts live in the web app.
 - Never use real money, API keys or private endpoints.
 - Do not push, publish or install anything outside the project.
+- Report a gate as passing only if you ran it after your last edit, including test files you added. `npm run typecheck` also checks `web/e2e`, and `npm run build` fails on type errors, so a failed build leaves e2e running against an old `web/dist`.
+- Everything you start (servers, sandboxes, browsers) is stopped by its own teardown. Never kill processes by id.
