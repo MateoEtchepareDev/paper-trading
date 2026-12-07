@@ -30,6 +30,7 @@ SORT_KEYS = (
     "profit_factor",
     "win_rate",
     "round_trips",
+    "deflated_sharpe",
 )
 DEFAULT_LIMIT = 20
 MAX_LIMIT = 100
@@ -99,6 +100,8 @@ class RunRecord:
     run_id: str
     request: BacktestRequest
     status: RunStatus = RunStatus.QUEUED
+    kind: str = "backtest"  # "holdout" for the look made by validate_on_holdout
+    source_run_id: str | None = None
     quote_asset: str = ""
     fingerprint: str | None = None
     bars: int = 0

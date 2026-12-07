@@ -29,6 +29,7 @@ TOOLS = {
     "get_run",
     "list_runs",
     "compare_runs",
+    "validate_on_holdout",
 }
 GUIDE = "# Writing a strategy\n\nFake guide text."
 RUN_ID = re.compile(r"r-[0-9a-f]{8}")
@@ -66,7 +67,7 @@ async def call(server: FastMCP, name: str, arguments: dict[str, Any]) -> CallToo
         return await client.call_tool(name, arguments)
 
 
-async def test_nine_tools_are_listed() -> None:
+async def test_ten_tools_are_listed() -> None:
     server = build_server()
     async with create_connected_server_and_client_session(server) as client:
         listed = await client.list_tools()

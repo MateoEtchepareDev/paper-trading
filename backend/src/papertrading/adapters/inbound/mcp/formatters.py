@@ -4,8 +4,9 @@ import json
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 
-from papertrading.application.ports import DatasetInfo, RunRow
+from papertrading.application.ports import TIMEFRAME_MS, DatasetInfo, RunRow
 from papertrading.application.runs import RunRecord, code_hash
+from papertrading.application.validate_holdout import HoldoutCheck
 from papertrading.domain.errors import ErrorInfo
 from papertrading.domain.metrics.report import Metrics
 from papertrading.domain.metrics.round_trips import RoundTrip
@@ -88,9 +89,24 @@ def _metric_lines(metrics: Metrics, quote: str) -> list[str]:
         f"round trips {metrics.trades_all.trades}, win rate "
         f"{fmt_pct(metrics.trades_all.win_rate_pct)}, profit factor "
         f"{fmt_num(metrics.trades_all.profit_factor)}",
+        significance_line(metrics),
         f"fees {fmt_num(metrics.fees_paid, 4)} {quote}; net profit "
         f"{fmt_num(metrics.net_profit)} {quote}",
     ]
+
+
+def significance_line(metrics: Metrics) -> str:
+    dsr = "n/a" if metrics.deflated_sharpe is None else f"{metrics.deflated_sharpe * 100:.0f}%"
+    attempts = (
+        ""
+        if metrics.attempts is None
+        else f" ({metrics.attempts} attempt{'' if metrics.attempts == 1 else 's'})"
+    )
+    low, high = metrics.return_ci_low_pct, metrics.return_ci_high_pct
+    interval = "n/a" if low is None or high is None else f"{low:+.1f}%..{high:+.1f}%"
+    return (
+        f"deflated Sharpe {dsr}{attempts}; t {fmt_num(metrics.t_stat, 1)}; 95% interval {interval}"
+    )
 
 
 def backtest_summary(record: RunRecord) -> str:
@@ -98,7 +114,7 @@ def backtest_summary(record: RunRecord) -> str:
     lines = [
         f"run {record.run_id}: {record.status}",
         f"{req.symbol} {req.timeframe}, {fmt_day(req.start)} to {fmt_day(req.end)}, "
-        f"{record.bars} bars",
+        f"{record.bars} bars" + (" (end shortened by the holdout)" if _clipped(record) else ""),
     ]
     if record.metrics is not None:
         lines.extend(_metric_lines(record.metrics, record.quote_asset))
@@ -193,6 +209,8 @@ COMPARE_LABELS = (
     "win rate",
     "profit factor",
     "net profit",
+    "deflated Sharpe",
+    "attempts",
 )
 
 
@@ -297,6 +315,8 @@ def _compare_cells(record: RunRecord) -> list[str]:
         fmt_pct(trades.win_rate_pct),
         fmt_num(trades.profit_factor),
         fmt_num(m.net_profit),
+        "n/a" if m.deflated_sharpe is None else fmt_pct(m.deflated_sharpe * 100),
+        "n/a" if m.attempts is None else str(m.attempts),
     ]
 
 
@@ -323,6 +343,60 @@ def compare_text(
     return _fit_compare(lines)
 
 
+def holdout_text(check: HoldoutCheck) -> str:
+    src = check.source
+    look = check.holdout
+    step = TIMEFRAME_MS[src.request.timeframe]
+    last = look.request.end - step
+    lines = [
+        f"holdout {src.run_id} on {src.request.symbol} {src.request.timeframe}: "
+        f"{fmt_day(check.cutoff)} to {fmt_day(last)}, {look.bars} candles; look run {look.run_id}",
+        f"{'':<14}{'in-sample':>12}{'holdout':>12}",
+        _row("total return", src.metrics, look.metrics, "total_return_pct", "signed"),
+        _row("buy and hold", src.metrics, look.metrics, "buy_and_hold_return_pct", "signed"),
+        _row("max drawdown", src.metrics, look.metrics, "max_drawdown_pct", "drawdown"),
+        _row("Sharpe", src.metrics, look.metrics, "sharpe", "number"),
+        _row("round trips", src.metrics, look.metrics, "round trips", "trips"),
+        _row("win rate", src.metrics, look.metrics, "win rate", "win"),
+        f"look {check.looks} on this holdout",
+        *_warning_lines(check.warnings),
+    ]
+    return fit_summary(lines)
+
+
+def _row(
+    label: str,
+    left: Metrics | None,
+    right: Metrics | None,
+    attribute: str,
+    kind: str,
+) -> str:
+    return f"{label:<14}{_cell(left, attribute, kind):>12}{_cell(right, attribute, kind):>12}"
+
+
+def _cell(metrics: Metrics | None, attribute: str, kind: str) -> str:
+    if metrics is None:
+        return "n/a"
+    if kind == "trips":
+        return str(metrics.trades_all.trades)
+    if kind == "win":
+        return fmt_pct(metrics.trades_all.win_rate_pct)
+    value = getattr(metrics, attribute)
+    if kind == "number":
+        return fmt_num(value)
+    if kind == "drawdown":
+        return fmt_pct(None if value is None else -abs(value))
+    return fmt_pct(value, signed=True)
+
+
+def _trips(metrics: Metrics | None) -> str:
+    return "n/a" if metrics is None else str(metrics.trades_all.trades)
+
+
+def _win_rate(metrics: Metrics | None) -> str:
+    return "n/a" if metrics is None else fmt_pct(metrics.trades_all.win_rate_pct)
+
+
 def _fit_compare(lines: list[str]) -> str:
     kept: list[str] = []
     size = 0
@@ -333,3 +407,7 @@ def _fit_compare(lines: list[str]) -> str:
         kept.append(line)
         size += len(line) + 1
     return "\n".join(kept)
+
+
+def _clipped(record: RunRecord) -> bool:
+    return any(w.startswith("end clipped to ") for w in record.warnings)

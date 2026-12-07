@@ -1,9 +1,17 @@
 """In-memory run and strategy stores with the same rules as the SQLite ones (for tests)."""
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
 from papertrading.adapters.outbound.storage.run_codec import SORT_COLUMNS, row_of, run_columns
-from papertrading.application.ports import RunQuery, RunRow, StrategySummary, StrategyVersion
+from papertrading.application.ports import (
+    AttemptKey,
+    AttemptRow,
+    LookRow,
+    RunQuery,
+    RunRow,
+    StrategySummary,
+    StrategyVersion,
+)
 from papertrading.application.runs import RunRecord, RunStatus, interrupted_error
 
 
@@ -88,3 +96,92 @@ class MemoryStrategyStore:
 
     def code_get(self, code_hash: str) -> str | None:
         return self._code.get(code_hash)
+
+
+@dataclass(frozen=True, slots=True)
+class _Attempt:
+    epoch: int
+    key: AttemptKey
+    symbol: str
+    timeframe: str
+    start: int
+    end: int
+    sharpe: float | None
+    run_id: str
+
+
+class MemoryGuardStore:
+    """Same rules as SqliteGuardStore: one attempt per key and period in an epoch."""
+
+    def __init__(self) -> None:
+        self._settings: dict[str, str] = {}
+        self._attempts: dict[tuple[object, ...], _Attempt] = {}
+        self._cutoffs: dict[tuple[str, str], int] = {}
+        self._looks: list[tuple[str, str, int, AttemptKey, str]] = []
+
+    def get_setting(self, key: str) -> str | None:
+        return self._settings.get(key)
+
+    def set_setting(self, key: str, value: str) -> None:
+        self._settings[key] = value
+
+    def add_attempt(
+        self,
+        epoch: int,
+        key: AttemptKey,
+        symbol: str,
+        timeframe: str,
+        start: int,
+        end: int,
+        sharpe: float | None,
+        run_id: str,
+        created: int,
+    ) -> None:
+        identity = (epoch, key, symbol, timeframe, start, end)
+        self._attempts.setdefault(
+            identity, _Attempt(epoch, key, symbol, timeframe, start, end, sharpe, run_id)
+        )
+
+    def attempts_overlapping(
+        self, epoch: int, symbol: str, timeframe: str, start: int, end: int
+    ) -> list[AttemptRow]:
+        return [
+            AttemptRow(sharpe=item.sharpe, run_id=item.run_id)
+            for item in self._attempts.values()
+            if item.epoch == epoch
+            and item.symbol == symbol
+            and item.timeframe == timeframe
+            and item.start < end
+            and start < item.end
+        ]
+
+    def cutoff_get(self, symbol: str, timeframe: str) -> int | None:
+        return self._cutoffs.get((symbol, timeframe))
+
+    def cutoff_put(self, symbol: str, timeframe: str, cutoff: int, created: int) -> None:
+        self._cutoffs.setdefault((symbol, timeframe), cutoff)
+
+    def cutoffs(self) -> list[tuple[str, str, int]]:
+        return sorted((sym, tf, cut) for (sym, tf), cut in self._cutoffs.items())
+
+    def cutoffs_clear(self) -> None:
+        self._cutoffs.clear()
+
+    def look_add(
+        self,
+        symbol: str,
+        timeframe: str,
+        cutoff: int,
+        key: AttemptKey,
+        source_run_id: str,
+        holdout_run_id: str,
+        created: int,
+    ) -> None:
+        self._looks.append((symbol, timeframe, cutoff, key, source_run_id))
+
+    def looks(self, symbol: str, timeframe: str, cutoff: int) -> list[LookRow]:
+        return [
+            LookRow(run_id=run_id, key=key)
+            for sym, tf, cut, key, run_id in self._looks
+            if (sym, tf, cut) == (symbol, timeframe, cutoff)
+        ]

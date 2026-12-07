@@ -1,6 +1,7 @@
-"""The nine MCP tools (U1 to U8) over the application use cases."""
+"""The ten MCP tools (U1 to U9) over the application use cases."""
 
 import functools
+import time
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import asdict
@@ -20,6 +21,7 @@ from papertrading.adapters.inbound.mcp.formatters import (
     fmt_num,
     fmt_pct,
     format_error,
+    holdout_text,
     log_lines,
     request_text,
     run_list_text,
@@ -31,6 +33,7 @@ from papertrading.adapters.inbound.mcp.formatters import (
     validation_rejected,
 )
 from papertrading.application.get_guide import GetGuide
+from papertrading.application.guard import GuardService
 from papertrading.application.jobs import JobRunner
 from papertrading.application.market_data import MarketDataService
 from papertrading.application.ports import RunQuery
@@ -46,9 +49,14 @@ from papertrading.application.runs import (
     run_not_found,
 )
 from papertrading.application.strategies import StrategyService, ValidateStrategy
+from papertrading.application.validate_holdout import ValidateOnHoldout
 from papertrading.domain.errors import DomainError, ErrorInfo
 
 DETAILS = ("summary", "metrics", "trades", "logs", "request")
+
+
+def _wall_clock() -> int:
+    return int(time.time() * 1000)
 
 
 class ToolFailure(Exception):
@@ -155,6 +163,12 @@ def _run_dict(record: RunRecord) -> dict[str, Any]:
             "fees_paid": m.fees_paid,
             "net_profit": m.net_profit,
             "final_equity": m.final_equity,
+            "deflated_sharpe": m.deflated_sharpe,
+            "attempts": m.attempts,
+            "psr": m.psr,
+            "t_stat": m.t_stat,
+            "return_ci_low_pct": m.return_ci_low_pct,
+            "return_ci_high_pct": m.return_ci_high_pct,
         }
     return data
 
@@ -196,6 +210,8 @@ def _compare_dict(record: RunRecord) -> dict[str, Any]:
         else -abs(m.max_drawdown_pct),
         "sharpe": None if m is None else m.sharpe,
         "round_trips": None if m is None else m.trades_all.trades,
+        "deflated_sharpe": None if m is None else m.deflated_sharpe,
+        "attempts": None if m is None else m.attempts,
     }
 
 
@@ -210,6 +226,7 @@ class BacktestTools:
         jobs: JobRunner,
         max_wait_s: float,
         strategies: StrategyService,
+        guard: GuardService | None = None,
     ) -> None:
         self._guide = guide
         self._market = market
@@ -221,6 +238,8 @@ class BacktestTools:
         self._strategies = strategies
         self._list_runs = ListRuns(registry)
         self._compare = CompareRuns(registry)
+        self._guard = guard if guard is not None else GuardService(None, market, _wall_clock)
+        self._holdout = ValidateOnHoldout(market, backtests, registry, self._guard)
 
     def register(self, server: FastMCP) -> None:
         server.add_tool(
@@ -270,19 +289,27 @@ class BacktestTools:
             name="list_runs",
             description="Find saved runs. Filters: symbol, timeframe, strategy, status, "
             "min_round_trips. sort: created, total_return, sharpe, sortino, calmar, "
-            "max_drawdown, profit_factor, win_rate or round_trips. Pages of up to 100.",
+            "max_drawdown, profit_factor, win_rate, round_trips or deflated_sharpe. "
+            "Pages of up to 100.",
         )
         server.add_tool(
             self.compare_runs,
             name="compare_runs",
             description="Compare 2 to 10 runs by id: metrics side by side and what differs.",
         )
+        server.add_tool(
+            self.validate_on_holdout,
+            name="validate_on_holdout",
+            description="Run a done backtest's exact code and settings on the hidden holdout "
+            "data and show it next to the in-sample result. Each call counts as a look.",
+        )
 
     async def get_guide(self, include_examples: bool = False) -> CallToolResult:
         result = self._guide.execute()
         header = (
             f"timeframes: {', '.join(result.timeframes)}\n"
-            f"stored symbols: {', '.join(result.symbols) or 'none yet'}"
+            f"stored symbols: {', '.join(result.symbols) or 'none yet'}\n"
+            f"{result.holdout}"
         )
         parts = [header, result.guide]
         if include_examples:
@@ -365,6 +392,8 @@ class BacktestTools:
             raise ToolFailure(result.error)
         lines = [validation_ok(result.bars, result.warmup, result.intents, dict(result.params))]
         lines.extend(validation_rejected(result.rejected))
+        if result.note is not None:
+            lines.append(result.note)
         return _text("\n".join(lines), structured)
 
     @reports_failures
@@ -506,6 +535,21 @@ class BacktestTools:
             "best_by_sharpe": comparison.best_by_sharpe,
         }
         return _text(text, structured)
+
+    @reports_failures
+    async def validate_on_holdout(self, run_id: str) -> CallToolResult:
+        with tool_errors():
+            check = await self._holdout.execute(run_id)
+        structured: dict[str, Any] = {
+            "run_id": check.source.run_id,
+            "holdout_run_id": check.holdout.run_id,
+            "cutoff": check.cutoff,
+            "looks": check.looks,
+            "in_sample": _run_dict(check.source)["metrics"],
+            "holdout": _run_dict(check.holdout)["metrics"],
+            "warnings": check.warnings,
+        }
+        return _text(holdout_text(check), structured)
 
     def _request(self, record: RunRecord, include_code: bool) -> CallToolResult:
         req = record.request

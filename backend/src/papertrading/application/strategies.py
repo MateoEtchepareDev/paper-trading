@@ -6,6 +6,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal
 
+from papertrading.application.guard import GuardService
 from papertrading.application.market_data import MarketDataService
 from papertrading.application.ports import TIMEFRAME_MS, SandboxPort, StrategyStore
 from papertrading.application.run_backtest import drive
@@ -28,6 +29,7 @@ class ValidationResult:
     intents: int = 0
     rejected: list[ErrorInfo] = field(default_factory=list[ErrorInfo])
     error: ErrorInfo | None = None
+    note: str | None = None
 
     @property
     def ok(self) -> bool:
@@ -40,10 +42,12 @@ class ValidateStrategy:
         market: MarketDataService,
         sandbox: SandboxPort,
         clock: Callable[[], int],
+        guard: GuardService | None = None,
     ) -> None:
         self._market = market
         self._sandbox = sandbox
         self._clock = clock
+        self._guard = guard if guard is not None else GuardService(None, market, clock)
 
     async def execute(
         self,
@@ -64,6 +68,12 @@ class ValidateStrategy:
         end = now - now % step
         start = end - VALIDATE_CANDLES * step
         await self._market.download(symbol, timeframe, start, end)
+        note: str | None = None
+        cutoff = self._guard.cutoff_for(symbol, timeframe)
+        if cutoff is not None and cutoff < end:
+            end = cutoff - cutoff % step
+            start = end - VALIDATE_CANDLES * step
+            note = "validation uses candles before the holdout cutoff only"
         candles = self._market.load(symbol, timeframe, start, end).candles[-VALIDATE_CANDLES:]
         if not candles:
             raise DomainError(
@@ -95,6 +105,7 @@ class ValidateStrategy:
             intents=intents,
             rejected=engine.rejected[:REJECTED_SHOWN],
             error=error,
+            note=note,
         )
 
 

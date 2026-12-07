@@ -43,6 +43,7 @@ SORT_COLUMNS = {
     "profit_factor": "profit_factor",
     "win_rate": "win_rate_pct",
     "round_trips": "round_trips",
+    "deflated_sharpe": "deflated_sharpe",
 }
 
 
@@ -113,6 +114,10 @@ def run_columns(record: RunRecord) -> dict[str, Any]:
         "win_rate_pct": None if trades is None else trades.win_rate_pct,
         "profit_factor": None if trades is None else trades.profit_factor,
         "warnings_count": len(record.warnings),
+        "kind": record.kind,
+        "source_run_id": record.source_run_id,
+        "deflated_sharpe": None if m is None else m.deflated_sharpe,
+        "attempts": None if m is None else m.attempts,
     }
 
 
@@ -138,6 +143,8 @@ def row_of(columns: Mapping[str, Any]) -> RunRow:
         win_rate_pct=columns["win_rate_pct"],
         profit_factor=columns["profit_factor"],
         warnings=columns["warnings_count"],
+        deflated_sharpe=columns["deflated_sharpe"],
+        attempts=columns["attempts"],
     )
 
 
@@ -159,7 +166,22 @@ def decode_details(blob: bytes) -> dict[str, Any]:
     return data
 
 
-def _metrics_from(data: dict[str, Any]) -> Metrics:
+# Metrics added by F12. Runs saved by F11 have none of them, so they read as None.
+_LATER_METRIC_DEFAULTS: dict[str, Any] = {
+    "sharpe_per_period": None,
+    "skew": None,
+    "kurtosis": None,
+    "psr": None,
+    "t_stat": None,
+    "return_ci_low_pct": None,
+    "return_ci_high_pct": None,
+    "deflated_sharpe": None,
+    "attempts": None,
+}
+
+
+def _metrics_from(stored: dict[str, Any]) -> Metrics:
+    data = {**_LATER_METRIC_DEFAULTS, **stored}
     return Metrics(
         **{
             **data,
@@ -242,6 +264,8 @@ def record_from(
         run_id=columns["run_id"],
         request=request,
         status=RunStatus(columns["status"]),
+        kind=str(columns["kind"]),
+        source_run_id=columns["source_run_id"],
         quote_asset=columns["quote_asset"],
         fingerprint=columns["fingerprint"],
         bars=columns["bars"],

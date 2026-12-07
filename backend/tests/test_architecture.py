@@ -18,6 +18,8 @@ DOMAIN_FORBIDDEN = [
     "sqlite3",
     "pyarrow",
     "pandas",
+    "numpy",
+    "scipy",
     "socket",
     "docker",
 ]

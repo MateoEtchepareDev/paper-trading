@@ -91,6 +91,10 @@ async def app_process(port: int, sandbox_port: int, data_dir: Path) -> AsyncIter
             "PT_DATA_DIR": str(data_dir),
         }
     )
+    # conftest clears PT_* for isolation, so the LLM test takes its holdout from its own variable.
+    holdout = os.environ.get("LLM_TEST_HOLDOUT_PCT")
+    if holdout:
+        env["PT_HOLDOUT_PCT"] = holdout
     process = subprocess.Popen(
         [
             sys.executable,

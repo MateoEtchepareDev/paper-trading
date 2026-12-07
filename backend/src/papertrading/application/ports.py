@@ -137,6 +137,80 @@ class RunRow:
     win_rate_pct: float | None
     profit_factor: float | None
     warnings: int
+    deflated_sharpe: float | None = None
+    attempts: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class AttemptKey:
+    """What makes an attempt distinct: the code hash, the parameters and the settings."""
+
+    code_hash: str
+    params: str
+    settings: str
+
+
+@dataclass(frozen=True, slots=True)
+class AttemptRow:
+    sharpe: float | None
+    run_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class LookRow:
+    run_id: str
+    key: AttemptKey
+
+
+class GuardStore(Protocol):
+    """Overfitting guard state: settings, attempts per epoch, frozen cutoffs and holdout looks.
+
+    Calls are blocking, like the other stores.
+    """
+
+    def get_setting(self, key: str) -> str | None: ...
+
+    def set_setting(self, key: str, value: str) -> None: ...
+
+    def add_attempt(
+        self,
+        epoch: int,
+        key: AttemptKey,
+        symbol: str,
+        timeframe: str,
+        start: int,
+        end: int,
+        sharpe: float | None,
+        run_id: str,
+        created: int,
+    ) -> None:
+        """Store an attempt; the same key and period in the same epoch is stored once."""
+        ...
+
+    def attempts_overlapping(
+        self, epoch: int, symbol: str, timeframe: str, start: int, end: int
+    ) -> list[AttemptRow]: ...
+
+    def cutoff_get(self, symbol: str, timeframe: str) -> int | None: ...
+
+    def cutoff_put(self, symbol: str, timeframe: str, cutoff: int, created: int) -> None: ...
+
+    def cutoffs(self) -> list[tuple[str, str, int]]: ...
+
+    def cutoffs_clear(self) -> None: ...
+
+    def look_add(
+        self,
+        symbol: str,
+        timeframe: str,
+        cutoff: int,
+        key: AttemptKey,
+        source_run_id: str,
+        holdout_run_id: str,
+        created: int,
+    ) -> None: ...
+
+    def looks(self, symbol: str, timeframe: str, cutoff: int) -> list[LookRow]: ...
 
 
 class RunStore(Protocol):

@@ -3,7 +3,7 @@ from dataclasses import asdict, dataclass
 from math import fsum
 from typing import Any
 
-from papertrading.domain.metrics import risk
+from papertrading.domain.metrics import risk, significance
 from papertrading.domain.metrics.returns import (
     MonthReturn,
     YearReturn,
@@ -84,6 +84,15 @@ class Metrics:
     bars: int
     start_time: int | None
     end_time: int | None
+    sharpe_per_period: float | None = None
+    skew: float | None = None
+    kurtosis: float | None = None
+    psr: float | None = None
+    t_stat: float | None = None
+    return_ci_low_pct: float | None = None
+    return_ci_high_pct: float | None = None
+    deflated_sharpe: float | None = None  # filled by the application (needs the attempts)
+    attempts: int | None = None  # filled by the application
 
     def to_dict(self) -> dict[str, Any]:
         """Snake_case keys, numbers or None. Nested groups and lists become dicts and lists."""
@@ -118,6 +127,7 @@ def compute_metrics(inp: MetricsInput) -> Metrics:
     max_dd = drawdown.max_pct if drawdown is not None else None
     bench = risk.benchmark(returns, bench_returns, inp.periods_per_year)
     conc = concentration(closed, inp.outlier_sigma)
+    ci = significance.bootstrap_return_ci([trip.return_pct / 100.0 for trip in closed])
     max_qty, max_value = _max_position(inp.fills, assets)
     pnls = [trip.pnl for trip in closed]
     gross_profit = fsum(pnl for pnl in pnls if pnl > 0)
@@ -159,7 +169,23 @@ def compute_metrics(inp: MetricsInput) -> Metrics:
         bars=len(candle_times),
         start_time=start,
         end_time=end,
+        sharpe_per_period=significance.sharpe_per_period(returns),
+        skew=significance.skewness(returns),
+        kurtosis=significance.kurtosis(returns),
+        psr=_psr_at_zero(returns),
+        t_stat=significance.t_statistic([trip.pnl for trip in closed]),
+        return_ci_low_pct=None if ci is None else ci[0],
+        return_ci_high_pct=None if ci is None else ci[1],
     )
+
+
+def _psr_at_zero(returns: Sequence[float]) -> float | None:
+    sr = significance.sharpe_per_period(returns)
+    g3 = significance.skewness(returns)
+    g4 = significance.kurtosis(returns)
+    if sr is None or g3 is None or g4 is None:
+        return None
+    return significance.probabilistic_sharpe(sr, 0.0, len(returns), g3, g4)
 
 
 def _validate(inp: MetricsInput) -> None:

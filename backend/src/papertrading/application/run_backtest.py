@@ -1,8 +1,10 @@
 """U5: run a strategy over stored candles, through the sandbox and the exchange engine."""
 
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from decimal import Decimal
 
+from papertrading.application.guard import KIND_BACKTEST, KIND_HOLDOUT, GuardService
 from papertrading.application.market_data import MarketDataService
 from papertrading.application.ports import TIMEFRAME_MS, SandboxPort, SandboxSession
 from papertrading.application.runs import (
@@ -17,16 +19,17 @@ from papertrading.domain.engine.step import Engine
 from papertrading.domain.errors import DomainError, ErrorInfo
 from papertrading.domain.exchange.fees import FeeSchedule
 from papertrading.domain.exchange.symbols import SymbolInfo
+from papertrading.domain.guard.warnings import run_warnings
 from papertrading.domain.metrics.report import MetricsInput, compute_metrics
+from papertrading.domain.metrics.returns import period_returns
 from papertrading.domain.metrics.round_trips import Assets, build_round_trips
+from papertrading.domain.metrics.significance import deflated_sharpe
 from papertrading.domain.models import Candle
 
 WARMUP_CANDLES = 500
 DAYS_PER_YEAR = 365.0
 DAY_MS = 86_400_000
-MIN_ROUND_TRIPS = 30
 MAX_LOG_LINES = 1000
-UNSEEN_DATA_WARNING = "not validated on unseen data; the result may not hold on new data"
 
 
 def check_request(req: BacktestRequest) -> None:
@@ -63,17 +66,39 @@ class RunBacktest:
         sandbox: SandboxPort,
         registry: RunRegistry,
         clock: Callable[[], int],
+        guard: GuardService | None = None,
     ) -> None:
         self._market = market
         self._sandbox = sandbox
         self._registry = registry
         self._clock = clock
+        self._guard = guard if guard is not None else GuardService(None, market, clock)
 
     async def start(self, req: BacktestRequest) -> RunRecord:
-        """Validate the request and register a queued run. Raises DomainError for bad input."""
+        """Validate the request, clip it to the holdout, and register a queued run."""
         check_request(req)
         await self._market.symbol_info(req.symbol)
+        clipped, note = await self._guard.guard_request(req)
+        return await self._queue(clipped, KIND_BACKTEST, None, note)
+
+    async def start_holdout(self, req: BacktestRequest, source_run_id: str) -> RunRecord:
+        """Register the look made by validate_on_holdout. The caller picks the holdout period."""
+        check_request(req)
+        await self._market.symbol_info(req.symbol)
+        return await self._queue(req, KIND_HOLDOUT, source_run_id, None)
+
+    async def _queue(
+        self,
+        req: BacktestRequest,
+        kind: str,
+        source_run_id: str | None,
+        note: str | None,
+    ) -> RunRecord:
         record = self._registry.create(req, self._clock())
+        record.kind = kind
+        record.source_run_id = source_run_id
+        if note is not None:
+            record.warnings.append(note)
         await self._registry.save(record)
         return record
 
@@ -97,6 +122,7 @@ class RunBacktest:
                 message=f"{type(exc).__name__}: {exc}",
                 hint="the server log has the traceback",
             )
+        self._score(record)
         record.timings["finished"] = self._clock()
         await self._registry.save(record)
         return record
@@ -153,6 +179,23 @@ class RunBacktest:
             await session.close()
             _collect(record, engine, bars, info)
 
+    def _score(self, record: RunRecord) -> None:
+        """Count the attempt, add the deflated Sharpe, and set the warnings (F12)."""
+        if record.kind == KIND_BACKTEST and record.bars > 0:
+            sharpe = None if record.metrics is None else record.metrics.sharpe_per_period
+            counted = self._guard.register_attempt(record.request, record.run_id, sharpe)
+            if counted is not None and record.metrics is not None:
+                count, sharpes = counted
+                returns = period_returns([float(point.equity) for point in record.equity_curve])
+                record.metrics = replace(
+                    record.metrics,
+                    attempts=count,
+                    deflated_sharpe=deflated_sharpe(returns, sharpes, count),
+                )
+        record.warnings = run_warnings(
+            record.metrics, self._guard.holdout_state(record), record.warnings
+        )
+
 
 def _collect(record: RunRecord, engine: Engine, bars: Sequence[Candle], info: SymbolInfo) -> None:
     """Store whatever the engine produced, also after a failure, so partial results survive."""
@@ -190,15 +233,11 @@ def _collect(record: RunRecord, engine: Engine, bars: Sequence[Candle], info: Sy
                 dust_qty=float(info.lot_size.step_size),
             )
         )
-    record.warnings.extend(_warnings(len(closed), open_rt is not None, engine))
+    record.warnings.extend(_operational(engine, open_rt is not None))
 
 
-def _warnings(closed_count: int, position_open: bool, engine: Engine) -> list[str]:
+def _operational(engine: Engine, position_open: bool) -> list[str]:
     found: list[str] = []
-    if closed_count < MIN_ROUND_TRIPS:
-        found.append(
-            f"only {closed_count} round trip(s); fewer than {MIN_ROUND_TRIPS} is weak evidence"
-        )
     if engine.rejected:
         first = engine.rejected[0]
         found.append(
@@ -211,5 +250,4 @@ def _warnings(closed_count: int, position_open: bool, engine: Engine) -> list[st
         )
     if position_open:
         found.append("a position is still open at the end; its P&L is unrealized")
-    found.append(UNSEEN_DATA_WARNING)
     return found

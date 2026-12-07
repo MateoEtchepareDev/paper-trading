@@ -66,6 +66,53 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
         "CREATE INDEX runs_status ON runs(status)",
         "CREATE INDEX strategies_code ON strategies(code_hash)",
     ),
+    (
+        "ALTER TABLE runs ADD COLUMN kind TEXT NOT NULL DEFAULT 'backtest'",
+        "ALTER TABLE runs ADD COLUMN source_run_id TEXT",
+        "ALTER TABLE runs ADD COLUMN deflated_sharpe REAL",
+        "ALTER TABLE runs ADD COLUMN attempts INTEGER",
+        "CREATE INDEX runs_deflated ON runs(deflated_sharpe)",
+        """CREATE TABLE guard_settings (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        )""",
+        """CREATE TABLE attempts (
+            attempt_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            epoch INTEGER NOT NULL,
+            code_hash TEXT NOT NULL,
+            params TEXT NOT NULL,
+            settings TEXT NOT NULL,
+            symbol TEXT NOT NULL,
+            timeframe TEXT NOT NULL,
+            period_start INTEGER NOT NULL,
+            period_end INTEGER NOT NULL,
+            sharpe REAL,
+            run_id TEXT NOT NULL,
+            created INTEGER NOT NULL,
+            UNIQUE (epoch, code_hash, params, settings, symbol, timeframe, period_start, period_end)
+        )""",
+        "CREATE INDEX attempts_market ON attempts(epoch, symbol, timeframe, period_start)",
+        """CREATE TABLE holdout_cutoffs (
+            symbol TEXT NOT NULL,
+            timeframe TEXT NOT NULL,
+            cutoff INTEGER NOT NULL,
+            created INTEGER NOT NULL,
+            PRIMARY KEY (symbol, timeframe)
+        )""",
+        """CREATE TABLE holdout_looks (
+            look_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            symbol TEXT NOT NULL,
+            timeframe TEXT NOT NULL,
+            cutoff INTEGER NOT NULL,
+            code_hash TEXT NOT NULL,
+            params TEXT NOT NULL,
+            settings TEXT NOT NULL,
+            source_run_id TEXT NOT NULL,
+            holdout_run_id TEXT NOT NULL,
+            created INTEGER NOT NULL
+        )""",
+        "CREATE INDEX holdout_looks_market ON holdout_looks(symbol, timeframe, cutoff)",
+    ),
 )
 SCHEMA_VERSION = len(MIGRATIONS)
 

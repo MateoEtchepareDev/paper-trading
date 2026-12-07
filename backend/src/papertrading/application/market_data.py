@@ -184,6 +184,13 @@ class MarketDataService:
     def list(self) -> list[DatasetInfo]:
         return self._candles.list()
 
+    def stored_range(self, symbol: str, timeframe: str) -> tuple[int, int] | None:
+        """Open times of the first and the last stored candle, or None when nothing is stored."""
+        spans = self._candles.coverage(self._source.exchange, symbol, timeframe)
+        if not spans:
+            return None
+        return spans[0][0], spans[-1][1] - _timeframe_ms(timeframe)
+
     async def _catalog(self) -> tuple[dict[str, SymbolInfo], dict[str, FeeSchedule]]:
         exchange = self._source.exchange
         cached = self._symbols.load(exchange)
