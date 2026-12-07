@@ -16,6 +16,13 @@ class ErrorCode(StrEnum):
     FILTER_MIN_NOTIONAL = "filter_min_notional"
     WOULD_TAKE = "would_take"
     INSUFFICIENT_BALANCE = "insufficient_balance"
+    ORDER_NOT_FOUND = "order_not_found"
+    ORDER_NOT_OPEN = "order_not_open"
+    DUPLICATE_CLIENT_ORDER_ID = "duplicate_client_order_id"
+    RESERVATION_EXISTS = "reservation_exists"
+    RESERVATION_NOT_FOUND = "reservation_not_found"
+    RESERVATION_HAS_LOCKED_FUNDS = "reservation_has_locked_funds"
+    LOCKED_FUNDS = "locked_funds"
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,6 +47,9 @@ BINANCE_FILTER = -1013
 BINANCE_UNKNOWN_SYMBOL = -1121
 BINANCE_TYPE_NOT_ALLOWED = -1014
 BINANCE_WOULD_MATCH = -2010
+BINANCE_DUPLICATE = -2010
+BINANCE_UNKNOWN_ORDER = -2011
+BINANCE_NO_SUCH_ORDER = -2013
 
 
 def fmt_decimal(value: Decimal) -> str:
@@ -143,6 +153,112 @@ def insufficient_balance_error(asset: str, required: Decimal, free: Decimal) -> 
                 "reduce the quantity or cancel open orders"
             ),
             binance_code=BINANCE_WOULD_MATCH,
+            details={"asset": asset},
+        )
+    )
+
+
+def locked_insufficient_error(asset: str, required: Decimal, locked: Decimal) -> DomainError:
+    return DomainError(
+        ErrorInfo(
+            code=ErrorCode.INSUFFICIENT_BALANCE,
+            message="Account has insufficient locked balance for requested action.",
+            hint=(
+                f"needs {fmt_decimal(required)} {asset} locked, "
+                f"locked is {fmt_decimal(locked)} {asset}"
+            ),
+            binance_code=BINANCE_WOULD_MATCH,
+            details={"asset": asset},
+        )
+    )
+
+
+def locked_funds_error(asset: str, locked: Decimal) -> DomainError:
+    return DomainError(
+        ErrorInfo(
+            code=ErrorCode.LOCKED_FUNDS,
+            message="Funds are locked by open orders.",
+            hint=f"{fmt_decimal(locked)} {asset} is locked; cancel open orders first",
+            location="asset",
+            details={"asset": asset},
+        )
+    )
+
+
+def duplicate_client_order_id_error(client_order_id: str) -> DomainError:
+    return DomainError(
+        ErrorInfo(
+            code=ErrorCode.DUPLICATE_CLIENT_ORDER_ID,
+            message="Duplicate order sent.",
+            hint=(
+                f"client_order_id {client_order_id} is already used by an open order; "
+                "send a new one"
+            ),
+            location="client_order_id",
+            binance_code=BINANCE_DUPLICATE,
+        )
+    )
+
+
+def order_not_found_error(order_id: int) -> DomainError:
+    return DomainError(
+        ErrorInfo(
+            code=ErrorCode.ORDER_NOT_FOUND,
+            message="Order does not exist.",
+            hint=f"no order with id {order_id} in this account",
+            location="order_id",
+            binance_code=BINANCE_NO_SUCH_ORDER,
+        )
+    )
+
+
+def order_not_open_error(order_id: int, status: str) -> DomainError:
+    return DomainError(
+        ErrorInfo(
+            code=ErrorCode.ORDER_NOT_OPEN,
+            message="Unknown order sent.",
+            hint=(
+                f"order {order_id} is {status}; only NEW or PARTIALLY_FILLED orders "
+                "can be canceled or expired"
+            ),
+            location="order_id",
+            binance_code=BINANCE_UNKNOWN_ORDER,
+        )
+    )
+
+
+def reservation_exists_error(owner_id: str) -> DomainError:
+    return DomainError(
+        ErrorInfo(
+            code=ErrorCode.RESERVATION_EXISTS,
+            message="A reservation already exists.",
+            hint=f"owner {owner_id} already has a reservation; release it first",
+            location="owner_id",
+        )
+    )
+
+
+def reservation_not_found_error(owner_id: str) -> DomainError:
+    return DomainError(
+        ErrorInfo(
+            code=ErrorCode.RESERVATION_NOT_FOUND,
+            message="No reservation exists.",
+            hint=f"owner {owner_id} has no reservation",
+            location="owner_id",
+        )
+    )
+
+
+def reservation_has_locked_funds_error(owner_id: str, asset: str, locked: Decimal) -> DomainError:
+    return DomainError(
+        ErrorInfo(
+            code=ErrorCode.RESERVATION_HAS_LOCKED_FUNDS,
+            message="Reservation still has locked funds.",
+            hint=(
+                f"owner {owner_id} has {fmt_decimal(locked)} {asset} locked; "
+                "cancel its open orders before release"
+            ),
+            location="owner_id",
             details={"asset": asset},
         )
     )

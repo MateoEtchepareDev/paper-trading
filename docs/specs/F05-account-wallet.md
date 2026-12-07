@@ -1,6 +1,6 @@
 # F05 Account: order lifecycle, wallets and reservations (spot)
 
-Status: todo. Requirements: R4, R17, R19. Depends on F03.
+Status: **done** (2026-12-07). Requirements: R4, R17, R19. Depends on F03.
 
 ## Goal
 
@@ -124,8 +124,31 @@ Unit tests with the F03 fixtures. Hand-worked numbers for AC4. A seeded property
 
 ## Progress
 
-- 2026-12-07: spec written. Builder started.
+- 2026-12-07: spec written. Built (108 tests, 310 total). Tester started. Notes: SELL MARKET with quote_order_qty rejected (Binance allows it; later); BNB-fee detection compares amounts (tester probes BNBUSDT).
+- 2026-12-07: tester: 35 of 39 probes pass (BNB paths, locks, invariant OK). BUG-1: a full fill of one OCO leg raises and half-applies when the wallet cannot re-lock. GAP-1: a quote-sized MARKET BUY filled above the reference price breaks its lock. Lead decision for GAP-1: such orders are capped by the remaining quote (Binance behaviour) and the matcher sizes qty from the fill price. Fix round 1 sent to the builder: expire the sibling first, make apply_fill all-or-nothing, cap quote orders by quote.
+- 2026-12-07: fix round 1 done (6 regression tests; 2 tester tests adjusted to the GAP-1 decision). Lead verified independently. Done.
 
 ## Result
 
-_Not finished._
+**Finished:** 2026-12-07.
+
+**How to test it:**
+
+```
+uv run pytest backend/tests/domain/test_wallet.py backend/tests/domain/test_account.py backend/tests/domain/test_f05_tester.py
+```
+
+**How it was tested:**
+
+- 108 builder tests: every lock-table row, hand-worked partial fills with maker and taker fees and BNB, OCO rules, events, and a seeded run of 200 random operations checking the locked-funds invariant after each step.
+- 39 tester tests with independent hand numbers. For example, a BUY 0.1 @ 60000 filled in two parts leaves 4004 USDT and 0.0999 BTC, and the BNB fees are 0.002995 and 0.0045 BNB. Also checked: BNBUSDT has no double fee charge, a market buy's 5% buffer is released, nothing is stored when funds are short, duplicate client ids are refused, and reserved funds cannot be released while locked.
+- The tester found BUG-1: a full fill of one OCO leg raised and half-applied when the wallet could not re-lock. It also found GAP-1: a quote-sized market buy filled above the reference price broke its lock.
+- Fix round 1: the sibling leg is expired first, `apply_fill` is all-or-nothing, and quote-sized market buys are capped by the remaining quote (Binance behaviour). 6 regression tests were added.
+- The lead re-checked independently: the OCO full fill with exactly 0.1 BTC gives 6993 USDT; spending 1000 USDT at 60500 buys 0.01652 BTC and leaves 9000.54 USDT with nothing locked; a refused fill changes nothing.
+
+**Known limits and notes:**
+
+- SELL MARKET with `quote_order_qty` is rejected for now (Binance allows it).
+- `Wallets.reset` also refuses while spot funds are locked.
+- BALANCE events are emitted after each operation for the assets it touched.
+- When one OCO leg triggers, the other leg is EXPIRED and the triggered leg stays NEW until it fills.
