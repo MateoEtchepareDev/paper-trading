@@ -5,7 +5,13 @@ from decimal import Decimal
 
 from papertrading.application.market_data import MarketDataService
 from papertrading.application.ports import TIMEFRAME_MS, SandboxPort, SandboxSession
-from papertrading.application.runs import BacktestRequest, RunRecord, RunRegistry, RunStatus
+from papertrading.application.runs import (
+    BacktestRequest,
+    RunRecord,
+    RunRegistry,
+    RunStatus,
+    invalid_request,
+)
 from papertrading.domain.engine.settings import BacktestSettings
 from papertrading.domain.engine.step import Engine
 from papertrading.domain.errors import DomainError, ErrorInfo
@@ -21,17 +27,6 @@ DAY_MS = 86_400_000
 MIN_ROUND_TRIPS = 30
 MAX_LOG_LINES = 1000
 UNSEEN_DATA_WARNING = "not validated on unseen data; the result may not hold on new data"
-
-
-def invalid_request(name: str, hint: str) -> DomainError:
-    return DomainError(
-        ErrorInfo(
-            code="invalid_request",
-            message=f"Invalid '{name}'.",
-            hint=hint,
-            location=name,
-        )
-    )
 
 
 def check_request(req: BacktestRequest) -> None:
@@ -78,7 +73,9 @@ class RunBacktest:
         """Validate the request and register a queued run. Raises DomainError for bad input."""
         check_request(req)
         await self._market.symbol_info(req.symbol)
-        return self._registry.create(req, self._clock())
+        record = self._registry.create(req, self._clock())
+        await self._registry.save(record)
+        return record
 
     async def execute(self, req: BacktestRequest) -> RunRecord:
         return await self.run(await self.start(req))
@@ -86,6 +83,7 @@ class RunBacktest:
     async def run(self, record: RunRecord) -> RunRecord:
         record.status = RunStatus.RUNNING
         record.timings["started"] = self._clock()
+        await self._registry.save(record)
         try:
             await self._execute(record)
             record.status = RunStatus.DONE
@@ -100,6 +98,7 @@ class RunBacktest:
                 hint="the server log has the traceback",
             )
         record.timings["finished"] = self._clock()
+        await self._registry.save(record)
         return record
 
     async def _execute(self, record: RunRecord) -> None:

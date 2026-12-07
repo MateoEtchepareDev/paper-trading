@@ -1,12 +1,15 @@
 """U3: load a strategy and run it on the last stored candles, without saving a run."""
 
+import asyncio
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal
 
 from papertrading.application.market_data import MarketDataService
-from papertrading.application.ports import TIMEFRAME_MS, SandboxPort
-from papertrading.application.run_backtest import drive, invalid_request
+from papertrading.application.ports import TIMEFRAME_MS, SandboxPort, StrategyStore
+from papertrading.application.run_backtest import drive
+from papertrading.application.runs import code_hash, invalid_request
 from papertrading.domain.engine.settings import BacktestSettings
 from papertrading.domain.engine.step import Engine
 from papertrading.domain.errors import DomainError, ErrorInfo
@@ -93,3 +96,106 @@ class ValidateStrategy:
             rejected=engine.rejected[:REJECTED_SHOWN],
             error=error,
         )
+
+
+STRATEGY_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
+
+
+def validate_name(name: str) -> None:
+    if not STRATEGY_NAME.fullmatch(name):
+        raise invalid_request(
+            "name", "use 1 to 64 letters, digits, '_' or '-' (no '@'), for example momentum"
+        )
+
+
+@dataclass(frozen=True)
+class StrategyRef:
+    name: str
+    version: int | None
+
+
+def parse_ref(ref: str) -> StrategyRef:
+    """Parse "name" (latest version) or "name@3" (version 3)."""
+    name, sep, version = ref.partition("@")
+    validate_name(name)
+    if not sep:
+        return StrategyRef(name, None)
+    if not (version.isascii() and version.isdigit()) or int(version) < 1:
+        raise invalid_request(
+            "strategy", "the version must be a number from 1, for example momentum@3"
+        )
+    return StrategyRef(name, int(version))
+
+
+@dataclass(frozen=True)
+class SaveResult:
+    name: str
+    version: int
+    created: bool
+    params: Mapping[str, object]
+    warmup: int
+
+
+@dataclass(frozen=True)
+class ResolvedStrategy:
+    name: str
+    version: int
+    code: str
+
+
+class StrategyService:
+    """Saves named strategy versions and resolves "name" or "name@v" to code."""
+
+    def __init__(
+        self,
+        store: StrategyStore,
+        sandbox: SandboxPort,
+        market: MarketDataService,
+        clock: Callable[[], int],
+        probe_symbol: str = "BTCUSDT",
+    ) -> None:
+        self._store = store
+        self._sandbox = sandbox
+        self._market = market
+        self._clock = clock
+        self._probe_symbol = probe_symbol
+
+    async def save(self, name: str, code: str, note: str | None = None) -> SaveResult:
+        validate_name(name)
+        info = await self._market.symbol_info(self._probe_symbol)
+        session = await self._sandbox.open(code, {}, info, 0, [], {})
+        try:
+            params = dict(session.params)
+            warmup = session.warmup
+        finally:
+            await session.close()
+        digest = code_hash(code)
+        latest = await asyncio.to_thread(self._store.get, name, None)
+        if latest is not None and latest.code_hash == digest:
+            return SaveResult(name, latest.version, False, params, warmup)
+        await asyncio.to_thread(self._store.code_put, digest, code)
+        version = await asyncio.to_thread(self._store.save, name, digest, note, self._clock())
+        return SaveResult(name, version, True, params, warmup)
+
+    async def resolve(self, ref: str) -> ResolvedStrategy:
+        parsed = parse_ref(ref)
+        found = await asyncio.to_thread(self._store.get, parsed.name, parsed.version)
+        if found is None:
+            raise DomainError(
+                ErrorInfo(
+                    code="strategy_not_found",
+                    message=f"No strategy {ref}.",
+                    hint="save it with save_strategy first, or use the name without @version",
+                    location="strategy",
+                )
+            )
+        code = await asyncio.to_thread(self._store.code_get, found.code_hash)
+        if code is None:
+            raise DomainError(
+                ErrorInfo(
+                    code="internal_error",
+                    message=f"The code of {ref} is missing from the store.",
+                    hint="save the strategy again",
+                )
+            )
+        return ResolvedStrategy(found.name, found.version, code)

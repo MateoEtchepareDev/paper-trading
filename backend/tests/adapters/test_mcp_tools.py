@@ -11,14 +11,25 @@ from mcp.types import CallToolResult
 
 from papertrading.adapters.inbound.mcp.server import build_mcp_server
 from papertrading.adapters.inbound.mcp.tools import BacktestTools, parse_time
+from papertrading.adapters.outbound.storage.memory import MemoryStrategyStore
 from papertrading.application.get_guide import GetGuide
 from papertrading.application.jobs import JobRunner
 from papertrading.application.run_backtest import RunBacktest
 from papertrading.application.runs import RunRegistry
-from papertrading.application.strategies import ValidateStrategy
+from papertrading.application.strategies import StrategyService, ValidateStrategy
 from papertrading.domain.errors import DomainError
 
-TOOLS = {"get_guide", "list_data", "download_data", "validate_strategy", "run_backtest", "get_run"}
+TOOLS = {
+    "get_guide",
+    "list_data",
+    "download_data",
+    "validate_strategy",
+    "save_strategy",
+    "run_backtest",
+    "get_run",
+    "list_runs",
+    "compare_runs",
+}
 GUIDE = "# Writing a strategy\n\nFake guide text."
 RUN_ID = re.compile(r"r-[0-9a-f]{8}")
 
@@ -36,6 +47,7 @@ def build_server(sandbox: FakeSandbox | None = None) -> FastMCP:
         registry,
         JobRunner(),
         max_wait_s=600.0,
+        strategies=StrategyService(MemoryStrategyStore(), fake, market, clock),
     )
     return build_mcp_server(tools)
 
@@ -54,7 +66,7 @@ async def call(server: FastMCP, name: str, arguments: dict[str, Any]) -> CallToo
         return await client.call_tool(name, arguments)
 
 
-async def test_six_tools_are_listed() -> None:
+async def test_nine_tools_are_listed() -> None:
     server = build_server()
     async with create_connected_server_and_client_session(server) as client:
         listed = await client.list_tools()

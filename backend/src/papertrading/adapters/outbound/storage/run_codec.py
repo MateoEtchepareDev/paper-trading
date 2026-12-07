@@ -1,0 +1,262 @@
+"""Run records <-> storage forms: summary columns (searchable) and the zlib-compressed details blob.
+
+Decimals are stored as strings, floats stay floats (JSON keeps their exact repr).
+"""
+
+import json
+import zlib
+from collections.abc import Mapping
+from dataclasses import asdict
+from decimal import Decimal
+from typing import Any
+
+from papertrading.application.ports import RunRow
+from papertrading.application.runs import (
+    BacktestRequest,
+    RunRecord,
+    RunStatus,
+    code_hash,
+)
+from papertrading.domain.engine.step import EquityPoint
+from papertrading.domain.errors import ErrorInfo
+from papertrading.domain.metrics.report import Metrics
+from papertrading.domain.metrics.returns import MonthReturn, YearReturn
+from papertrading.domain.metrics.round_trips import RoundTrip
+from papertrading.domain.metrics.trades import TradeStats
+from papertrading.domain.models import (
+    Fill,
+    Order,
+    OrderSource,
+    OrderStatus,
+    OrderType,
+    Side,
+    TimeInForce,
+)
+
+SORT_COLUMNS = {
+    "created": "created",
+    "total_return": "total_return_pct",
+    "sharpe": "sharpe",
+    "sortino": "sortino",
+    "calmar": "calmar",
+    "max_drawdown": "max_drawdown_pct",
+    "profit_factor": "profit_factor",
+    "win_rate": "win_rate_pct",
+    "round_trips": "round_trips",
+}
+
+
+def _dec(value: Decimal | None) -> str | None:
+    return None if value is None else str(value)
+
+
+def _ndec(value: str | None) -> Decimal | None:
+    return None if value is None else Decimal(value)
+
+
+def dumps(value: object) -> str:
+    return json.dumps(value, sort_keys=True, default=str)
+
+
+def error_json(info: ErrorInfo | None) -> str | None:
+    return None if info is None else dumps(asdict(info))
+
+
+def _error_from(data: Mapping[str, Any]) -> ErrorInfo:
+    return ErrorInfo(
+        code=data["code"],
+        message=data["message"],
+        hint=data["hint"],
+        location=data["location"],
+        binance_code=data["binance_code"],
+        details=dict(data["details"]),
+    )
+
+
+def run_columns(record: RunRecord) -> dict[str, Any]:
+    """The summary columns of the runs table, as plain values."""
+    req = record.request
+    m = record.metrics
+    trades = m.trades_all if m is not None else None
+    drawdown = None if m is None or m.max_drawdown_pct is None else -abs(m.max_drawdown_pct)
+    return {
+        "run_id": record.run_id,
+        "created": record.timings.get("queued", 0),
+        "status": str(record.status),
+        "strategy": req.strategy,
+        "strategy_version": req.strategy_version,
+        "code_hash": code_hash(req.code),
+        "symbol": req.symbol,
+        "timeframe": req.timeframe,
+        "period_start": req.start,
+        "period_end": req.end,
+        "params": dumps(dict(req.params)),
+        "initial_quote": str(req.initial_quote),
+        "slippage_bps": str(req.slippage_bps),
+        "max_volume_pct": _dec(req.max_volume_pct),
+        "seed": req.seed,
+        "name": req.name,
+        "quote_asset": record.quote_asset,
+        "bars": record.bars,
+        "fingerprint": record.fingerprint,
+        "gaps": dumps(record.gaps),
+        "warnings": dumps(record.warnings),
+        "error": error_json(record.error),
+        "timings": dumps(record.timings),
+        "total_return_pct": None if m is None else m.total_return_pct,
+        "buy_and_hold_return_pct": None if m is None else m.buy_and_hold_return_pct,
+        "max_drawdown_pct": drawdown,
+        "sharpe": None if m is None else m.sharpe,
+        "sortino": None if m is None else m.sortino,
+        "calmar": None if m is None else m.calmar,
+        "round_trips": None if trades is None else trades.trades,
+        "win_rate_pct": None if trades is None else trades.win_rate_pct,
+        "profit_factor": None if trades is None else trades.profit_factor,
+        "warnings_count": len(record.warnings),
+    }
+
+
+def row_of(columns: Mapping[str, Any]) -> RunRow:
+    return RunRow(
+        run_id=columns["run_id"],
+        created=columns["created"],
+        status=columns["status"],
+        strategy=columns["strategy"],
+        strategy_version=columns["strategy_version"],
+        symbol=columns["symbol"],
+        timeframe=columns["timeframe"],
+        start=columns["period_start"],
+        end=columns["period_end"],
+        params=json.loads(columns["params"]),
+        total_return_pct=columns["total_return_pct"],
+        buy_and_hold_return_pct=columns["buy_and_hold_return_pct"],
+        max_drawdown_pct=columns["max_drawdown_pct"],
+        sharpe=columns["sharpe"],
+        sortino=columns["sortino"],
+        calmar=columns["calmar"],
+        round_trips=columns["round_trips"],
+        win_rate_pct=columns["win_rate_pct"],
+        profit_factor=columns["profit_factor"],
+        warnings=columns["warnings_count"],
+    )
+
+
+def encode_details(record: RunRecord) -> bytes:
+    payload: dict[str, Any] = {
+        "metrics": None if record.metrics is None else asdict(record.metrics),
+        "round_trips": [asdict(trip) for trip in record.round_trips],
+        "equity_curve": [asdict(point) for point in record.equity_curve],
+        "orders": [asdict(order) for order in record.orders],
+        "fills": [asdict(fill) for fill in record.fills],
+        "rejected": [asdict(info) for info in record.rejected],
+        "logs": list(record.logs),
+    }
+    return zlib.compress(json.dumps(payload, default=str).encode("utf-8"))
+
+
+def decode_details(blob: bytes) -> dict[str, Any]:
+    data: dict[str, Any] = json.loads(zlib.decompress(blob).decode("utf-8"))
+    return data
+
+
+def _metrics_from(data: dict[str, Any]) -> Metrics:
+    return Metrics(
+        **{
+            **data,
+            "monthly_returns": [MonthReturn(**item) for item in data["monthly_returns"]],
+            "yearly_returns": [YearReturn(**item) for item in data["yearly_returns"]],
+            "trades_all": TradeStats(**data["trades_all"]),
+            "trades_long": TradeStats(**data["trades_long"]),
+            "trades_short": TradeStats(**data["trades_short"]),
+            "open_round_trip": (
+                RoundTrip(**data["open_round_trip"]) if data["open_round_trip"] else None
+            ),
+        }
+    )
+
+
+def _order_from(data: Mapping[str, Any]) -> Order:
+    time_in_force = data["time_in_force"]
+    return Order(
+        order_id=data["order_id"],
+        client_order_id=data["client_order_id"],
+        symbol=data["symbol"],
+        side=Side(data["side"]),
+        type=OrderType(data["type"]),
+        time_in_force=None if time_in_force is None else TimeInForce(time_in_force),
+        orig_qty=Decimal(data["orig_qty"]),
+        orig_quote_order_qty=_ndec(data["orig_quote_order_qty"]),
+        price=_ndec(data["price"]),
+        stop_price=_ndec(data["stop_price"]),
+        trailing_delta=data["trailing_delta"],
+        status=OrderStatus(data["status"]),
+        executed_qty=Decimal(data["executed_qty"]),
+        cummulative_quote_qty=Decimal(data["cummulative_quote_qty"]),
+        time=data["time"],
+        update_time=data["update_time"],
+        source=OrderSource(data["source"]),
+        source_id=data["source_id"],
+        order_list_id=data["order_list_id"],
+    )
+
+
+def _fill_from(data: Mapping[str, Any]) -> Fill:
+    return Fill(
+        trade_id=data["trade_id"],
+        order_id=data["order_id"],
+        symbol=data["symbol"],
+        side=Side(data["side"]),
+        price=Decimal(data["price"]),
+        qty=Decimal(data["qty"]),
+        quote_qty=Decimal(data["quote_qty"]),
+        commission=Decimal(data["commission"]),
+        commission_asset=data["commission_asset"],
+        is_maker=data["is_maker"],
+        time=data["time"],
+    )
+
+
+def record_from(
+    columns: Mapping[str, Any],
+    details: Mapping[str, Any],
+    code: str,
+) -> RunRecord:
+    request = BacktestRequest(
+        code=code,
+        symbol=columns["symbol"],
+        timeframe=columns["timeframe"],
+        start=columns["period_start"],
+        end=columns["period_end"],
+        params=json.loads(columns["params"]),
+        initial_quote=Decimal(columns["initial_quote"]),
+        slippage_bps=Decimal(columns["slippage_bps"]),
+        max_volume_pct=_ndec(columns["max_volume_pct"]),
+        seed=columns["seed"],
+        name=columns["name"],
+        strategy=columns["strategy"],
+        strategy_version=columns["strategy_version"],
+    )
+    metrics = details["metrics"]
+    error = columns["error"]
+    return RunRecord(
+        run_id=columns["run_id"],
+        request=request,
+        status=RunStatus(columns["status"]),
+        quote_asset=columns["quote_asset"],
+        fingerprint=columns["fingerprint"],
+        bars=columns["bars"],
+        gaps=[(gap[0], gap[1]) for gap in json.loads(columns["gaps"])],
+        metrics=None if metrics is None else _metrics_from(metrics),
+        round_trips=[RoundTrip(**item) for item in details["round_trips"]],
+        equity_curve=[
+            EquityPoint(time=item["time"], equity=Decimal(item["equity"]))
+            for item in details["equity_curve"]
+        ],
+        orders=[_order_from(item) for item in details["orders"]],
+        fills=[_fill_from(item) for item in details["fills"]],
+        rejected=[_error_from(item) for item in details["rejected"]],
+        logs=list(details["logs"]),
+        warnings=list(json.loads(columns["warnings"])),
+        error=None if error is None else _error_from(json.loads(error)),
+        timings=dict(json.loads(columns["timings"])),
+    )

@@ -1,4 +1,4 @@
-"""The six MCP tools (U1 to U3, U5, U6) over the application use cases."""
+"""The nine MCP tools (U1 to U8) over the application use cases."""
 
 import functools
 from collections.abc import Awaitable, Callable, Iterator
@@ -14,13 +14,18 @@ from mcp.types import CallToolResult, TextContent
 from papertrading.adapters.inbound.mcp.formatters import (
     PAGE_SIZE,
     backtest_summary,
+    compare_text,
     download_summary,
     fmt_day,
     fmt_num,
     fmt_pct,
     format_error,
     log_lines,
+    request_text,
+    run_list_text,
     run_status_line,
+    save_strategy_text,
+    strategy_label,
     trade_lines,
     validation_ok,
     validation_rejected,
@@ -28,12 +33,22 @@ from papertrading.adapters.inbound.mcp.formatters import (
 from papertrading.application.get_guide import GetGuide
 from papertrading.application.jobs import JobRunner
 from papertrading.application.market_data import MarketDataService
-from papertrading.application.run_backtest import RunBacktest, invalid_request
-from papertrading.application.runs import BacktestRequest, RunRecord, RunRegistry
-from papertrading.application.strategies import ValidateStrategy
+from papertrading.application.ports import RunQuery
+from papertrading.application.run_backtest import RunBacktest
+from papertrading.application.runs import (
+    BacktestRequest,
+    CompareRuns,
+    ListRuns,
+    RunRecord,
+    RunRegistry,
+    code_hash,
+    invalid_request,
+    run_not_found,
+)
+from papertrading.application.strategies import StrategyService, ValidateStrategy
 from papertrading.domain.errors import DomainError, ErrorInfo
 
-DETAILS = ("summary", "metrics", "trades", "logs")
+DETAILS = ("summary", "metrics", "trades", "logs", "request")
 
 
 class ToolFailure(Exception):
@@ -112,6 +127,7 @@ def _run_dict(record: RunRecord) -> dict[str, Any]:
     data: dict[str, Any] = {
         "run_id": record.run_id,
         "status": str(record.status),
+        "strategy": strategy_label(req.strategy, req.strategy_version),
         "symbol": req.symbol,
         "timeframe": req.timeframe,
         "start": req.start,
@@ -167,6 +183,22 @@ def _metric_text(record: RunRecord) -> str:
     return "\n".join(lines)
 
 
+def _compare_dict(record: RunRecord) -> dict[str, Any]:
+    m = record.metrics
+    return {
+        "run_id": record.run_id,
+        "status": str(record.status),
+        "strategy": strategy_label(record.request.strategy, record.request.strategy_version),
+        "total_return_pct": None if m is None else m.total_return_pct,
+        "buy_and_hold_return_pct": None if m is None else m.buy_and_hold_return_pct,
+        "max_drawdown_pct": None
+        if m is None or m.max_drawdown_pct is None
+        else -abs(m.max_drawdown_pct),
+        "sharpe": None if m is None else m.sharpe,
+        "round_trips": None if m is None else m.trades_all.trades,
+    }
+
+
 class BacktestTools:
     def __init__(
         self,
@@ -177,6 +209,7 @@ class BacktestTools:
         registry: RunRegistry,
         jobs: JobRunner,
         max_wait_s: float,
+        strategies: StrategyService,
     ) -> None:
         self._guide = guide
         self._market = market
@@ -185,6 +218,9 @@ class BacktestTools:
         self._registry = registry
         self._jobs = jobs
         self._max_wait_s = max_wait_s
+        self._strategies = strategies
+        self._list_runs = ListRuns(registry)
+        self._compare = CompareRuns(registry)
 
     def register(self, server: FastMCP) -> None:
         server.add_tool(
@@ -210,16 +246,36 @@ class BacktestTools:
             "Saves nothing. Reports errors with line and hint.",
         )
         server.add_tool(
+            self.save_strategy,
+            name="save_strategy",
+            description="Save a named strategy version after checking that it loads. Saving the "
+            "same code again changes nothing. Use the name in run_backtest.",
+        )
+        server.add_tool(
             self.run_backtest,
             name="run_backtest",
             description="Run a strategy over a period of stored candles and return the summary "
-            "with metrics. Downloads missing candles first.",
+            "with metrics. Give code, or strategy=name (latest) or name@version. Downloads "
+            "missing candles first.",
         )
         server.add_tool(
             self.get_run,
             name="get_run",
-            description="Get a run by id. detail: summary, metrics, trades or logs. Trades and "
-            "logs are paginated by offset (50 per page).",
+            description="Get a run by id. detail: summary, metrics, trades, logs or request "
+            "(arguments to repeat the run). Trades and logs are paginated by offset (50 per "
+            "page); include_code=true adds the code.",
+        )
+        server.add_tool(
+            self.list_runs,
+            name="list_runs",
+            description="Find saved runs. Filters: symbol, timeframe, strategy, status, "
+            "min_round_trips. sort: created, total_return, sharpe, sortino, calmar, "
+            "max_drawdown, profit_factor, win_rate or round_trips. Pages of up to 100.",
+        )
+        server.add_tool(
+            self.compare_runs,
+            name="compare_runs",
+            description="Compare 2 to 10 runs by id: metrics side by side and what differs.",
         )
 
     async def get_guide(self, include_examples: bool = False) -> CallToolResult:
@@ -312,20 +368,48 @@ class BacktestTools:
         return _text("\n".join(lines), structured)
 
     @reports_failures
+    async def save_strategy(self, name: str, code: str, note: str | None = None) -> CallToolResult:
+        with tool_errors():
+            result = await self._strategies.save(name, code, note)
+        text = save_strategy_text(
+            result.name, result.version, result.created, result.params, result.warmup
+        )
+        structured: dict[str, Any] = {
+            "name": result.name,
+            "version": result.version,
+            "created": result.created,
+            "params": dict(result.params),
+            "warmup": result.warmup,
+        }
+        return _text(text, structured)
+
+    @reports_failures
     async def run_backtest(
         self,
-        code: str,
         symbol: str,
         timeframe: str,
         start: str | int,
         end: str | int,
+        code: str | None = None,
+        strategy: str | None = None,
         params: dict[str, Any] | None = None,
         initial_quote: float = 10000.0,
         seed: int = 0,
     ) -> CallToolResult:
         with tool_errors():
+            if (code is None) == (strategy is None):
+                raise invalid_request(
+                    "code", "give exactly one of code, or strategy='name' or 'name@version'"
+                )
+            run_code = code or ""
+            strategy_name: str | None = None
+            strategy_version: int | None = None
+            if strategy is not None:
+                resolved = await self._strategies.resolve(strategy)
+                run_code = resolved.code
+                strategy_name, strategy_version = resolved.name, resolved.version
             request = BacktestRequest(
-                code=code,
+                code=run_code,
                 symbol=symbol,
                 timeframe=timeframe,
                 start=parse_time(start, "start"),
@@ -333,6 +417,8 @@ class BacktestTools:
                 params=params or {},
                 initial_quote=Decimal(str(initial_quote)),
                 seed=seed,
+                strategy=strategy_name,
+                strategy_version=strategy_version,
             )
             record = await self._backtests.start(request)
         finished = await self._jobs.submit(self._backtests.run(record), self._max_wait_s)
@@ -350,16 +436,12 @@ class BacktestTools:
         run_id: str,
         detail: str = "summary",
         offset: int = 0,
+        include_code: bool = False,
     ) -> CallToolResult:
-        record = self._registry.get(run_id)
+        with tool_errors():
+            record = await self._registry.find(run_id)
         if record is None:
-            raise ToolFailure(
-                ErrorInfo(
-                    code="run_not_found",
-                    message=f"No run {run_id}.",
-                    hint="run ids look like r-1a2b3c4d; start one with run_backtest",
-                )
-            )
+            raise ToolFailure(run_not_found(run_id).info)
         if detail not in DETAILS:
             raise ToolFailure(
                 ErrorInfo(
@@ -368,6 +450,8 @@ class BacktestTools:
                     hint=f"detail must be one of {', '.join(DETAILS)}",
                 )
             )
+        if detail == "request":
+            return self._request(record, include_code)
         if detail == "metrics":
             structured = record.metrics.to_dict() if record.metrics is not None else None
             return _text(_metric_text(record), {"run_id": run_id, "metrics": structured})
@@ -376,6 +460,73 @@ class BacktestTools:
         if detail == "logs":
             return self._logs(record, max(offset, 0))
         return _text(backtest_summary(record), _run_dict(record))
+
+    @reports_failures
+    async def list_runs(
+        self,
+        symbol: str | None = None,
+        timeframe: str | None = None,
+        strategy: str | None = None,
+        status: str | None = None,
+        min_round_trips: int | None = None,
+        sort: str = "created",
+        descending: bool = True,
+        limit: int = 20,
+        offset: int = 0,
+    ) -> CallToolResult:
+        query = RunQuery(
+            symbol=symbol,
+            timeframe=timeframe,
+            strategy=strategy,
+            status=status,
+            min_round_trips=min_round_trips,
+            sort=sort,
+            descending=descending,
+            limit=limit,
+            offset=max(offset, 0),
+        )
+        with tool_errors():
+            rows, total = await self._list_runs.execute(query)
+        structured: dict[str, Any] = {
+            "total": total,
+            "offset": query.offset,
+            "limit": query.limit,
+            "runs": [asdict(row) for row in rows],
+        }
+        return _text(run_list_text(rows, total, query.offset), structured)
+
+    @reports_failures
+    async def compare_runs(self, run_ids: list[str]) -> CallToolResult:
+        with tool_errors():
+            comparison = await self._compare.execute(run_ids)
+        text = compare_text(comparison.records, comparison.differences, comparison.best_by_sharpe)
+        structured: dict[str, Any] = {
+            "runs": [_compare_dict(record) for record in comparison.records],
+            "differences": comparison.differences,
+            "best_by_sharpe": comparison.best_by_sharpe,
+        }
+        return _text(text, structured)
+
+    def _request(self, record: RunRecord, include_code: bool) -> CallToolResult:
+        req = record.request
+        structured: dict[str, Any] = {
+            "run_id": record.run_id,
+            "strategy": req.strategy,
+            "strategy_version": req.strategy_version,
+            "code_hash": code_hash(req.code),
+            "symbol": req.symbol,
+            "timeframe": req.timeframe,
+            "start": req.start,
+            "end": req.end,
+            "params": dict(req.params),
+            "initial_quote": str(req.initial_quote),
+            "slippage_bps": str(req.slippage_bps),
+            "max_volume_pct": None if req.max_volume_pct is None else str(req.max_volume_pct),
+            "seed": req.seed,
+        }
+        if include_code:
+            structured["code"] = req.code
+        return _text(request_text(record, include_code), structured)
 
     def _trades(self, record: RunRecord, offset: int) -> CallToolResult:
         total = len(record.round_trips)

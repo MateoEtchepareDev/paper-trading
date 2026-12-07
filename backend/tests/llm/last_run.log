@@ -1,14 +1,19 @@
 USER: Create a momentum strategy for BTCUSDT on 1h candles over the last 90 days, backtest it and tell me how it did.
 
-CALL 1: download_data {"symbol": "BTCUSDT", "timeframe": "1h", "start": "2026-09-08T00:00:00Z", "end": "2026-12-07T23:59:59Z"}
+CALL 1: list_data {}
 
 RESULT 1:
+no stored data yet; call download_data
+
+CALL 2: download_data {"symbol": "BTCUSDT", "timeframe": "1h", "start": "2026-09-08T00:00:00Z", "end": "2026-12-07T23:59:59Z"}
+
+RESULT 2:
 downloaded 2173 candles for BTCUSDT 1h (0 already stored)
 gaps: none
 
-CALL 2: get_guide {"include_examples": true}
+CALL 3: get_guide {"include_examples": true}
 
-RESULT 2:
+RESULT 3:
 timeframes: 1m, 5m, 15m, 1h, 4h, 1d
 stored symbols: BTCUSDT
 
@@ -73,8 +78,8 @@ Portfolio (floats, updated before each candle):
 - `ctx.open_orders`: your resting orders, one dict each, with the keys `order_id`,
   `client_order_id`, `symbol`, `side`, `type`, `time_in_force`, `orig_qty`, `price`,
   `stop_price`, `trailing_delta`, `status`, `executed_qty`. `status` is one of `NEW`,
-  `PARTIALLY_FILLED`, `FILLED`, `CANCELED`, `REJECTED`, `EXPIRED`. Values are strings or ints
-  as the app sends them (`price` is `None` for market orders).
+  `PARTIALLY_FILLED`, `FILLED`, `CANCELED`, `REJECTED`, `EXPIRED`. Amounts and prices are floats
+  (`price` and `stop_price` are `None` when the order has none).
 - `ctx.fills`: fills since the last candle, one dict each, with the keys `trade_id`,
   `order_id`, `symbol`, `side`, `price`, `qty`, `quote_qty`, `commission`, `commission_asset`,
   `is_maker`, `time`. `on_fill` receives the same dict.
@@ -118,7 +123,8 @@ The order type follows the other arguments:
 
 - `tif="GTC"`, `"IOC"` or `"FOK"`: only with `price=`. Default `GTC`.
 - `ctx.cancel(order_id)` cancels an order. Pass the local id from `buy` or `sell`, or an
-  `order_id` from `ctx.open_orders`. `ctx.cancel_all()` cancels every open order.
+  `order_id` from `ctx.open_orders`. `ctx.cancel_all()` cancels every open order. Cancelled orders free their funds at once, so a
+  `percent=` order placed after the cancel in the same candle can use them.
 
 Examples:
 
@@ -217,13 +223,14 @@ class RsiMeanReversion(Strategy):
 
     def on_candle(self, ctx: Context) -> None:
         value = rsi(ctx.close, self.p.period)
-        if ctx.position == 0 and value < self.p.oversold:
-            ctx.buy(percent=self.p.risk_pct)
-        elif ctx.position > 0 and not ctx.open_orders:
-            ctx.sell(percent=100, stop=float(ctx.close[-1]) * (1 - self.p.stop_bps / 10_000))
-        if ctx.position > 0 and value > self.p.overbought:
-            ctx.cancel_all()
+        if ctx.position == 0:
+            if value < self.p.oversold:
+                ctx.buy(percent=self.p.risk_pct)
+        elif value > self.p.overbought:
+            ctx.cancel_all()  # frees the base held by the stop, so the sell below can use it
             ctx.sell(percent=100)
+        elif not ctx.open_orders:
+            ctx.sell(percent=100, stop=float(ctx.close[-1]) * (1 - self.p.stop_bps / 10_000))
 ```
 
 ## Example: a limit entry that rests
@@ -276,14 +283,15 @@ class RsiMeanReversion(Strategy):
 
     def on_candle(self, ctx: Context) -> None:
         value = rsi(ctx.close, self.p.period)
-        if ctx.position == 0 and value < self.p.oversold:
-            ctx.buy(percent=self.p.risk_pct)
-        elif ctx.position > 0 and not ctx.open_orders:
+        if ctx.position == 0:
+            if value < self.p.oversold:
+                ctx.buy(percent=self.p.risk_pct)
+        elif value > self.p.overbought:
+            ctx.cancel_all()  # frees the BTC held by the stop order for the sell below
+            ctx.sell(percent=100)
+        elif not ctx.open_orders:
             stop = float(ctx.close[-1]) * (1 - self.p.stop_bps / 10_000)
             ctx.sell(percent=100, stop=stop)
-        if ctx.position > 0 and value > self.p.overbought:
-            ctx.cancel_all()
-            ctx.sell(percent=100)
 
 ```
 
@@ -308,62 +316,144 @@ class SmaCross(Strategy):
 
 ```
 
-CALL 3: validate_strategy {"code": "from pt_sdk import Context, Strategy\n\n\nclass MomentumStrategy(Strategy):\n    params = {\"ma_period\": 20, \"momentum_threshold\": 1.005, \"risk_pct\": 95.0}\n    warmup = 30\n\n    def on_candle(self, ctx: Context) -> None:\n        # Calculate the moving average\n        ma = ctx.close[-self.p.ma_period :].mean()\n        current_price = ctx.close[-1]\n        \n        # Calculate momentum ratio (current price / MA)\n        momentum_ratio = current_price / ma\n        \n        # If we're not in a position and momentum is strong enough, buy\n        if ctx.position == 0 and momentum_ratio > self.p.momentum_threshold:\n            ctx.buy(percent=self.p.risk_pct)\n        \n        # If we have a position and momentum has weakened or reversed, sell\n        elif ctx.position > 0 and momentum_ratio < 1.0:\n            ctx.sell(percent=100)", "symbol": "BTCUSDT", "timeframe": "1h"}
-
-RESULT 3:
-ok: 300 candles run, warm-up 30, 14 intent(s)
-params: {'ma_period': 20, 'momentum_threshold': 1.005, 'risk_pct': 95.0}
-
-CALL 4: run_backtest {"code": "from pt_sdk import Context, Strategy\n\n\nclass MomentumStrategy(Strategy):\n    params = {\"ma_period\": 20, \"momentum_threshold\": 1.005, \"risk_pct\": 95.0}\n    warmup = 30\n\n    def on_candle(self, ctx: Context) -> None:\n        # Calculate the moving average\n        ma = ctx.close[-self.p.ma_period :].mean()\n        current_price = ctx.close[-1]\n        \n        # Calculate momentum ratio (current price / MA)\n        momentum_ratio = current_price / ma\n        \n        # If we're not in a position and momentum is strong enough, buy\n        if ctx.position == 0 and momentum_ratio > self.p.momentum_threshold:\n            ctx.buy(percent=self.p.risk_pct)\n        \n        # If we have a position and momentum has weakened or reversed, sell\n        elif ctx.position > 0 and momentum_ratio < 1.0:\n            ctx.sell(percent=100)", "symbol": "BTCUSDT", "timeframe": "1h", "start": "2026-09-08T00:00:00Z", "end": "2026-12-07T23:59:59Z", "initial_quote": 10000}
+CALL 4: validate_strategy {"code": "\"\"\"Momentum strategy using moving average crossover.\"\"\"\n\nfrom pt_sdk import Context, Strategy\n\n\nclass MomentumStrategy(Strategy):\n    params = {\"fast\": 10, \"slow\": 30, \"risk_pct\": 95.0}\n    warmup = 30\n\n    def on_candle(self, ctx: Context) -> None:\n        # Calculate moving averages\n        fast_ma = ctx.close[-self.p.fast :].mean()\n        slow_ma = ctx.close[-self.p.slow :].mean()\n        \n        # Momentum signal: buy when fast > slow (upward momentum), sell when fast < slow (downward)\n        if fast_ma > slow_ma and ctx.position == 0:\n            # Upward momentum detected, enter long position\n            ctx.buy(percent=self.p.risk_pct)\n        elif fast_ma < slow_ma and ctx.position > 0:\n            # Downward momentum detected, exit position\n            ctx.sell(percent=100)", "symbol": "BTCUSDT", "timeframe": "1h"}
 
 RESULT 4:
-run r-1b1898e8: done
+ok: 300 candles run, warm-up 30, 9 intent(s)
+params: {'fast': 10, 'slow': 30, 'risk_pct': 95.0}
+
+CALL 5: run_backtest {"end": "2026-12-07T23:59:59Z", "initial_quote": 10000, "start": "2026-09-08T00:00:00Z", "strategy": "MomentumStrategy", "symbol": "BTCUSDT", "timeframe": "1h"}
+
+RESULT 5 (error):
+error strategy_not_found: No strategy MomentumStrategy. Hint: save it with save_strategy first, or use the name without @version
+
+CALL 6: save_strategy {"code": "\"\"\"Momentum strategy using moving average crossover.\"\"\"\n\nfrom pt_sdk import Context, Strategy\n\n\nclass MomentumStrategy(Strategy):\n    params = {\"fast\": 10, \"slow\": 30, \"risk_pct\": 95.0}\n    warmup = 30\n\n    def on_candle(self, ctx: Context) -> None:\n        # Calculate moving averages\n        fast_ma = ctx.close[-self.p.fast :].mean()\n        slow_ma = ctx.close[-self.p.slow :].mean()\n        \n        # Momentum signal: buy when fast > slow (upward momentum), sell when fast < slow (downward)\n        if fast_ma > slow_ma and ctx.position == 0:\n            # Upward momentum detected, enter long position\n            ctx.buy(percent=self.p.risk_pct)\n        elif fast_ma < slow_ma and ctx.position > 0:\n            # Downward momentum detected, exit position\n            ctx.sell(percent=100)", "name": "MomentumStrategy", "note": "Simple MA crossover momentum strategy for BTCUSDT"}
+
+RESULT 6:
+saved MomentumStrategy@1 (params: {'fast': 10, 'slow': 30, 'risk_pct': 95.0}, warm-up 30)
+
+CALL 7: run_backtest {"end": "2026-12-07T23:59:59Z", "initial_quote": 10000, "start": "2026-09-08T00:00:00Z", "strategy": "MomentumStrategy", "symbol": "BTCUSDT", "timeframe": "1h"}
+
+RESULT 7:
+run r-72eda734: done
 BTCUSDT 1h, 2026-09-08 to 2026-12-07, 2173 bars
-total return -14.28% (buy and hold -40.89%); final equity 8571.83 USDT
-annual return -46.29%; max drawdown -26.91%
-Sharpe -2.26, Sortino -3.37, Calmar -1.72
-round trips 50, win rate 16.00%, profit factor 0.44
-fees 907.1527 USDT; net profit -1428.17 USDT
+total return -22.03% (buy and hold -40.89%); final equity 7797.26 USDT
+annual return -63.34%; max drawdown -32.00%
+Sharpe -3.42, Sortino -4.82, Calmar -1.98
+round trips 41, win rate 17.07%, profit factor 0.32
+fees 722.2293 USDT; net profit -2202.74 USDT
 warnings:
 - 1 gap(s) in the stored candles
 - a position is still open at the end; its P&L is unrealized
 - not validated on unseen data; the result may not hold on new data
 
-ASSISTANT: The momentum strategy has been backtested over the last 90 days (2173 hourly candles) for BTCUSDT. Here are the results:
+CALL 8: get_run {"detail": "trades", "run_id": "r-72eda734"}
 
-## Backtest Summary
+RESULT 8:
+trades 1-41 of 41
+1. long 2026-09-09 78939.21 -> 2026-09-09 78129.39, pnl -117.02 (-1.23%)
+2. long 2026-09-11 79258.41 -> 2026-09-12 77256.91, pnl -255.44 (-2.72%)
+3. long 2026-09-13 77331.46 -> 2026-09-15 77271.25, pnl -25.53 (-0.28%)
+4. long 2026-09-17 76221.24 -> 2026-09-20 80315.45, pnl +470.84 (+5.17%)
+5. long 2026-09-20 80948.20 -> 2026-09-23 85493.80, pnl +517.11 (+5.41%)
+6. long 2026-09-24 84366.87 -> 2026-09-25 83768.35, pnl -91.42 (-0.91%)
+7. long 2026-09-26 84172.83 -> 2026-09-28 84123.17, pnl -25.94 (-0.26%)
+8. long 2026-09-29 83997.77 -> 2026-09-29 83487.29, pnl -80.38 (-0.81%)
+9. long 2026-09-30 84654.67 -> 2026-10-01 83474.08, pnl -157.18 (-1.59%)
+10. long 2026-10-01 84138.27 -> 2026-10-01 83413.24, pnl -103.46 (-1.06%)
+11. long 2026-10-01 83922.54 -> 2026-10-01 84033.84, pnl -6.50 (-0.07%)
+12. long 2026-10-01 84924.98 -> 2026-10-02 84514.77, pnl -66.18 (-0.69%)
+13. long 2026-10-03 84966.99 -> 2026-10-05 85632.02, pnl +55.56 (+0.58%)
+14. long 2026-10-06 86341.27 -> 2026-10-07 85532.83, pnl -109.04 (-1.14%)
+15. long 2026-10-09 82720.54 -> 2026-10-12 82575.49, pnl -36.06 (-0.38%)
+16. long 2026-10-13 83640.73 -> 2026-10-14 82307.70, pnl -169.63 (-1.79%)
+17. long 2026-10-15 82401.22 -> 2026-10-16 81200.88, pnl -154.01 (-1.66%)
+18. long 2026-10-18 81976.40 -> 2026-10-18 81177.83, pnl -107.45 (-1.17%)
+19. long 2026-10-19 82735.22 -> 2026-10-19 82025.61, pnl -95.75 (-1.06%)
+20. long 2026-10-20 82836.89 -> 2026-10-22 82475.06, pnl -57.20 (-0.64%)
+21. long 2026-10-23 81708.34 -> 2026-10-23 80815.96, pnl -115.12 (-1.29%)
+22. long 2026-10-25 80879.15 -> 2026-10-25 80437.92, pnl -65.66 (-0.75%)
+23. long 2026-10-25 80583.58 -> 2026-10-25 80259.94, pnl -52.67 (-0.60%)
+24. long 2026-10-27 80678.13 -> 2026-10-28 81313.46, pnl +50.79 (+0.58%)
+25. long 2026-10-28 81292.26 -> 2026-10-29 79842.04, pnl -173.20 (-1.98%)
+26. long 2026-10-29 80880.18 -> 2026-10-29 79017.47, pnl -214.72 (-2.50%)
+27. long 2026-10-31 77572.96 -> 2026-11-02 77853.55, pnl +13.34 (+0.16%)
+28. long 2026-11-03 77747.55 -> 2026-11-05 76014.57, pnl -203.60 (-2.43%)
+29. long 2026-11-07 75921.86 -> 2026-11-07 75787.41, pnl -30.87 (-0.38%)
+30. long 2026-11-08 75996.28 -> 2026-11-08 74120.94, pnl -217.69 (-2.67%)
+31. long 2026-11-09 75041.74 -> 2026-11-10 74217.62, pnl -103.47 (-1.30%)
+32. long 2026-11-11 73816.76 -> 2026-11-12 73514.05, pnl -47.90 (-0.61%)
+33. long 2026-11-15 64569.91 -> 2026-11-16 64452.06, pnl -29.87 (-0.38%)
+34. long 2026-11-16 65315.52 -> 2026-11-17 64326.34, pnl -133.36 (-1.71%)
+35. long 2026-11-18 64620.93 -> 2026-11-18 63661.88, pnl -128.92 (-1.68%)
+36. long 2026-11-19 63960.38 -> 2026-11-19 61529.70, pnl -301.21 (-4.00%)
+37. long 2026-11-21 60095.02 -> 2026-11-24 61078.62, pnl +104.00 (+1.44%)
+38. long 2026-11-26 60470.09 -> 2026-11-27 60721.17, pnl +15.77 (+0.21%)
+39. long 2026-11-27 61331.71 -> 2026-11-27 59916.01, pnl -184.49 (-2.51%)
+40. long 2026-11-29 60078.55 -> 2026-11-30 59158.73, pnl -124.32 (-1.73%)
+41. long 2026-12-01 60463.43 -> 2026-12-02 59699.44, pnl -103.55 (-1.46%)
 
-**Performance Metrics:**
-- **Total Return:** -14.28% (Final equity: $8,571.83 from $10,000 initial)
-- **Buy & Hold Comparison:** The strategy significantly outperformed buy-and-hold, which returned -40.89% over the same period
-- **Annualized Return:** -46.29%
-- **Maximum Drawdown:** -26.91%
+ASSISTANT: ## Backtest Results Summary
 
-**Risk-Adjusted Metrics:**
-- **Sharpe Ratio:** -2.26 (negative indicates poor risk-adjusted returns)
-- **Sortino Ratio:** -3.37 (even worse when focusing on downside volatility)
-- **Calmar Ratio:** -1.72 (return relative to max drawdown is negative)
+I've created and backtested a **Momentum Strategy** for BTCUSDT on 1h candles over the last 90 days (September 8 - December 7, 2026). Here's how it performed:
+
+### 📊 Performance Metrics
+
+| Metric | Value |
+|--------|-------|
+| **Total Return** | **-22.03%** |
+| Final Equity | $7,797.26 (started with $10,000) |
+| Annual Return | -63.34% |
+| Max Drawdown | -32.00% |
+| **Sharpe Ratio** | **-3.42** |
+| Sortino Ratio | -4.82 |
+| Calmar Ratio | -1.98 |
+| Win Rate | **17.07%** |
+| Profit Factor | 0.32 |
+| Total Fees | $722.23 |
+
+### 📈 Strategy Details
+
+**Strategy Logic:**
+- Uses a 10-period (fast) and 30-period (slow) moving average crossover
+- **Buy signal**: When fast MA > slow MA (upward momentum)
+- **Sell signal**: When fast MA < slow MA (downward momentum)
+- Risk: 95% of available cash per trade
 
 **Trading Activity:**
-- **Total Trades:** 50 round trips
-- **Win Rate:** 16% (only 8 out of 50 trades were profitable)
-- **Profit Factor:** 0.44 (losses exceeded gains by more than double)
-- **Total Fees:** $907.15
-- **Net Profit/Loss:** -$1,428.17
+- **41 total trades** over 90 days
+- Only **7 winning trades** (17.07% win rate)
+- Average holding period: ~1-2 days
+- High turnover with many small losses
 
-**Key Observations:**
-1. The strategy generated many trades (50 in ~90 days = one trade every 1-2 days on average), leading to high transaction costs ($907 in fees)
-2. The win rate was very low at only 16%, suggesting the momentum signal often triggered late or the exit conditions weren't optimal
-3. Despite losing money overall, it significantly outperformed simply holding BTC during this volatile period
-4. There's an open position at the end of the backtest, meaning some unrealized P&L
+### 🔍 Key Observations
 
-**Recommendations:**
-The momentum strategy struggled with the specific market conditions in this 90-day period. The low win rate and high trade frequency suggest the threshold for entering trades (1.005 or 0.5% above MA) may have been too sensitive, causing premature entries during volatility. Consider:
-- Adjusting the momentum threshold to be more selective
-- Adding additional filters (e.g., volume confirmation, trend strength indicators)
-- Using longer timeframes for the moving average to reduce noise
-- Implementing better exit strategies with take-profit targets
+1. **Poor Performance**: The strategy lost 22.03% while buy-and-hold would have lost -40.89%, so it actually outperformed simple holding in this volatile period.
 
-The strategy did demonstrate that it could avoid some of the worst drawdowns compared to buy-and-hold, but the execution needs improvement.
+2. **Market Context**: BTC fell from ~$78,000 to ~$60,000 during this period (a downtrend), which is challenging for momentum strategies that tend to perform better in trending up markets.
 
-elapsed 116 s
+3. **High Turnover**: 41 trades in 90 days means frequent trading, leading to:
+   - $722 in fees (significant portion of losses)
+   - Many small losses accumulating
+
+4. **Low Win Rate**: Only 17% of trades were profitable, indicating the momentum signals didn't work well in this sideways/down market.
+
+5. **Risk-Adjusted Returns**: Very poor Sharpe (-3.42) and Sortino (-4.82) ratios indicate the strategy took excessive risk relative to returns.
+
+### 💡 Recommendations
+
+This simple MA crossover strategy struggled because:
+- It's a **downtrend** period where momentum strategies often fail
+- **No stop-loss or take-profit** mechanisms
+- **High frequency trading** increased fees
+- **Overtrading** in choppy conditions
+
+**Possible improvements:**
+- Add trend filter (e.g., only trade when price is above 200 MA)
+- Implement stop-losses to limit losses
+- Reduce trading frequency with higher thresholds
+- Add volatility filters to avoid choppy markets
+
+The strategy did beat buy-and-hold (-22% vs -41%), but the poor risk-adjusted metrics suggest it's not a robust approach for this market regime.
+
+elapsed 88 s

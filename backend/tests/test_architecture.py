@@ -21,7 +21,7 @@ DOMAIN_FORBIDDEN = [
     "socket",
     "docker",
 ]
-APPLICATION_FORBIDDEN = ["papertrading.adapters"]
+APPLICATION_FORBIDDEN = ["papertrading.adapters", "sqlite3"]
 
 
 def _module_name(package_dir: Path, file: Path) -> tuple[str, bool]:

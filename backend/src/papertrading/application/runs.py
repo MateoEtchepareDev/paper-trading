@@ -1,16 +1,40 @@
-"""Backtest requests, run records and the in-memory run registry (U6)."""
+"""Backtest requests, run records, the run registry and the history use cases (U6 to U8)."""
 
-from collections.abc import Callable, Mapping
+import asyncio
+import hashlib
+import json
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
 from enum import StrEnum
 from secrets import token_hex
+from typing import TYPE_CHECKING
 
+from papertrading.application.ports import TIMEFRAME_MS, RunQuery, RunRow
 from papertrading.domain.engine.step import EquityPoint
-from papertrading.domain.errors import ErrorInfo
+from papertrading.domain.errors import DomainError, ErrorInfo
 from papertrading.domain.metrics.report import Metrics
 from papertrading.domain.metrics.round_trips import RoundTrip
 from papertrading.domain.models import Fill, Order
+
+if TYPE_CHECKING:
+    from papertrading.application.ports import RunStore
+
+SORT_KEYS = (
+    "created",
+    "total_return",
+    "sharpe",
+    "sortino",
+    "calmar",
+    "max_drawdown",
+    "profit_factor",
+    "win_rate",
+    "round_trips",
+)
+DEFAULT_LIMIT = 20
+MAX_LIMIT = 100
+MIN_COMPARE = 2
+MAX_COMPARE = 10
 
 
 class RunStatus(StrEnum):
@@ -18,6 +42,39 @@ class RunStatus(StrEnum):
     RUNNING = "running"
     DONE = "done"
     FAILED = "failed"
+
+
+def invalid_request(name: str, hint: str) -> DomainError:
+    return DomainError(
+        ErrorInfo(
+            code="invalid_request",
+            message=f"Invalid '{name}'.",
+            hint=hint,
+            location=name,
+        )
+    )
+
+
+def run_not_found(run_id: str) -> DomainError:
+    return DomainError(
+        ErrorInfo(
+            code="run_not_found",
+            message=f"No run {run_id}.",
+            hint="run ids look like r-1a2b3c4d; start one with run_backtest",
+        )
+    )
+
+
+def interrupted_error() -> ErrorInfo:
+    return ErrorInfo(
+        code="run_interrupted",
+        message="The app stopped during the run.",
+        hint="run it again with run_backtest",
+    )
+
+
+def code_hash(code: str) -> str:
+    return hashlib.sha256(code.encode("utf-8")).hexdigest()
 
 
 @dataclass(frozen=True)
@@ -33,6 +90,8 @@ class BacktestRequest:
     max_volume_pct: Decimal | None = None
     seed: int = 0
     name: str | None = None
+    strategy: str | None = None
+    strategy_version: int | None = None
 
 
 @dataclass
@@ -57,9 +116,16 @@ class RunRecord:
 
 
 class RunRegistry:
-    def __init__(self, new_id: Callable[[], str] | None = None) -> None:
+    """Runs of this process, kept in memory and saved to the store when one is given."""
+
+    def __init__(
+        self,
+        new_id: Callable[[], str] | None = None,
+        store: "RunStore | None" = None,
+    ) -> None:
         self._runs: dict[str, RunRecord] = {}
         self._new_id = new_id or _new_run_id
+        self._store = store
 
     def create(self, request: BacktestRequest, queued_at: int) -> RunRecord:
         run_id = self._new_id()
@@ -72,6 +138,106 @@ class RunRegistry:
     def get(self, run_id: str) -> RunRecord | None:
         return self._runs.get(run_id)
 
+    async def save(self, record: RunRecord) -> None:
+        if self._store is not None:
+            await asyncio.to_thread(self._store.save, record)
+
+    async def find(self, run_id: str) -> RunRecord | None:
+        record = self._runs.get(run_id)
+        if record is not None or self._store is None:
+            return record
+        return await asyncio.to_thread(self._store.get, run_id)
+
+    async def search(self, query: RunQuery) -> tuple[list[RunRow], int]:
+        if self._store is None:
+            return [], 0
+        return await asyncio.to_thread(self._store.search, query)
+
+    async def recover(self) -> int:
+        """Mark runs left queued or running by a stopped app as failed. Returns how many."""
+        if self._store is None:
+            return 0
+        return await asyncio.to_thread(self._store.mark_interrupted)
+
 
 def _new_run_id() -> str:
     return f"r-{token_hex(4)}"
+
+
+class ListRuns:
+    def __init__(self, registry: RunRegistry) -> None:
+        self._registry = registry
+
+    async def execute(self, query: RunQuery) -> tuple[list[RunRow], int]:
+        validate_query(query)
+        return await self._registry.search(query)
+
+
+def validate_query(query: RunQuery) -> None:
+    if query.sort not in SORT_KEYS:
+        raise invalid_request("sort", f"sort must be one of {', '.join(SORT_KEYS)}")
+    if query.timeframe is not None and query.timeframe not in TIMEFRAME_MS:
+        raise invalid_request("timeframe", f"timeframe must be one of {', '.join(TIMEFRAME_MS)}")
+    if query.status is not None and query.status not in {s.value for s in RunStatus}:
+        raise invalid_request("status", "status must be queued, running, done or failed")
+    if not 1 <= query.limit <= MAX_LIMIT:
+        raise invalid_request("limit", f"limit must be from 1 to {MAX_LIMIT}")
+    if query.offset < 0:
+        raise invalid_request("offset", "offset must be 0 or more")
+    if query.min_round_trips is not None and query.min_round_trips < 0:
+        raise invalid_request("min_round_trips", "min_round_trips must be 0 or more")
+
+
+@dataclass(frozen=True)
+class Comparison:
+    records: list[RunRecord]
+    differences: list[str]
+    best_by_sharpe: str | None
+
+
+class CompareRuns:
+    def __init__(self, registry: RunRegistry) -> None:
+        self._registry = registry
+
+    async def execute(self, run_ids: Sequence[str]) -> Comparison:
+        if not MIN_COMPARE <= len(run_ids) <= MAX_COMPARE:
+            raise invalid_request(
+                "run_ids", f"give {MIN_COMPARE} to {MAX_COMPARE} run ids to compare"
+            )
+        if len(set(run_ids)) != len(run_ids):
+            raise invalid_request("run_ids", "each run id may appear only once")
+        records: list[RunRecord] = []
+        for run_id in run_ids:
+            record = await self._registry.find(run_id)
+            if record is None:
+                raise run_not_found(run_id)
+            records.append(record)
+        return Comparison(records, differences(records), best_by_sharpe(records))
+
+
+def differences(records: Sequence[RunRecord]) -> list[str]:
+    """Which parts of the requests are not the same across the runs."""
+    checks: list[tuple[str, Callable[[BacktestRequest], object]]] = [
+        ("code", lambda q: code_hash(q.code)),
+        ("params", lambda q: json.dumps(dict(q.params), sort_keys=True, default=str)),
+        ("period", lambda q: (q.start, q.end)),
+        ("symbol", lambda q: q.symbol),
+        ("timeframe", lambda q: q.timeframe),
+        (
+            "settings",
+            lambda q: (q.initial_quote, q.slippage_bps, q.max_volume_pct, q.seed),
+        ),
+    ]
+    requests = [record.request for record in records]
+    return [label for label, key in checks if len({key(q) for q in requests}) > 1]
+
+
+def best_by_sharpe(records: Sequence[RunRecord]) -> str | None:
+    scored = [
+        (record.metrics.sharpe, record.run_id)
+        for record in records
+        if record.metrics is not None and record.metrics.sharpe is not None
+    ]
+    if not scored:
+        return None
+    return max(scored, key=lambda item: item[0])[1]

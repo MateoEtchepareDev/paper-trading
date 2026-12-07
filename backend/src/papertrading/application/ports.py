@@ -1,11 +1,14 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from papertrading.domain.engine.step import PortfolioView
 from papertrading.domain.exchange.fees import FeeSchedule
 from papertrading.domain.exchange.symbols import SymbolInfo
 from papertrading.domain.models import Candle
+
+if TYPE_CHECKING:
+    from papertrading.application.runs import RunRecord
 
 TIMEFRAME_MS: dict[str, int] = {
     "1m": 60_000,
@@ -97,3 +100,85 @@ class SandboxPort(Protocol):
         warmup: Sequence[Candle],
         limits: Mapping[str, int],
     ) -> SandboxSession: ...
+
+
+@dataclass(frozen=True, slots=True)
+class RunQuery:
+    symbol: str | None = None
+    timeframe: str | None = None
+    strategy: str | None = None
+    status: str | None = None
+    min_round_trips: int | None = None
+    sort: str = "created"
+    descending: bool = True
+    limit: int = 20
+    offset: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class RunRow:
+    run_id: str
+    created: int
+    status: str
+    strategy: str | None
+    strategy_version: int | None
+    symbol: str
+    timeframe: str
+    start: int
+    end: int
+    params: dict[str, object]
+    total_return_pct: float | None
+    buy_and_hold_return_pct: float | None
+    max_drawdown_pct: float | None
+    sharpe: float | None
+    sortino: float | None
+    calmar: float | None
+    round_trips: int | None
+    win_rate_pct: float | None
+    profit_factor: float | None
+    warnings: int
+
+
+class RunStore(Protocol):
+    """Persistence for run records. Calls are blocking; the application runs them in a thread."""
+
+    def save(self, record: "RunRecord") -> None: ...
+
+    def get(self, run_id: str) -> "RunRecord | None": ...
+
+    def search(self, query: RunQuery) -> tuple[list[RunRow], int]: ...
+
+    def mark_interrupted(self) -> int: ...
+
+
+@dataclass(frozen=True, slots=True)
+class StrategyVersion:
+    name: str
+    version: int
+    code_hash: str
+    note: str | None
+    saved_at: int
+
+
+@dataclass(frozen=True, slots=True)
+class StrategySummary:
+    name: str
+    latest: int
+    versions: int
+    last_saved: int
+
+
+class StrategyStore(Protocol):
+    """Named strategy versions and the code they point to (by SHA-256)."""
+
+    def save(self, name: str, code_hash: str, note: str | None, saved_at: int) -> int:
+        """Add a version, or return the latest version when code_hash equals its hash."""
+        ...
+
+    def get(self, name: str, version: int | None) -> StrategyVersion | None: ...
+
+    def list(self) -> list[StrategySummary]: ...
+
+    def code_put(self, code_hash: str, code: str) -> None: ...
+
+    def code_get(self, code_hash: str) -> str | None: ...

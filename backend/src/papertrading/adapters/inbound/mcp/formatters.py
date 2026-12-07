@@ -1,10 +1,11 @@
 """Short text summaries for MCP results. Structured data is built next to them in tools.py."""
 
-from collections.abc import Sequence
+import json
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 
-from papertrading.application.ports import DatasetInfo
-from papertrading.application.runs import RunRecord
+from papertrading.application.ports import DatasetInfo, RunRow
+from papertrading.application.runs import RunRecord, code_hash
 from papertrading.domain.errors import ErrorInfo
 from papertrading.domain.metrics.report import Metrics
 from papertrading.domain.metrics.round_trips import RoundTrip
@@ -160,9 +161,175 @@ def trade_lines(trips: Sequence[RoundTrip], total: int, offset: int) -> str:
         f"pnl {trip.pnl:+.2f} ({trip.return_pct:+.2f}%)"
         for i, trip in enumerate(trips)
     ]
-    return "\n".join([header, *rows])
+    more = offset + len(trips) < total
+    footer = [f"use offset={offset + PAGE_SIZE} for more"] if more else []
+    return "\n".join([header, *rows, *footer])
 
 
 def log_lines(logs: Sequence[str], total: int, offset: int) -> str:
     header = f"logs {offset + 1}-{offset + len(logs)} of {total}" if logs else "no logs"
     return "\n".join([header, *logs])
+
+
+LIST_LINE_CHARS = 120
+STRATEGY_LABEL_CHARS = 24
+COMPARE_MAX_LINES = 30
+COMPARE_MAX_CHARS = 2500
+COMPARE_CELL_CHARS = 14
+COMPARE_LABELS = (
+    "strategy",
+    "symbol",
+    "timeframe",
+    "from",
+    "to",
+    "total return",
+    "buy and hold",
+    "annual return",
+    "max drawdown",
+    "Sharpe",
+    "Sortino",
+    "Calmar",
+    "round trips",
+    "win rate",
+    "profit factor",
+    "net profit",
+)
+
+
+def iso_time(ms: int) -> str:
+    return datetime.fromtimestamp(ms / 1000, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def strategy_label(strategy: str | None, version: int | None) -> str:
+    if strategy is None:
+        return "raw code"
+    return strategy if version is None else f"{strategy}@{version}"
+
+
+def _pct_one(value: float | None) -> str:
+    return "n/a" if value is None else f"{value:.1f}%"
+
+
+def _clip(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[: limit - 3] + "..."
+
+
+def period_text(start: int, end: int) -> str:
+    return f"{fmt_day(start)}..{fmt_day(end)}"
+
+
+def run_list_line(row: RunRow) -> str:
+    label = _clip(strategy_label(row.strategy, row.strategy_version), STRATEGY_LABEL_CHARS)
+    trips = "n/a" if row.round_trips is None else str(row.round_trips)
+    line = (
+        f"{row.run_id} {row.status} {label} {row.symbol} {row.timeframe} "
+        f"{period_text(row.start, row.end)} ret {_pct_one(row.total_return_pct)} "
+        f"(bh {_pct_one(row.buy_and_hold_return_pct)}) dd {_pct_one(row.max_drawdown_pct)} "
+        f"sharpe {fmt_num(row.sharpe)} trips {trips}"
+    )
+    return _clip(line, LIST_LINE_CHARS)
+
+
+def run_list_text(rows: Sequence[RunRow], total: int, offset: int) -> str:
+    if total == 0:
+        return "no runs match"
+    if not rows:
+        return f"no runs at offset {offset}; {total} match"
+    end = offset + len(rows)
+    footer = f"runs {offset + 1}-{end} of {total}"
+    if end < total:
+        footer += f"; use offset={end} for more"
+    return "\n".join([*(run_list_line(row) for row in rows), footer])
+
+
+def save_strategy_text(
+    name: str, version: int, created: bool, params: Mapping[str, object], warmup: int
+) -> str:
+    if not created:
+        return f"unchanged: {name}@{version} has the same code"
+    return fit_summary([f"saved {name}@{version} (params: {dict(params)}, warm-up {warmup})"])
+
+
+def request_text(record: RunRecord, include_code: bool) -> str:
+    req = record.request
+    max_volume = "none" if req.max_volume_pct is None else str(req.max_volume_pct)
+    lines = [
+        f"run {record.run_id}: {record.status}",
+        f"strategy: {strategy_label(req.strategy, req.strategy_version)}; "
+        f"code hash {code_hash(req.code)[:12]}",
+        f"symbol {req.symbol}, timeframe {req.timeframe}",
+        f"start {iso_time(req.start)}, end {iso_time(req.end)}",
+        f"params: {json.dumps(dict(req.params), sort_keys=True, default=str)}",
+        f"initial_quote {req.initial_quote}, slippage_bps {req.slippage_bps}, "
+        f"max_volume_pct {max_volume}, seed {req.seed}",
+    ]
+    if include_code:
+        lines.extend(["code:", req.code])
+    elif req.strategy is None:
+        lines.append("raw code is not shown; pass include_code=true to get it")
+    return "\n".join(lines)
+
+
+def _compare_cells(record: RunRecord) -> list[str]:
+    req = record.request
+    head = [
+        _clip(strategy_label(req.strategy, req.strategy_version), COMPARE_CELL_CHARS),
+        req.symbol,
+        req.timeframe,
+        fmt_day(req.start),
+        fmt_day(req.end),
+    ]
+    m = record.metrics
+    if m is None:
+        return [*head, *(["n/a"] * (len(COMPARE_LABELS) - len(head)))]
+    trades = m.trades_all
+    drawdown = None if m.max_drawdown_pct is None else -abs(m.max_drawdown_pct)
+    return [
+        *head,
+        fmt_pct(m.total_return_pct, signed=True),
+        fmt_pct(m.buy_and_hold_return_pct, signed=True),
+        fmt_pct(m.annual_return_pct, signed=True),
+        fmt_pct(drawdown),
+        fmt_num(m.sharpe),
+        fmt_num(m.sortino),
+        fmt_num(m.calmar),
+        str(trades.trades),
+        fmt_pct(trades.win_rate_pct),
+        fmt_num(trades.profit_factor),
+        fmt_num(m.net_profit),
+    ]
+
+
+def compare_text(
+    records: Sequence[RunRecord],
+    differences: Sequence[str],
+    best: str | None,
+) -> str:
+    headers = [record.run_id for record in records]
+    cells = [_compare_cells(record) for record in records]
+    label_width = max(len(label) for label in COMPARE_LABELS)
+    widths = [
+        max(len(headers[i]), *(len(cells[i][row]) for row in range(len(COMPARE_LABELS))))
+        for i in range(len(records))
+    ]
+    lines = [
+        "  ".join([" " * label_width, *(h.ljust(w) for h, w in zip(headers, widths, strict=True))])
+    ]
+    for row, label in enumerate(COMPARE_LABELS):
+        values = [cells[i][row].ljust(widths[i]) for i in range(len(records))]
+        lines.append("  ".join([label.ljust(label_width), *values]).rstrip())
+    lines.append("differences: " + (", ".join(differences) if differences else "none"))
+    lines.append(f"best by sharpe: {best if best is not None else 'none'}")
+    return _fit_compare(lines)
+
+
+def _fit_compare(lines: list[str]) -> str:
+    kept: list[str] = []
+    size = 0
+    for line in lines:
+        if len(kept) + 1 > COMPARE_MAX_LINES or size + len(line) + 1 > COMPARE_MAX_CHARS:
+            kept.append("output cut; compare fewer runs")
+            break
+        kept.append(line)
+        size += len(line) + 1
+    return "\n".join(kept)

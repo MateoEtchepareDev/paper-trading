@@ -31,12 +31,13 @@ from mcp.types import CallToolResult
 
 from papertrading.adapters.inbound.mcp.server import build_mcp_server
 from papertrading.adapters.inbound.mcp.tools import BacktestTools
+from papertrading.adapters.outbound.storage.memory import MemoryStrategyStore
 from papertrading.application.get_guide import GetGuide
 from papertrading.application.jobs import JobRunner
 from papertrading.application.ports import TIMEFRAME_MS
 from papertrading.application.run_backtest import RunBacktest
 from papertrading.application.runs import RunRegistry
-from papertrading.application.strategies import ValidateStrategy
+from papertrading.application.strategies import StrategyService, ValidateStrategy
 from papertrading.config import Settings
 from papertrading.domain.engine.step import PortfolioView
 from papertrading.domain.errors import DomainError, ErrorInfo
@@ -99,6 +100,7 @@ def build_server(
         registry,
         JobRunner(),
         max_wait_s=max_wait_s,
+        strategies=StrategyService(MemoryStrategyStore(), fake, market, clock),
     )
     return build_mcp_server(tools)
 

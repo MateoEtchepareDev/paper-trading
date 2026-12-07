@@ -14,7 +14,7 @@ Updated by the lead at the end of each loop (see [development.md](development.md
 | F08 | Market data: CCXT and Parquet store | R1, R17 | **done** | [F08](specs/F08-market-data.md) | 2026-12-07 |
 | F09 | Strategy SDK, sandbox runner and strategy guide | R2, R9, R10 | **done** | [F09](specs/F09-strategy-sdk-runner.md) | 2026-12-07 |
 | F10 | Backtest use case and MCP server, end to end | R5, R8, R9 | **done** | [F10](specs/F10-backtest-mcp-e2e.md) | 2026-12-07 |
-| F11 | Run history, search and compare | R6 | todo | | |
+| F11 | Run history, search and compare | R6 | **done** | [F11](specs/F11-run-history.md) | 2026-12-07 |
 | F12 | Overfitting guard, holdout, significance | R11 | todo | | |
 | F13 | REST API and host/origin security | R7 | todo | | |
 | F14 | Live order book stream and matcher | R20 | todo | | |
@@ -47,3 +47,4 @@ Each entry: date, how to test it, how it was tested, known limits.
 - **F06 Candle matcher and engine** (2026-12-07): `uv run pytest backend/tests/domain/test_candle_matcher.py backend/tests/domain/test_engine.py backend/tests/domain/test_f06_tester.py`. 69 tests with hand-worked fills; stop-limit and OCO-intent fixes in round 1. [Details](specs/F06-candle-matcher-engine.md#result).
 - **F09 Strategy SDK and runner** (2026-12-07): `uv run pytest sandbox/tests` and `uv run pytest -m docker`. Strategies written from the guide by the tester all ran; every error has a line and a hint; limits are proven in Docker; 1,562 candles per second. [Details](specs/F09-strategy-sdk-runner.md#result).
 - **F10 Backtest use case and MCP server** (2026-12-07): `uv run pytest -m llm backend/tests/llm -s`. The success test passed on the first attempt with the local qwen3.5:27b: one sentence gave a validated backtest through MCP in 4 tool calls, and every number was reported correctly. [Details](specs/F10-backtest-mcp-e2e.md#result).
+- **F11 Run history, search and compare** (2026-12-07): `uv run pytest backend/tests/adapters/test_f11_tester.py`. Runs and strategy versions are saved in SQLite, survive restarts, repeat exactly, and can be searched and compared; 9 MCP tools. [Details](specs/F11-run-history.md#result).

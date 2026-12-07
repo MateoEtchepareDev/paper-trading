@@ -12,6 +12,9 @@ from papertrading.adapters.outbound.guide_files import load_examples, load_guide
 from papertrading.adapters.outbound.market_data.ccxt_source import CcxtBinanceSource
 from papertrading.adapters.outbound.sandbox.session import SandboxPortAdapter
 from papertrading.adapters.outbound.storage.candle_store import ParquetCandleStore
+from papertrading.adapters.outbound.storage.database import Database
+from papertrading.adapters.outbound.storage.run_store import SqliteRunStore
+from papertrading.adapters.outbound.storage.strategy_store import SqliteStrategyStore
 from papertrading.adapters.outbound.storage.symbol_store import JsonSymbolInfoStore
 from papertrading.application.get_guide import GetGuide
 from papertrading.application.jobs import JobRunner
@@ -19,7 +22,7 @@ from papertrading.application.market_data import MarketDataService
 from papertrading.application.ports import SandboxPort
 from papertrading.application.run_backtest import RunBacktest
 from papertrading.application.runs import RunRegistry
-from papertrading.application.strategies import ValidateStrategy
+from papertrading.application.strategies import StrategyService, ValidateStrategy
 from papertrading.config import Settings, get_settings
 from pt_protocol.address import parse_address
 
@@ -33,6 +36,7 @@ class Services:
     guide: GetGuide
     validate: ValidateStrategy
     backtests: RunBacktest
+    strategies: StrategyService
     max_wait_s: float
 
 
@@ -49,7 +53,8 @@ def build_services(settings: Settings) -> Services:
         clock=clock,
     )
     sandbox = SandboxPortAdapter(parse_address(settings.sandbox_address))
-    registry = RunRegistry()
+    db = Database(settings.data_dir / "papertrading.db")
+    registry = RunRegistry(store=SqliteRunStore(db))
     return Services(
         market=market,
         sandbox=sandbox,
@@ -58,6 +63,7 @@ def build_services(settings: Settings) -> Services:
         guide=GetGuide(load_guide(), load_examples(), market),
         validate=ValidateStrategy(market, sandbox, clock),
         backtests=RunBacktest(market, sandbox, registry, clock),
+        strategies=StrategyService(SqliteStrategyStore(db), sandbox, market, clock),
         max_wait_s=float(settings.backtest_max_wait_s),
     )
 
@@ -71,6 +77,7 @@ def build_tools(services: Services) -> BacktestTools:
         services.registry,
         services.jobs,
         services.max_wait_s,
+        services.strategies,
     )
 
 
@@ -81,6 +88,7 @@ def create_app(services: Services | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        await deps.registry.recover()
         async with mcp_server.session_manager.run():
             yield
 
