@@ -292,7 +292,18 @@ class LimitsOut(BaseModel):
     backtest_max_wait_s: float
 
 
+class FeesOut(BaseModel):
+    use_bnb: bool
+    maker: str
+    taker: str
+
+
+class FeeSettingIn(Body):
+    use_bnb: bool
+
+
 class SettingsOut(BaseModel):
+    fees: FeesOut
     holdout_pct: float
     holdout: str
     cutoffs: list[CutoffOut]
@@ -336,6 +347,7 @@ class OrderOut(BaseModel):
     price: str | None
     stop_price: str | None
     trailing_delta: int | None
+    order_list_id: int  # -1 when the order is not part of an OCO pair
     source: str
     source_id: str | None
     time: int
@@ -377,6 +389,14 @@ class BalanceOut(BaseModel):
     free: str
     locked: str
     value_usdt: str | None
+
+
+class SubWalletOut(BaseModel):
+    """The sub-wallet a live run reserved from spot. Its owner is "live:<run_id>"."""
+
+    owner: str
+    run_id: str
+    balances: list[BalanceOut]
 
 
 class LedgerOut(BaseModel):
@@ -421,3 +441,29 @@ class MarketOut(BaseModel):
     stream: str
     bids: list[list[str]]
     asks: list[list[str]]
+
+
+class TickerOut(BaseModel):
+    symbol: str
+    last_price: str
+    change_pct: str | None
+    high: str | None
+    low: str | None
+    quote_volume: str | None
+
+
+class PublicTradeOut(BaseModel):
+    trade_id: str | None
+    time: int
+    price: str
+    qty: str
+    taker_side: str
+
+
+class CandleOut(BaseModel):
+    time: int
+    open: str
+    high: str
+    low: str
+    close: str
+    volume: str

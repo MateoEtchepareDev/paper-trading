@@ -40,7 +40,10 @@ def _unavailable(exc: SandboxUnavailable) -> DomainError:
         ErrorInfo(
             code="sandbox_unavailable",
             message=str(exc),
-            hint="start the sandbox: python -m pt_sandbox --listen tcp:127.0.0.1:<port>",
+            hint=(
+                "start the sandbox: docker compose up sandbox, "
+                "or set PT_SANDBOX_PORT for a host sandbox"
+            ),
         )
     )
 

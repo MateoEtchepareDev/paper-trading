@@ -38,6 +38,15 @@ class SandboxUnavailable(Exception):
     """The sandbox cannot be reached, or the connection dropped."""
 
 
+async def _open_unix(path: str) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+    """Unix sockets exist only off Windows. Where they do not, the sandbox is unreachable."""
+    open_unix = getattr(asyncio, "open_unix_connection", None)
+    if open_unix is None:
+        raise SandboxUnavailable(f"unix sockets are not available here; cannot reach {path}")
+    result: tuple[asyncio.StreamReader, asyncio.StreamWriter] = await open_unix(path)
+    return result
+
+
 class SandboxClient:
     def __init__(self, address: Address | str) -> None:
         self._address = parse_address(address) if isinstance(address, str) else address
@@ -92,8 +101,7 @@ class SandboxClient:
         try:
             match self._address:
                 case UnixAddress(path=path):
-                    # Unix sockets exist only off Windows; the stub is platform-gated.
-                    reader, writer = await asyncio.open_unix_connection(path)  # pyright: ignore[reportAttributeAccessIssue]
+                    reader, writer = await _open_unix(path)
                 case TcpAddress(host=host, port=port):
                     reader, writer = await asyncio.open_connection(host, port)
         except OSError as exc:

@@ -22,7 +22,7 @@ Updated by the lead at the end of each loop (see [development.md](development.md
 | F16 | Live strategies, recovery and risk stops | R13 | **done** | [F16](specs/F16-live-strategies.md) | 2026-12-08 |
 | F17 | Events and alerts | R16 | **done** | [F17](specs/F17-events-alerts.md) | 2026-12-08 |
 | F18 | Web app setup: React, i18n, themes | R14 | **done** | [F18](specs/F18-web-setup.md) | 2026-12-08 |
-| F19 | Web: Markets, Spot, Wallet, Orders, Alerts, Settings | R14, R17, R18 | in progress | [F19](specs/F19-web-trading-pages.md) | |
+| F19 | Web: Markets, Spot, Wallet, Orders, Alerts, Settings | R14, R17, R18 | **done** | [F19](specs/F19-web-trading-pages.md) | 2026-12-08 |
 | F20 | Web: Strategies, Runs, Run detail, Compare, Live, Data | R14 | todo | | |
 | F30 | Market briefing (`get_briefing`) | R24 | todo | | |
 | F31 | Agent sessions, hard limits and decision journal (external drivers) | R23, R25, R26 | todo | | |
@@ -62,3 +62,4 @@ Each entry: date, how to test it, how it was tested, known limits.
 - **F16 Live strategies, recovery and risk stops** (2026-12-08): `uv run pytest backend/tests/application/test_f16_tester.py` and `uv run pytest -m llm -s backend/tests/llm/test_live_scenario.py`. Backtested strategies run on live Binance candles with reserved funds, fill on the live book, recover from restarts and sleep without inventing trades, and stop themselves at a loss, profit or price; stop and start are single transactions. 20 MCP tools. [Details](specs/F16-live-strategies.md#result).
 - **F17 Events and alerts** (2026-12-08): `uv run pytest backend/tests/application/test_f17_tester.py`. One ordered event feed written in the same transaction as each change; Binance-style price alerts; an at-least-once, batched webhook set only by the person; SSE for the web app; `get_events` and `set_alerts` (22 MCP tools). [Details](specs/F17-events-alerts.md#result).
 - **F18 Web app setup** (2026-12-08): `cd web && npm ci && npm run test && npm run build && npm run e2e`. React and TypeScript shell with navigation for every section, light and dark themes, English and Spanish, a typed API client, live events over SSE, the admin state, and the backend serving `web/dist`. [Details](specs/F18-web-setup.md#result).
+- **F19 Web: Markets, Spot, Wallet, Orders, Alerts, Settings** (2026-12-08): `cd web && npm run build && npx playwright test`. Binance-style trading pages with the chart, book, trades, five order types, wallet with live sub-wallets, order history and CSV, alerts and settings. Money stays exact as decimal strings. A host sandbox and a fake market make e2e run offline. [Details](specs/F19-web-trading-pages.md#result).

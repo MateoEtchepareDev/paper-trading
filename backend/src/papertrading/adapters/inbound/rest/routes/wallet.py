@@ -15,6 +15,7 @@ from papertrading.adapters.inbound.rest.schemas import (
     BalanceOut,
     LedgerOut,
     ResetIn,
+    SubWalletOut,
     TransferIn,
 )
 from papertrading.adapters.inbound.rest.security import require_admin
@@ -61,6 +62,44 @@ async def get_wallet(api: ApiDep, wallet: str = "spot") -> list[BalanceOut]:
     trading, wallets = paper_trading(api)
     kind = parse_member(WalletKind, "wallet", wallet)
     return _balances(trading, await _wallet_rows(wallets, kind))
+
+
+@router.get(
+    "/wallet/sub-wallets",
+    response_model=list[SubWalletOut],
+    summary="Live-run sub-wallets and their balances",
+)
+async def get_sub_wallets(api: ApiDep) -> list[SubWalletOut]:
+    trading, wallets = paper_trading(api)
+    return [
+        SubWalletOut(
+            owner=f"live:{run_id}",
+            run_id=run_id,
+            balances=_balances(trading, [(b.asset, b.free, b.locked) for b in balances]),
+        )
+        for run_id, balances in await wallets.sub_wallets()
+    ]
+
+
+@router.get(
+    "/wallet/total",
+    response_model=list[BalanceOut],
+    summary="Spot plus every sub-wallet, per asset (exact sums)",
+)
+async def get_total(api: ApiDep) -> list[BalanceOut]:
+    trading, wallets = paper_trading(api)
+    groups = [await _wallet_rows(wallets, WalletKind.SPOT)]
+    groups += [
+        [(b.asset, b.free, b.locked) for b in balances]
+        for _, balances in await wallets.sub_wallets()
+    ]
+    sums: dict[str, tuple[Decimal, Decimal]] = {}
+    for rows in groups:
+        for asset, free, locked in rows:
+            free_sum, locked_sum = sums.get(asset, (Decimal("0"), Decimal("0")))
+            sums[asset] = (free_sum + free, locked_sum + locked)
+    rows = [(asset, free, locked) for asset, (free, locked) in sorted(sums.items())]
+    return _balances(trading, [row for row in rows if row[1] + row[2] != Decimal("0")])
 
 
 @router.get("/wallet/ledger", response_model=list[LedgerOut], summary="Ledger, newest first")

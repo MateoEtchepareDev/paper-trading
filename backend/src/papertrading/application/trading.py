@@ -20,6 +20,7 @@ from papertrading.domain.exchange.rules import qty_for_percent, round_qty
 from papertrading.domain.exchange.symbols import SymbolInfo
 from papertrading.domain.models import (
     LIMIT_TYPES,
+    Candle,
     Fill,
     Order,
     OrderRequest,
@@ -201,9 +202,9 @@ class Trading:
         await self._book.ensure_started()
         return sorted(s for s, info in self._book.symbols.items() if info.status == "TRADING")
 
-    async def market(self, symbol: str) -> MarketView:
+    async def market(self, symbol: str, levels: int = 5) -> MarketView:
         """The filters, fees, last price, 24h ticker, the last 5 public trades (from the stream
-        when it delivered any, else REST) and the top 5 levels per side. Subscribes to the stream
+        when it delivered any, else REST) and the top `levels` per side. Subscribes to the stream
         for up to 8 s when no book has arrived yet, then releases it again."""
         await self._book.ensure_started()
         info = self._info(symbol)
@@ -225,8 +226,8 @@ class Trading:
             info=info,
             fees=self._book.fees.get(symbol, FeeSchedule()),
             last_price=live.last_price(symbol),
-            bids=book.bids[:5] if book is not None else (),
-            asks=book.asks[:5] if book is not None else (),
+            bids=book.bids[:levels] if book is not None else (),
+            asks=book.asks[:levels] if book is not None else (),
             has_book=book is not None,
             stream=state,
             ticker=ticker,
@@ -238,6 +239,26 @@ class Trading:
         if self._tickers is None:
             return []
         return await self._tickers.top()
+
+    async def all_tickers(self) -> list[Ticker]:
+        """Every 24h ticker the source knows (cached 10 s); empty without a ticker source."""
+        if self._tickers is None:
+            return []
+        return await self._tickers.all()
+
+    async def public_trades(self, symbol: str, limit: int) -> list[PublicTrade]:
+        """The most recent public trades of a known symbol, from REST."""
+        self._info(symbol)
+        if self._tickers is None:
+            return []
+        return await self._tickers.trades(symbol, limit)
+
+    async def candles(self, symbol: str, timeframe: str, limit: int) -> list[Candle]:
+        """Closed exchange candles of a known symbol; never written to the backtest store."""
+        self._info(symbol)
+        if self._tickers is None:
+            return []
+        return await self._tickers.candles(symbol, timeframe, limit)
 
     def value_price(self, asset: str) -> Decimal | None:
         """The price of one unit of `asset` in USDT, from the last trade of the USDT pair."""

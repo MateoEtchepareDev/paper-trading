@@ -22,6 +22,7 @@ export const routes: RouteObject[] = [
       { index: true, element: <Navigate to="/markets" replace /> },
       { path: "markets", element: <MarketsPage /> },
       { path: "spot", element: <SpotPage /> },
+      { path: "spot/:symbol", element: <SpotPage /> },
       { path: "wallet", element: <WalletPage /> },
       { path: "orders", element: <OrdersPage /> },
       { path: "alerts", element: <AlertsPage /> },

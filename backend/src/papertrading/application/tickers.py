@@ -1,23 +1,44 @@
-"""Cached public market data for the paper market view: one symbol's 24h ticker for 2 s, and the
-top USDT markets by 24h quote volume for 60 s. Recent trades are not cached."""
+"""Cached public market data for the paper market view. One symbol's 24h ticker is cached for 2 s,
+all USDT-or-other markets for 10 s and the top USDT markets for 60 s. Candles are cached per symbol
+and timeframe for one candle length; they come from the exchange and never reach the backtest
+store. Recent trades are not cached."""
 
 from collections.abc import Callable
 from decimal import Decimal
 
-from papertrading.application.ports import Ticker, TickerSource
+from papertrading.application.ports import ClosedCandleSource, Ticker, TickerSource
 from papertrading.domain.exchange.book import PublicTrade
+from papertrading.domain.models import Candle
 
 TICKER_TTL_MS = 2_000
+ALL_TTL_MS = 10_000
 TOP_TTL_MS = 60_000
 TOP_COUNT = 20
+CANDLE_WINDOW = 1_000
+TIMEFRAME_MS = {
+    "1m": 60_000,
+    "5m": 300_000,
+    "15m": 900_000,
+    "1h": 3_600_000,
+    "4h": 14_400_000,
+    "1d": 86_400_000,
+}
 
 
 class TickerService:
-    def __init__(self, source: TickerSource, clock: Callable[[], int]) -> None:
+    def __init__(
+        self,
+        source: TickerSource,
+        clock: Callable[[], int],
+        candles: ClosedCandleSource | None = None,
+    ) -> None:
         self._source = source
+        self._candles_source = candles
         self._clock = clock
         self._tickers: dict[str, tuple[int, Ticker]] = {}
+        self._all: tuple[int, list[Ticker]] | None = None
         self._top: tuple[int, list[Ticker]] | None = None
+        self._candles: dict[tuple[str, str], tuple[int, list[Candle]]] = {}
 
     async def ticker(self, symbol: str) -> Ticker:
         now = self._clock()
@@ -27,6 +48,14 @@ class TickerService:
         fresh = await self._source.fetch_ticker(symbol)
         self._tickers[symbol] = (now, fresh)
         return fresh
+
+    async def all(self) -> list[Ticker]:
+        now = self._clock()
+        if self._all is not None and now - self._all[0] < ALL_TTL_MS:
+            return self._all[1]
+        everything = await self._source.fetch_tickers()
+        self._all = (now, everything)
+        return everything
 
     async def top(self) -> list[Ticker]:
         now = self._clock()
@@ -41,3 +70,18 @@ class TickerService:
 
     async def trades(self, symbol: str, limit: int = 5) -> list[PublicTrade]:
         return await self._source.fetch_trades(symbol, limit)
+
+    async def candles(self, symbol: str, timeframe: str, limit: int) -> list[Candle]:
+        if self._candles_source is None:
+            return []
+        step = TIMEFRAME_MS[timeframe]
+        now = self._clock()
+        key = (symbol, timeframe)
+        cached = self._candles.get(key)
+        if cached is None or now - cached[0] >= step:
+            end = now - now % step
+            start = end - CANDLE_WINDOW * step
+            fresh = await self._candles_source.fetch_candles(symbol, timeframe, start, end)
+            cached = (now, fresh)
+            self._candles[key] = cached
+        return cached[1][-limit:]

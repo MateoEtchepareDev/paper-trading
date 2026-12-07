@@ -19,6 +19,11 @@ class WalletService:
         wallet = self._book.wallets.spot if kind is WalletKind.SPOT else self._book.wallets.futures
         return wallet.balances()
 
+    async def sub_wallets(self) -> list[tuple[str, list[Balance]]]:
+        """Each reservation (live run) with its balances, in the order they were made."""
+        await self._book.ensure_started()
+        return [(owner, sub.balances()) for owner, sub in self._book.wallets.sub_wallets().items()]
+
     async def transfer(
         self, asset: str, amount: Decimal, from_: WalletKind, to: WalletKind
     ) -> None:

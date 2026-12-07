@@ -295,6 +295,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/markets/tickers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 24h tickers of one quote asset, by quote volume (cached 10 s) */
+        get: operations["list_tickers_api_markets_tickers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/markets/{symbol}": {
         parameters: {
             query?: never;
@@ -304,6 +321,40 @@ export interface paths {
         };
         /** One symbol: price, book, rules */
         get: operations["get_market_api_markets__symbol__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/markets/{symbol}/candles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Closed candles from the exchange (not stored for backtests) */
+        get: operations["list_candles_api_markets__symbol__candles_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/markets/{symbol}/trades": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Recent trades */
+        get: operations["list_trades_api_markets__symbol__trades_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -554,6 +605,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/settings/fees": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Pay fees in BNB or not (admin); applies from the next fill */
+        put: operations["set_fees_api_settings_fees_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings/holdout": {
         parameters: {
             query?: never;
@@ -726,6 +794,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/wallet/sub-wallets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Live-run sub-wallets and their balances */
+        get: operations["get_sub_wallets_api_wallet_sub_wallets_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/wallet/top-up": {
         parameters: {
             query?: never;
@@ -737,6 +822,23 @@ export interface paths {
         put?: never;
         /** Add virtual funds to the spot wallet (admin) */
         post: operations["top_up_api_wallet_top_up_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/wallet/total": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Spot plus every sub-wallet, per asset (exact sums) */
+        get: operations["get_total_api_wallet_total_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -848,6 +950,21 @@ export interface components {
             released: {
                 [key: string]: string;
             };
+        };
+        /** CandleOut */
+        CandleOut: {
+            /** Close */
+            close: string;
+            /** High */
+            high: string;
+            /** Low */
+            low: string;
+            /** Open */
+            open: string;
+            /** Time */
+            time: number;
+            /** Volume */
+            volume: string;
         };
         /** CompareOut */
         CompareOut: {
@@ -981,6 +1098,20 @@ export interface components {
             events: components["schemas"]["papertrading__adapters__inbound__rest__routes__events__EventOut"][];
             /** Next Since Id */
             next_since_id: number;
+        };
+        /** FeeSettingIn */
+        FeeSettingIn: {
+            /** Use Bnb */
+            use_bnb: boolean;
+        };
+        /** FeesOut */
+        FeesOut: {
+            /** Maker */
+            maker: string;
+            /** Taker */
+            taker: string;
+            /** Use Bnb */
+            use_bnb: boolean;
         };
         /** Fill */
         Fill: {
@@ -1343,6 +1474,19 @@ export interface components {
             /** Value Usdt */
             value_usdt: string | null;
         };
+        /** PublicTradeOut */
+        PublicTradeOut: {
+            /** Price */
+            price: string;
+            /** Qty */
+            qty: string;
+            /** Taker Side */
+            taker_side: string;
+            /** Time */
+            time: number;
+            /** Trade Id */
+            trade_id: string | null;
+        };
         /** RequestOut */
         RequestOut: {
             /** Code */
@@ -1564,6 +1708,7 @@ export interface components {
             attempts_epoch: number;
             /** Cutoffs */
             cutoffs: components["schemas"]["CutoffOut"][];
+            fees: components["schemas"]["FeesOut"];
             /** Holdout */
             holdout: string;
             /** Holdout Pct */
@@ -1667,6 +1812,33 @@ export interface components {
             saved_at: number;
             /** Version */
             version: number;
+        };
+        /**
+         * SubWalletOut
+         * @description The sub-wallet a live run reserved from spot. Its owner is "live:<run_id>".
+         */
+        SubWalletOut: {
+            /** Balances */
+            balances: components["schemas"]["BalanceOut"][];
+            /** Owner */
+            owner: string;
+            /** Run Id */
+            run_id: string;
+        };
+        /** TickerOut */
+        TickerOut: {
+            /** Change Pct */
+            change_pct: string | null;
+            /** High */
+            high: string | null;
+            /** Last Price */
+            last_price: string;
+            /** Low */
+            low: string | null;
+            /** Quote Volume */
+            quote_volume: string | null;
+            /** Symbol */
+            symbol: string;
         };
         /**
          * TimeInForce
@@ -1858,6 +2030,8 @@ export interface components {
             locked?: components["schemas"]["LockOut"] | null;
             /** Order Id */
             order_id: number;
+            /** Order List Id */
+            order_list_id: number;
             /** Orig Qty */
             orig_qty: string;
             /** Orig Quote Order Qty */
@@ -2446,6 +2620,39 @@ export interface operations {
             };
         };
     };
+    list_tickers_api_markets_tickers_get: {
+        parameters: {
+            query?: {
+                quote?: string;
+                search?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TickerOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_market_api_markets__symbol__get: {
         parameters: {
             query?: never;
@@ -2464,6 +2671,73 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MarketOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_candles_api_markets__symbol__candles_get: {
+        parameters: {
+            query?: {
+                timeframe?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                symbol: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CandleOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_trades_api_markets__symbol__trades_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                symbol: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicTradeOut"][];
                 };
             };
             /** @description Validation Error */
@@ -3047,6 +3321,39 @@ export interface operations {
             };
         };
     };
+    set_fees_api_settings_fees_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeeSettingIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     set_holdout_api_settings_holdout_put: {
         parameters: {
             query?: never;
@@ -3412,6 +3719,26 @@ export interface operations {
             };
         };
     };
+    get_sub_wallets_api_wallet_sub_wallets_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubWalletOut"][];
+                };
+            };
+        };
+    };
     top_up_api_wallet_top_up_post: {
         parameters: {
             query?: never;
@@ -3441,6 +3768,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_total_api_wallet_total_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BalanceOut"][];
                 };
             };
         };

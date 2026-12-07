@@ -13,6 +13,7 @@ from papertrading.adapters.inbound.rest.schemas import (
     OrderOut,
     PositionOut,
 )
+from papertrading.application.fee_settings import FeeSettings
 from papertrading.application.ports import LedgerRow
 from papertrading.application.trading import PositionRow, Trading
 from papertrading.application.wallets import WalletService
@@ -20,17 +21,27 @@ from papertrading.domain.errors import DomainError, ErrorInfo, fmt_decimal, shap
 from papertrading.domain.models import Fill, Order
 
 
+def _unavailable() -> DomainError:
+    return DomainError(
+        ErrorInfo(
+            code="trading_unavailable",
+            message="Paper trading is not available in this build.",
+            hint="Start the app with the paper trading services wired",
+        )
+    )
+
+
 def paper_trading(api: ApiContext) -> tuple[Trading, WalletService]:
     trading, wallets = api.services.trading, api.services.wallets
     if trading is None or wallets is None:
-        raise DomainError(
-            ErrorInfo(
-                code="trading_unavailable",
-                message="Paper trading is not available in this build.",
-                hint="Start the app with the paper trading services wired",
-            )
-        )
+        raise _unavailable()
     return trading, wallets
+
+
+def fee_settings(api: ApiContext) -> FeeSettings:
+    if api.services.fees is None:
+        raise _unavailable()
+    return api.services.fees
 
 
 def parse_decimal(name: str, value: str | None) -> Decimal | None:
@@ -65,6 +76,7 @@ def order_out(order: Order, lock: tuple[str, Decimal] | None) -> OrderOut:
         price=_fmt(order.price),
         stop_price=_fmt(order.stop_price),
         trailing_delta=order.trailing_delta,
+        order_list_id=order.order_list_id,
         source=str(order.source),
         source_id=order.source_id,
         time=order.time,

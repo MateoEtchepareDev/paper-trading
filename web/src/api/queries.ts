@@ -21,3 +21,8 @@ export function alertsQuery() {
 export function useSettings() {
   return useQuery(settingsQuery());
 }
+
+/* True with the startup-link cookie. Person-only controls use it to enable themselves. */
+export function useIsAdmin(): boolean {
+  return useSettings().data?.admin === true;
+}

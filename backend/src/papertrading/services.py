@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 from papertrading.application.alerts import AlertService
 from papertrading.application.events import EventFeed
+from papertrading.application.fee_settings import FeeSettings
 from papertrading.application.get_guide import GetGuide
 from papertrading.application.guard import GuardService
 from papertrading.application.jobs import JobRunner
@@ -40,3 +41,4 @@ class Services:
     live: LiveControl | None = None
     feed: EventFeed | None = None
     alerts: AlertService | None = None
+    fees: FeeSettings | None = None

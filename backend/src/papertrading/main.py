@@ -5,6 +5,7 @@ import logging
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -27,6 +28,7 @@ from papertrading.adapters.outbound.guide_files import load_examples, load_guide
 from papertrading.adapters.outbound.market_data.ccxt_source import CcxtBinanceSource
 from papertrading.adapters.outbound.market_data.ccxt_stream import CcxtBinanceStream
 from papertrading.adapters.outbound.market_data.ccxt_ticker import CcxtBinanceTicker
+from papertrading.adapters.outbound.market_data.fake_market import FakeMarket
 from papertrading.adapters.outbound.notify.webhook import HttpxNotifier
 from papertrading.adapters.outbound.sandbox.session import SandboxPortAdapter
 from papertrading.adapters.outbound.storage.candle_store import ParquetCandleStore
@@ -35,18 +37,26 @@ from papertrading.adapters.outbound.storage.event_store import SqliteFeedStore
 from papertrading.adapters.outbound.storage.guard_store import SqliteGuardStore
 from papertrading.adapters.outbound.storage.live_store import SqliteLiveStore
 from papertrading.adapters.outbound.storage.run_store import SqliteRunStore
+from papertrading.adapters.outbound.storage.settings_store import SqliteSettingsStore
 from papertrading.adapters.outbound.storage.strategy_store import SqliteStrategyStore
 from papertrading.adapters.outbound.storage.symbol_store import JsonSymbolInfoStore
 from papertrading.adapters.outbound.storage.trading_store import SqliteTradingStore
 from papertrading.application.alerts import AlertService, WebhookSender
 from papertrading.application.events import EventFeed
+from papertrading.application.fee_settings import FeeSettings, PersonSettingStore, load_use_bnb
 from papertrading.application.get_guide import GetGuide
 from papertrading.application.guard import GuardService
 from papertrading.application.jobs import JobRunner
 from papertrading.application.live_control import LiveControl
 from papertrading.application.market_data import MarketDataService
 from papertrading.application.paper_book import Catalog, PaperBook
-from papertrading.application.ports import StreamState, StreamStatus
+from papertrading.application.ports import (
+    MarketDataSource,
+    MarketStream,
+    StreamState,
+    StreamStatus,
+    TickerSource,
+)
 from papertrading.application.run_backtest import RunBacktest
 from papertrading.application.runs import RunRegistry
 from papertrading.application.strategies import StrategyService, ValidateStrategy
@@ -56,7 +66,7 @@ from papertrading.application.wallets import WalletService
 from papertrading.config import Settings, get_settings
 from papertrading.domain.live.events import stream_draft
 from papertrading.services import Services
-from pt_protocol.address import parse_address
+from pt_protocol.address import TcpAddress, parse_address
 
 logger = logging.getLogger("papertrading")
 
@@ -67,15 +77,21 @@ def _now_ms() -> int:
 
 def build_services(settings: Settings) -> Services:
     clock = _now_ms
-    source = CcxtBinanceSource()
+    source, ticker, stream_factory = _exchange(settings, clock)
     market = MarketDataService(
         source,
         ParquetCandleStore(settings.data_dir),
         JsonSymbolInfoStore(settings.data_dir),
         clock=clock,
     )
-    sandbox = SandboxPortAdapter(parse_address(settings.sandbox_address))
+    sandbox_address = (
+        TcpAddress("127.0.0.1", settings.sandbox_port)
+        if settings.sandbox_port is not None
+        else parse_address(settings.sandbox_address)
+    )
+    sandbox = SandboxPortAdapter(sandbox_address)
     db = Database(settings.data_dir / "papertrading.db")
+    settings_store = SqliteSettingsStore(db)
     registry = RunRegistry(store=SqliteRunStore(db))
     guard = GuardService(
         SqliteGuardStore(db), market, clock, initial_holdout_pct=settings.holdout_pct
@@ -85,19 +101,20 @@ def build_services(settings: Settings) -> Services:
     feed = EventFeed(feed_store, clock)
     paper = PaperBook(
         SqliteTradingStore(db),
-        CcxtBinanceStream,
-        _catalog(market),
+        stream_factory,
+        _catalog(market, settings_store),
         clock,
         settings.initial_balances,
         on_stream=_stream_recorder(feed),
     )
-    ticker = CcxtBinanceTicker()
+    fees = FeeSettings(settings_store, paper)
     sender = WebhookSender(HttpxNotifier(), feed, feed_store, clock)
     alerts = AlertService(feed_store, feed, paper, ticker, clock, sender)
     strategies = StrategyService(SqliteStrategyStore(db), sandbox, market, clock)
     return Services(
         paper=paper,
-        trading=Trading(paper, TickerService(ticker, clock)),
+        trading=Trading(paper, TickerService(ticker, clock, source)),
+        fees=fees,
         wallets=WalletService(paper),
         market=market,
         sandbox=sandbox,
@@ -135,9 +152,29 @@ def _stream_recorder(feed: EventFeed) -> Callable[[StreamStatus], None]:
     return record
 
 
-def _catalog(market: MarketDataService) -> Callable[[], Awaitable[Catalog]]:
+def _exchange(
+    settings: Settings, clock: Callable[[], int]
+) -> tuple[MarketDataSource, TickerSource, Callable[[], MarketStream]]:
+    """The market source, the ticker source and the book stream: Binance, or the offline test
+    market when PT_FAKE_MARKET is set."""
+    if settings.fake_market:
+        logging.getLogger(__name__).warning(
+            "PT_FAKE_MARKET is on: prices, book and trades come from the offline test market, "
+            "not from Binance"
+        )
+        fake = FakeMarket(clock)
+        return fake, fake, fake.stream
+    return CcxtBinanceSource(), CcxtBinanceTicker(), CcxtBinanceStream
+
+
+def _catalog(
+    market: MarketDataService, settings_store: PersonSettingStore
+) -> Callable[[], Awaitable[Catalog]]:
     async def load() -> Catalog:
-        return await market.symbols(), await market.fees()
+        symbols = await market.symbols()
+        use_bnb = load_use_bnb(settings_store)
+        fees = {s: replace(fee, use_bnb=use_bnb) for s, fee in (await market.fees()).items()}
+        return symbols, fees
 
     return load
 

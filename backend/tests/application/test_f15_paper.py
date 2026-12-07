@@ -2,7 +2,7 @@
 only delivers the events the test pushes. Covers AC1 (fills, ledger reconciliation), AC2 (sizes),
 AC4 (restart and a failing save) and AC5 (wallets)."""
 
-from decimal import Decimal
+from decimal import ROUND_HALF_EVEN, Decimal
 from pathlib import Path
 
 import pytest
@@ -397,3 +397,30 @@ async def test_a_restart_does_not_fill_the_same_crossed_liquidity_again(tmp_path
     assert reopened.account.order(order.order_id).executed_qty == D("0.4")
     assert_reconciled(reopened, store2)
     await closed(reopened)
+
+
+async def test_the_realized_pnl_note_is_rounded_to_eight_decimals_and_the_amount_is_exact(
+    tmp_path: Path,
+) -> None:
+    from papertrading.domain.errors import fmt_decimal
+    from papertrading.domain.exchange.positions import realized_by_quote
+
+    clock = Clock(1000)
+    book, store, _, trading, _ = await started(tmp_path / "db.sqlite", clock)
+    await book.live.handle(book_event(1000, asks=[("100", "1")], bids=[("99", "1")]))
+    await trading.place(market_buy(quantity=D("1")))
+    await book.live.handle(book_event(1001, asks=[("103", "1")], bids=[("103", "1")]))
+    await trading.place(
+        PlaceArgs(symbol="BTCUSDT", side=Side.SELL, type=OrderType.MARKET, quantity=D("0.333"))
+    )
+    exact = realized_by_quote(book.account.fills(), book.symbols)["USDT"]
+    assert exact != exact.quantize(D("0.00000001")), "the exact amount has more than 8 decimals"
+    (note,) = [
+        row.note
+        for row in store.ledger(None, 100_000, 0)
+        if row.kind == "realized_pnl" and row.asset == "USDT"
+    ]
+    assert note is not None
+    assert note == fmt_decimal(exact.quantize(D("0.00000001"), rounding=ROUND_HALF_EVEN))
+    assert "." not in note or len(note.split(".")[1]) <= 8
+    await closed(book)

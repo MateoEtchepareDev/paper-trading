@@ -201,6 +201,44 @@
         "title": "CancelOut",
         "type": "object"
       },
+      "CandleOut": {
+        "properties": {
+          "close": {
+            "title": "Close",
+            "type": "string"
+          },
+          "high": {
+            "title": "High",
+            "type": "string"
+          },
+          "low": {
+            "title": "Low",
+            "type": "string"
+          },
+          "open": {
+            "title": "Open",
+            "type": "string"
+          },
+          "time": {
+            "title": "Time",
+            "type": "integer"
+          },
+          "volume": {
+            "title": "Volume",
+            "type": "string"
+          }
+        },
+        "required": [
+          "time",
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume"
+        ],
+        "title": "CandleOut",
+        "type": "object"
+      },
       "CompareOut": {
         "properties": {
           "best_by_sharpe": {
@@ -646,6 +684,43 @@
           "next_since_id"
         ],
         "title": "EventsOut",
+        "type": "object"
+      },
+      "FeeSettingIn": {
+        "additionalProperties": false,
+        "properties": {
+          "use_bnb": {
+            "title": "Use Bnb",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "use_bnb"
+        ],
+        "title": "FeeSettingIn",
+        "type": "object"
+      },
+      "FeesOut": {
+        "properties": {
+          "maker": {
+            "title": "Maker",
+            "type": "string"
+          },
+          "taker": {
+            "title": "Taker",
+            "type": "string"
+          },
+          "use_bnb": {
+            "title": "Use Bnb",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "use_bnb",
+          "maker",
+          "taker"
+        ],
+        "title": "FeesOut",
         "type": "object"
       },
       "Fill": {
@@ -1918,6 +1993,46 @@
         "title": "PositionOut",
         "type": "object"
       },
+      "PublicTradeOut": {
+        "properties": {
+          "price": {
+            "title": "Price",
+            "type": "string"
+          },
+          "qty": {
+            "title": "Qty",
+            "type": "string"
+          },
+          "taker_side": {
+            "title": "Taker Side",
+            "type": "string"
+          },
+          "time": {
+            "title": "Time",
+            "type": "integer"
+          },
+          "trade_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trade Id"
+          }
+        },
+        "required": [
+          "trade_id",
+          "time",
+          "price",
+          "qty",
+          "taker_side"
+        ],
+        "title": "PublicTradeOut",
+        "type": "object"
+      },
       "RequestOut": {
         "properties": {
           "code": {
@@ -2641,6 +2756,9 @@
             "title": "Cutoffs",
             "type": "array"
           },
+          "fees": {
+            "$ref": "#/components/schemas/FeesOut"
+          },
           "holdout": {
             "title": "Holdout",
             "type": "string"
@@ -2654,6 +2772,7 @@
           }
         },
         "required": [
+          "fees",
           "holdout_pct",
           "holdout",
           "cutoffs",
@@ -2944,6 +3063,99 @@
           "saved_at"
         ],
         "title": "StrategyVersionOut",
+        "type": "object"
+      },
+      "SubWalletOut": {
+        "description": "The sub-wallet a live run reserved from spot. Its owner is \"live:<run_id>\".",
+        "properties": {
+          "balances": {
+            "items": {
+              "$ref": "#/components/schemas/BalanceOut"
+            },
+            "title": "Balances",
+            "type": "array"
+          },
+          "owner": {
+            "title": "Owner",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "owner",
+          "run_id",
+          "balances"
+        ],
+        "title": "SubWalletOut",
+        "type": "object"
+      },
+      "TickerOut": {
+        "properties": {
+          "change_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Pct"
+          },
+          "high": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "High"
+          },
+          "last_price": {
+            "title": "Last Price",
+            "type": "string"
+          },
+          "low": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low"
+          },
+          "quote_volume": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote Volume"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "last_price",
+          "change_pct",
+          "high",
+          "low",
+          "quote_volume"
+        ],
+        "title": "TickerOut",
         "type": "object"
       },
       "TimeInForce": {
@@ -3455,6 +3667,10 @@
             "title": "Order Id",
             "type": "integer"
           },
+          "order_list_id": {
+            "title": "Order List Id",
+            "type": "integer"
+          },
           "orig_qty": {
             "title": "Orig Qty",
             "type": "string"
@@ -3569,6 +3785,7 @@
           "price",
           "stop_price",
           "trailing_delta",
+          "order_list_id",
           "source",
           "source_id",
           "time",
@@ -4349,6 +4566,70 @@
         "summary": "Tradable symbols"
       }
     },
+    "/api/markets/tickers": {
+      "get": {
+        "operationId": "list_tickers_api_markets_tickers_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "quote",
+            "required": false,
+            "schema": {
+              "default": "USDT",
+              "title": "Quote",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Search",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TickerOut"
+                  },
+                  "title": "Response List Tickers Api Markets Tickers Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "24h tickers of one quote asset, by quote volume (cached 10 s)"
+      }
+    },
     "/api/markets/{symbol}": {
       "get": {
         "operationId": "get_market_api_markets__symbol__get",
@@ -4386,6 +4667,122 @@
           }
         },
         "summary": "One symbol: price, book, rules"
+      }
+    },
+    "/api/markets/{symbol}/candles": {
+      "get": {
+        "operationId": "list_candles_api_markets__symbol__candles_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "title": "Symbol",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "timeframe",
+            "required": false,
+            "schema": {
+              "default": "1h",
+              "title": "Timeframe",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 500,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CandleOut"
+                  },
+                  "title": "Response List Candles Api Markets  Symbol  Candles Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Closed candles from the exchange (not stored for backtests)"
+      }
+    },
+    "/api/markets/{symbol}/trades": {
+      "get": {
+        "operationId": "list_trades_api_markets__symbol__trades_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "title": "Symbol",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PublicTradeOut"
+                  },
+                  "title": "Response List Trades Api Markets  Symbol  Trades Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Recent trades"
       }
     },
     "/api/orders": {
@@ -5331,6 +5728,44 @@
         "summary": "Start a new attempts epoch (admin); old attempts stay in the database"
       }
     },
+    "/api/settings/fees": {
+      "put": {
+        "operationId": "set_fees_api_settings_fees_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeeSettingIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Pay fees in BNB or not (admin); applies from the next fill"
+      }
+    },
     "/api/settings/holdout": {
       "put": {
         "operationId": "set_holdout_api_settings_holdout_put",
@@ -5808,6 +6243,28 @@
         "summary": "Cancel all open orders and set the spot balances (admin)"
       }
     },
+    "/api/wallet/sub-wallets": {
+      "get": {
+        "operationId": "get_sub_wallets_api_wallet_sub_wallets_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SubWalletOut"
+                  },
+                  "title": "Response Get Sub Wallets Api Wallet Sub Wallets Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Live-run sub-wallets and their balances"
+      }
+    },
     "/api/wallet/top-up": {
       "post": {
         "operationId": "top_up_api_wallet_top_up_post",
@@ -5848,6 +6305,28 @@
           }
         },
         "summary": "Add virtual funds to the spot wallet (admin)"
+      }
+    },
+    "/api/wallet/total": {
+      "get": {
+        "operationId": "get_total_api_wallet_total_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/BalanceOut"
+                  },
+                  "title": "Response Get Total Api Wallet Total Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Spot plus every sub-wallet, per asset (exact sums)"
       }
     },
     "/api/wallet/transfer": {

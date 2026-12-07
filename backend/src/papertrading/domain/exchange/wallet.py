@@ -144,6 +144,10 @@ class Wallets:
             raise reservation_exists_error(owner_id)
         self._reservations[owner_id] = sub
 
+    def sub_wallets(self) -> dict[str, Wallet]:
+        """Live-run reservations by owner id. Read only."""
+        return dict(self._reservations)
+
     def reserved(self, owner_id: str) -> Wallet:
         sub = self._reservations.get(owner_id)
         if sub is None:

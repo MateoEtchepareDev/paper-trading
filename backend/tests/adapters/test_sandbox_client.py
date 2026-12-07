@@ -9,7 +9,7 @@ from papertrading.adapters.outbound.sandbox.client import (
     SandboxError,
     SandboxUnavailable,
 )
-from pt_protocol.address import TcpAddress
+from pt_protocol.address import TcpAddress, UnixAddress
 from pt_protocol.messages import Candle
 from pt_sandbox.server import start_server
 
@@ -70,3 +70,20 @@ async def test_unreachable_sandbox_raises_unavailable() -> None:
     with pytest.raises(SandboxUnavailable):
         await client.open("s1", "builtin:echo", {})
     await client.close()
+
+
+async def test_a_missing_unix_socket_is_unavailable_not_a_crash(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    client = SandboxClient(UnixAddress(str(tmp_path / "missing.sock")))
+    with pytest.raises(SandboxUnavailable):
+        await client.open("s1", "builtin:echo", {})
+    await client.close()
+
+
+def test_the_unavailable_error_says_how_to_start_the_sandbox() -> None:
+    from papertrading.adapters.outbound.sandbox.session import _unavailable
+
+    info = _unavailable(SandboxUnavailable("cannot connect")).info
+    assert info.code == "sandbox_unavailable"
+    assert info.hint == (
+        "start the sandbox: docker compose up sandbox, or set PT_SANDBOX_PORT for a host sandbox"
+    )

@@ -83,3 +83,39 @@ async function request<T>(path: string): Promise<T> {
 export function apiGet<P extends GetPath>(path: P): Promise<GetResponse<P>> {
   return request<GetResponse<P>>(path);
 }
+
+async function send<T>(method: "POST" | "PUT" | "DELETE", path: string, body?: unknown): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      method,
+      headers: body === undefined ? { Accept: "application/json" } : { "Content-Type": "application/json", Accept: "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      credentials: "same-origin",
+    });
+  } catch {
+    throw new ApiError(0, { code: "network", message: "The server cannot be reached.", hint: null, details: {} });
+  }
+  if (!response.ok) {
+    const payload: unknown = await response.json().catch(() => null);
+    throw new ApiError(response.status, errorBodyOf(payload, response.status));
+  }
+  return (await response.json()) as T;
+}
+
+/* For URLs with parameters (query strings, symbols); the caller names the response type. */
+export function getJson<T>(path: string): Promise<T> {
+  return request<T>(path);
+}
+
+export function postJson<T>(path: string, body: unknown): Promise<T> {
+  return send<T>("POST", path, body);
+}
+
+export function putJson<T>(path: string, body: unknown): Promise<T> {
+  return send<T>("PUT", path, body);
+}
+
+export function deleteJson<T>(path: string): Promise<T> {
+  return send<T>("DELETE", path);
+}

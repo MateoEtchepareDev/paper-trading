@@ -8,7 +8,8 @@ database before the error is raised, so memory and disk agree.
 import asyncio
 from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
-from decimal import Decimal
+from dataclasses import replace
+from decimal import ROUND_HALF_EVEN, Decimal
 
 from papertrading.application.live_matching import LiveMatchingService
 from papertrading.application.ports import (
@@ -43,6 +44,8 @@ Amounts = tuple[Decimal, Decimal]
 Balances = dict[Key, Amounts]
 Catalog = tuple[dict[str, SymbolInfo], Mapping[str, FeeSchedule]]
 _ZERO = Decimal("0")
+# Money in ledger notes is written to 8 decimal places; the stored amounts stay exact.
+_NOTE_STEP = Decimal("0.00000001")
 _SPOT = "spot"
 
 
@@ -97,6 +100,11 @@ class PaperBook:
     @property
     def fees(self) -> dict[str, FeeSchedule]:
         return self._fees
+
+    def set_use_bnb(self, value: bool) -> None:
+        """Pay fees in BNB (or not) from the next fill on; the symbols' tiers do not change."""
+        for symbol, fee in self._fees.items():
+            self._fees[symbol] = replace(fee, use_bnb=value)
 
     @property
     def wallets(self) -> Wallets:
@@ -368,7 +376,13 @@ class PaperBook:
             if delta != _ZERO:
                 rows.append(
                     LedgerRow(
-                        now, _SPOT, "realized_pnl", quote, _ZERO, _ZERO, note=fmt_decimal(delta)
+                        now,
+                        _SPOT,
+                        "realized_pnl",
+                        quote,
+                        _ZERO,
+                        _ZERO,
+                        note=fmt_decimal(delta.quantize(_NOTE_STEP, rounding=ROUND_HALF_EVEN)),
                     )
                 )
         return rows

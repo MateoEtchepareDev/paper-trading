@@ -1,6 +1,6 @@
 # F19 Web: Markets, Spot, Wallet, Orders, Alerts, Settings
 
-Status: todo. Requirements: R14, R17, R18 (and R16 for the Alerts page). Depends on F15, F17 and F18.
+Status: **done** (2026-12-08). Requirements: R14, R17, R18 (and R16 for the Alerts page). Depends on F15, F17 and F18.
 
 ## Goal
 
@@ -99,8 +99,83 @@ web/tests/*.test.tsx, web/e2e/trading.spec.ts
 
 ## Progress
 
-- 2026-12-08: spec written.
+- 2026-12-08: spec written. Builder started.
+- 2026-12-08: built. Web: 131 Vitest tests, 35 Playwright tests (including F18's), 187.4 KB of gzipped JS. Backend: 1,155 tests.
+  - E2E uses `PT_FAKE_MARKET=1`: a deterministic fake exchange and stream, with no internet.
+  - Accepted: `/spot` shows BTCUSDT without a redirect; Lightweight Charts 5.3.0 with attribution; chart values become numbers only for drawing.
+  Sent back (fix round 0):
+  - the Wallet page did not show live-run sub-wallets;
+  - the fee display used defaults instead of the symbol's rates;
+  - `PT_FAKE_MARKET` must be off by default and warn when on.
+- Fix round 0 done. New `GET /api/wallet/sub-wallets` and `GET /api/wallet/total`. The Wallet page shows the live sub-wallets and a total that matches exactly. The fee display uses the symbol's rates and the BNB factor. `PT_FAKE_MARKET` is off by default and warns when on. 1,158 backend tests and 132 Vitest tests pass. Tester started.
+- Tester (11 Playwright tests). Passed:
+  - exact money strings on fills, the wallet and trade history;
+  - 7 local-versus-backend filter cases with 0 mismatches;
+  - cancel all releases locks;
+  - live fills within 0.2 to 0.5 s;
+  - polling stops when the tab is hidden;
+  - person-only controls;
+  - CSV row counts;
+  - no English left in Spanish;
+  - axe: 0 violations on 6 pages in both themes;
+  - keyboard use in the dialog.
+  Found:
+  - unrounded realized P&L in ledger notes;
+  - no local balance check;
+  - open orders lack stop, callback and OCO leg columns;
+  - **starting a live run with no sandbox reachable gives a 500 on Windows (`open_unix_connection`)** instead of `SandboxUnavailable`;
+  - chart markers cannot be checked;
+  - "required" messages appear before any input.
+  All six went to fix round 1, plus a host sandbox in e2e so sub-wallets are tested for real.
 
 ## Result
 
-_Not finished._
+**Finished:** 2026-12-08.
+
+**How to test it:**
+
+```
+cd web
+npm run lint && npm run typecheck && npm run test && npm run build
+npx playwright test          # starts the backend with PT_FAKE_MARKET=1 and a host sandbox; no internet
+uv run pytest backend/tests/adapters/rest/test_f19_rest.py backend/tests/adapters/test_exchange_selection.py   # from the repo root
+```
+
+Manual check: build, start the app normally (real Binance data), open `/markets`, choose BTCUSDT, then place a small limit buy below the price and cancel it.
+
+**How it was tested:**
+
+- 135 Vitest tests: string decimal maths, the order rules (tick, step, minimum quantity and notional, free balance), slider amounts, book sorting, CSV and preferences.
+- 48 Playwright tests against the real backend with a deterministic fake market and a host sandbox:
+  - markets search, filter, sort and favourites;
+  - chart, book and trades;
+  - all five order types placed from the form, cancel and cancel all;
+  - money strings identical to the API;
+  - the local checks agree with the backend at each limit;
+  - live fills on screen within 0.5 s, with chart markers;
+  - no polling while the tab is hidden;
+  - a real live run's sub-wallet and the total;
+  - person-only controls and 401s;
+  - CSV against the shown rows;
+  - Spanish with no English left;
+  - axe: 0 violations on all six pages in both themes;
+  - keyboard use in the form, tabs and dialog.
+- 1,161 backend tests, including the new tickers, trades, candles, fees, sub-wallet and total routes, exchange selection and sandbox errors.
+
+**Known limits and notes:**
+
+- `PT_FAKE_MARKET=1` is for tests only (off by default, with a warning at startup).
+- Fee tiers are the symbol's standard rates; BNB fee payment is the only fee setting.
+- The Live page and run links come in F20.
+- Trailing and OCO buys are checked for balance by the backend only.
+- Transfers between wallets come with futures (F25).
+
+- Fix round 1 done:
+  - Ledger P&L notes are rounded to 8 decimals.
+  - The order form checks the free balance locally, with the backend's wording.
+  - Order tables show stop, activation, trailing % and grouped OCO legs (`order_list_id` added).
+  - An unreachable sandbox gives `SandboxUnavailable` (503, with a hint) instead of a Windows 500; `PT_SANDBOX_PORT` selects a host sandbox.
+  - E2E starts a host sandbox, so a real live run checks the sub-wallets and total.
+  - The chart exposes marker and price-line counts for tests.
+  - "Required" messages appear only after the field is touched.
+  No tester assertions were changed. The lead re-ran every gate: 1,161 backend tests, 135 Vitest tests and 48 Playwright tests pass; 188.8 KB of gzipped JS. Done.
