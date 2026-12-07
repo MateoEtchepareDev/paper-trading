@@ -23,7 +23,7 @@ Updated by the lead at the end of each loop (see [development.md](development.md
 | F17 | Events and alerts | R16 | **done** | [F17](specs/F17-events-alerts.md) | 2026-12-08 |
 | F18 | Web app setup: React, i18n, themes | R14 | **done** | [F18](specs/F18-web-setup.md) | 2026-12-08 |
 | F19 | Web: Markets, Spot, Wallet, Orders, Alerts, Settings | R14, R17, R18 | **done** | [F19](specs/F19-web-trading-pages.md) | 2026-12-08 |
-| F20 | Web: Strategies, Runs, Run detail, Compare, Live, Data | R14 | todo | | |
+| F20 | Web: Strategies, Runs, Run detail, Compare, Live, Data | R14 | in progress | [F20](specs/F20-web-research-pages.md) | |
 | F30 | Market briefing (`get_briefing`) | R24 | todo | | |
 | F31 | Agent sessions, hard limits and decision journal (external drivers) | R23, R25, R26 | todo | | |
 | F32 | Built-in agent runner and model connection | R23, R28 | todo | | |
