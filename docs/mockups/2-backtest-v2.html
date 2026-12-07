@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Backtest (mockup)</title>
+<script>document.documentElement.dataset.theme=localStorage.getItem("theme")||"dark"</script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&display=swap">
+<style>
+:root{
+  --paper:oklch(16% .012 255);--paper-2:oklch(20% .014 255);--paper-3:oklch(25% .015 255);
+  --rule:oklch(30% .015 255);--muted:oklch(70% .015 255);--ink:oklch(92% .008 255);
+  --accent:oklch(82% .15 85);--accent-ink:oklch(20% .03 85);
+  --up:oklch(74% .11 175);--down:oklch(68% .17 25);
+  --font:"IBM Plex Sans","Segoe UI",sans-serif;
+  --s-2xs:4px;--s-xs:8px;--s-sm:12px;--s-md:16px;--s-lg:24px;--s-xl:40px;
+}
+[data-theme=light]{
+  --paper:oklch(98.5% .003 255);--paper-2:oklch(96% .006 255);--paper-3:oklch(92% .01 255);
+  --rule:oklch(88% .01 255);--muted:oklch(47% .02 255);--ink:oklch(23% .02 255);
+  --accent:oklch(55% .12 75);--accent-ink:oklch(99% .005 85);
+  --up:oklch(53% .13 160);--down:oklch(54% .2 27);
+}
+html[data-theme=light]{color-scheme:light}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{overflow-x:clip}
+html{color-scheme:dark;scrollbar-color:var(--rule) var(--paper)}
+::selection{background:var(--accent);color:var(--accent-ink)}
+body{background:var(--paper);color:var(--ink);font:400 14px/1.5 var(--font);font-variant-numeric:tabular-nums;font-synthesis:none;display:grid;grid-template-columns:88px minmax(0,1fr)}
+a{color:inherit;text-decoration:none}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+nav{display:flex;flex-direction:column;border-right:1px solid var(--rule);padding:var(--s-md) var(--s-xs);gap:var(--s-2xs);position:sticky;top:0;height:100vh}
+nav a{min-height:44px;display:grid;place-items:center;border-radius:4px;color:var(--muted)}
+nav a:hover{background:var(--paper-2)}
+nav [aria-current]{color:var(--accent);background:var(--paper-2)}
+main{min-width:0;max-width:1440px;width:100%;margin-inline:auto}
+header,.result,section{padding:var(--s-lg) var(--s-xl)}
+header{display:flex;flex-wrap:wrap;gap:var(--s-md);align-items:center;justify-content:space-between;border-bottom:1px solid var(--rule)}
+h1{font-size:25px;font-weight:600;line-height:1.15}
+h2{font-size:16px;font-weight:600}
+.muted,header p,th,dt,figcaption,.axis{color:var(--muted)}
+button{font:600 14px var(--font);min-height:40px;padding:0 var(--s-md);border:0;border-radius:4px;background:var(--accent);color:var(--accent-ink);cursor:pointer;white-space:nowrap;transition:transform 120ms ease-out}
+button:active{transform:translateY(1px)}
+.result{display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--s-xl);align-items:center}
+.hero strong{display:block;font-size:60px;font-weight:600;line-height:1.05;letter-spacing:-.02em}
+dl{display:flex;flex-wrap:wrap;row-gap:var(--s-md)}
+dl div{padding:0 var(--s-lg);border-left:1px solid var(--rule)}
+dd{font-size:21px}
+.evidence{background:var(--paper-2);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:var(--s-xl);align-items:center}
+.split{display:grid;grid-template-columns:minmax(0,1fr) 280px;border-top:1px solid var(--rule)}
+.split>section:last-child{border-left:1px solid var(--rule)}
+.head{display:flex;flex-wrap:wrap;justify-content:space-between;gap:var(--s-sm);margin-bottom:var(--s-sm)}
+.key i{display:inline-block;width:16px;height:2px;vertical-align:middle;margin:0 var(--s-xs) 0 var(--s-md);background:var(--accent)}
+.key i.ref{background:var(--muted)}
+svg{display:block;width:100%;height:auto}
+svg text{fill:var(--muted);font-size:12px}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;white-space:nowrap}
+th{font-weight:400;text-align:right;padding:var(--s-xs) var(--s-sm)}
+td{text-align:right;padding:var(--s-xs) var(--s-sm);border-top:1px solid var(--rule)}
+th:first-child,td:first-child{text-align:left;position:sticky;left:0;background:var(--paper);padding-left:0}
+.up{color:var(--up)}.down{color:var(--down)}
+@media(max-width:60rem){
+  body{grid-template-columns:minmax(0,1fr)}
+  nav{flex-direction:row;overflow-x:auto;position:static;height:auto;border-right:0;border-bottom:1px solid var(--rule)}
+  nav a{padding:0 var(--s-sm)}
+  header,.result,section{padding:var(--s-md)}
+  .result,.evidence,.split{grid-template-columns:minmax(0,1fr);gap:var(--s-md)}
+  .split{gap:0}.split>section:last-child{border-left:0;border-top:1px solid var(--rule)}
+  dl div{padding:0 var(--s-md) 0 0;border:0}
+}
+.prefs{margin-top:auto;display:grid;gap:var(--s-xs)}
+.prefs label{color:var(--muted);font-size:12px;display:grid;gap:var(--s-2xs)}
+select{font:400 12px var(--font);background:var(--paper-2);color:var(--ink);border:1px solid var(--rule);border-radius:4px;min-height:32px;width:100%}
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));row-gap:var(--s-md)}
+.tabs button{background:none;color:var(--muted);min-height:32px;padding:0 var(--s-sm)}
+.tabs [aria-pressed=true]{background:var(--paper-3);color:var(--ink)}
+.tall{max-height:420px;overflow:auto}
+.tall thead th{position:sticky;top:0;background:var(--paper);z-index:1}
+.tall thead th:first-child{z-index:2}
+.heat td{text-align:right}
+.line{border-top:1px solid var(--rule)}
+.trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:1px solid var(--rule)}
+.trio>section+section{border-left:1px solid var(--rule)}
+@media(max-width:60rem){.trio{grid-template-columns:minmax(0,1fr)}.trio>section+section{border-left:0;border-top:1px solid var(--rule)}.prefs{margin:0;display:flex}}
+@media(prefers-reduced-motion:reduce){button{transition:none}}
+</style>
+</head>
+<body>
+<nav aria-label="Main">
+  <a href="1-live.html" data-es="En vivo">Live</a><a href="2-backtest-v2.html" aria-current="page">Backtest</a><a href="3-experiments.html" data-es="Comparar">Compare</a><a href="4-strategy.html" data-es="Estrategia">Strategy</a><a href="5-data.html" data-es="Datos">Data</a>
+  <div class="prefs">
+    <label><span data-es="Tema">Theme</span><select id="theme"><option value="dark" data-es="Oscuro">Dark</option><option value="light" data-es="Claro">Light</option></select></label>
+    <label><span data-es="Idioma">Language</span><select id="lang"><option value="en">English</option><option value="es">Español</option></select></label>
+  </div>
+</nav>
+<main>
+  <header>
+    <div><h1>Momentum v23</h1><p data-es="Ejecución 187 en BTC/USDT, velas de 1 día, ene 2023 a dic 2025. Datos de ejemplo.">Run 187 on BTC/USDT, 1-day candles, Jan 2023 to Dec 2025. Sample data.</p></div>
+    <button type="button" data-es="Iniciar en vivo">Start live run</button>
+  </header>
+
+  <div class="result">
+    <div class="hero"><span class="muted" data-es="Rentabilidad total">Total return</span><strong id="total"></strong><span class="muted" id="bh"></span></div>
+    <dl id="headline"></dl>
+  </div>
+
+  <section class="line"><h2 data-es="Todas las métricas">All metrics</h2><dl class="metrics" id="metrics" style="margin-top:var(--s-md)"></dl></section>
+
+  <section class="evidence" aria-labelledby="ev">
+    <div><h2 id="ev" data-es="Sin validar con datos no vistos">Not validated on unseen data</h2><p class="muted" data-es="Intento 23 de 23 con estos datos. Tras muchos intentos, un buen resultado puede ser suerte.">Attempt 23 of 23 on this data. After many tries, a good result can be luck.</p></div>
+    <figure><svg id="trail" viewBox="0 0 640 112" role="img" aria-label="Return of all 23 attempts. The latest is this run." data-es-label="Rentabilidad de los 23 intentos. El último es esta ejecución."></svg><figcaption data-es="Rentabilidad de cada intento, del más antiguo al más nuevo. Destacada, esta ejecución.">Return of every attempt, oldest first. This run is highlighted.</figcaption></figure>
+  </section>
+
+  <section class="line">
+    <div class="head"><h2 data-es="Precio y operaciones">Price and trades</h2><div class="tabs" id="ranges"><button type="button" data-n="90" data-es="3 meses">3 months</button><button type="button" data-n="365" data-es="1 año">1 year</button><button type="button" data-n="0" data-es="Todo">All</button></div></div>
+    <p class="muted" id="ohlc" aria-live="off"></p>
+    <svg id="candles" viewBox="0 0 1200 420" role="img" aria-label="Green and red candles with volume and buy and sell markers" data-es-label="Velas verdes y rojas con volumen y marcas de compra y venta"></svg>
+    <p class="muted" data-es="▲ compra, ▼ venta. Verde: la vela cierra al alza. Rojo: cierra a la baja. En «Todo», cada vela es una semana.">▲ buy, ▼ sell. Green: the candle closes up. Red: it closes down. In “All”, each candle is one week.</p>
+  </section>
+
+  <section class="line">
+    <div class="head"><h2 data-es="Valor de la cuenta (USDT)">Account value (USDT)</h2><span class="key muted"><i></i><span data-es="Estrategia">Strategy</span><i class="ref"></i><span data-es="Comprar y mantener">Buy and hold</span></span></div>
+    <svg id="equity" viewBox="0 0 1200 270" role="img" aria-label="Account value against buy and hold" data-es-label="Valor de la cuenta frente a comprar y mantener"></svg>
+    <div class="head"><h2 data-es="Caída desde máximos">Drawdown</h2></div>
+    <svg id="dd" viewBox="0 0 1200 100" role="img" aria-label="Strategy drawdown from its peak" data-es-label="Caída de la estrategia desde su máximo"></svg>
+  </section>
+
+  <section class="line"><h2 data-es="Rentabilidad mensual (%)">Monthly returns (%)</h2><div class="scroll"><table class="heat" id="months"></table></div></section>
+
+  <div class="trio">
+    <section><h2 data-es="Parámetros">Parameters</h2><table id="params"></table></section>
+    <section><h2 data-es="Por resultado">By outcome</h2><table id="sides"></table></section>
+    <section><h2 data-es="Datos de la prueba">Test data</h2><table id="info"></table></section>
+  </div>
+
+  <section class="line">
+    <div class="head"><h2 data-es="Operaciones">Trades</h2><span class="muted" id="count"></span></div>
+    <div class="scroll tall"><table id="trades"></table></div>
+  </section>
+</main>
+<script src="backtest-v2.js"></script>
+</body>
+</html>

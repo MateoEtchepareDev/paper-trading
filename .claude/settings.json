@@ -1,0 +1,97 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Grep",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "C:/Users/usr/AppData/Roaming/Python/Python312/Scripts/graphify.EXE hook-guard search"
+          }
+        ]
+      },
+      {
+        "matcher": "Read|Glob",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "C:/Users/usr/AppData/Roaming/Python/Python312/Scripts/graphify.EXE hook-guard read"
+          }
+        ]
+      }
+    ]
+  },
+  "permissions": {
+    "allow": [
+      "Bash(uv:*)",
+      "Bash(uvx:*)",
+      "Bash(python:*)",
+      "Bash(pytest:*)",
+      "Bash(ruff:*)",
+      "Bash(pyright:*)",
+      "Bash(npm:*)",
+      "Bash(npx:*)",
+      "Bash(node:*)",
+      "Bash(docker:*)",
+      "Bash(git:*)",
+      "Bash(graphify:*)",
+      "Bash(curl:*)",
+      "Bash(ls:*)",
+      "Bash(cat:*)",
+      "Bash(head:*)",
+      "Bash(tail:*)",
+      "Bash(grep:*)",
+      "Bash(find:*)",
+      "Bash(mkdir:*)",
+      "Bash(cp:*)",
+      "Bash(mv:*)",
+      "Bash(sed:*)",
+      "Bash(wc:*)",
+      "Bash(sort:*)",
+      "Bash(diff:*)",
+      "Bash(echo:*)",
+      "Bash(cd:*)",
+      "Bash(test:*)",
+      "PowerShell(uv:*)",
+      "PowerShell(uvx:*)",
+      "PowerShell(python:*)",
+      "PowerShell(pytest:*)",
+      "PowerShell(ruff:*)",
+      "PowerShell(pyright:*)",
+      "PowerShell(npm:*)",
+      "PowerShell(npx:*)",
+      "PowerShell(node:*)",
+      "PowerShell(docker:*)",
+      "PowerShell(git:*)",
+      "PowerShell(graphify:*)",
+      "PowerShell(curl:*)",
+      "PowerShell(ls:*)",
+      "PowerShell(cat:*)",
+      "PowerShell(head:*)",
+      "PowerShell(tail:*)",
+      "PowerShell(grep:*)",
+      "PowerShell(find:*)",
+      "PowerShell(mkdir:*)",
+      "PowerShell(cp:*)",
+      "PowerShell(mv:*)",
+      "PowerShell(sed:*)",
+      "PowerShell(wc:*)",
+      "PowerShell(sort:*)",
+      "PowerShell(diff:*)",
+      "PowerShell(echo:*)",
+      "PowerShell(cd:*)",
+      "PowerShell(test:*)",
+      "Edit(./**)",
+      "Write(./**)",
+      "Read(./**)",
+      "WebFetch",
+      "WebSearch"
+    ],
+    "deny": [
+      "Bash(git push:*)",
+      "PowerShell(git push:*)",
+      "Bash(git remote:*)",
+      "PowerShell(git remote:*)"
+    ]
+  }
+}

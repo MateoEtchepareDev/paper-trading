@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Strategy (mockup)</title><link rel="stylesheet" href="style.css"></head>
+<body><nav></nav><main><header class="panel bar"><h1>Momentum</h1><div class="stat"><small>Version</small><strong class="">23</strong></div><div class="stat"><small>Written by</small><strong class="">Your LLM</strong></div><div class="stat"><small>Latest backtest</small><strong class="up">+18.4%</strong></div><div class="stat"><small>Live</small><strong class="up">+4.86%</strong></div><span class="grow"></span><button>Copy code</button></header><div class="split"><div class="col"><section class="panel"><h2>Code<span>Read only. Ask your LLM for changes.</span></h2><pre><span class="dim"># Illustrative only. The strategy format is not defined yet.</span>
+PARAMS = {"fast_period": 12, "slow_period": 48, "stop_loss": 0.03}
+
+def on_candle(candles, portfolio, p):
+    fast = candles.close.tail(p["fast_period"]).mean()
+    slow = candles.close.tail(p["slow_period"]).mean()
+
+    if not portfolio.position and fast > slow:
+        return buy(fraction=0.5, stop_loss=p["stop_loss"])
+    if portfolio.position and fast &lt; slow:
+        return sell_all()</pre></section><section class="panel"><h2>Attempts<span>Return of each version</span></h2><div class="trail" data-trail="22"></div></section></div><div class="col"><section class="panel"><h2>Version history<span>Notes from your LLM</span></h2><ul class="log"><li><time>v23, today 10:02</time>Added a 3% stop loss to cut the drawdown.</li><li><time>v22, today 09:51</time>Slow period 48. Higher return, deeper drawdown.</li><li><time>v21, today 09:40</time>Volume filter removed too many trades.</li></ul></section><section class="panel"><h2>Ask your LLM<span></span></h2><p class="pad">&ldquo;Try Momentum on ETH with the same parameters and compare it with v23.&rdquo;</p></section></div></div></main><script src="app.js"></script></body></html>
