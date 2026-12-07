@@ -3,7 +3,7 @@ origin guard, and logs the admin link at startup."""
 
 import logging
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -11,6 +11,7 @@ from fastapi import FastAPI
 from papertrading import __version__
 from papertrading.adapters.inbound.mcp.server import build_mcp_server
 from papertrading.adapters.inbound.mcp.tools import BacktestTools
+from papertrading.adapters.inbound.mcp.trading_tools import TradingTools
 from papertrading.adapters.inbound.rest.app import API_PREFIX, install_api
 from papertrading.adapters.inbound.rest.security import (
     HostOriginGuard,
@@ -20,6 +21,8 @@ from papertrading.adapters.inbound.rest.security import (
 from papertrading.adapters.outbound.admin_token import load_or_create_admin_token
 from papertrading.adapters.outbound.guide_files import load_examples, load_guide
 from papertrading.adapters.outbound.market_data.ccxt_source import CcxtBinanceSource
+from papertrading.adapters.outbound.market_data.ccxt_stream import CcxtBinanceStream
+from papertrading.adapters.outbound.market_data.ccxt_ticker import CcxtBinanceTicker
 from papertrading.adapters.outbound.sandbox.session import SandboxPortAdapter
 from papertrading.adapters.outbound.storage.candle_store import ParquetCandleStore
 from papertrading.adapters.outbound.storage.database import Database
@@ -27,13 +30,18 @@ from papertrading.adapters.outbound.storage.guard_store import SqliteGuardStore
 from papertrading.adapters.outbound.storage.run_store import SqliteRunStore
 from papertrading.adapters.outbound.storage.strategy_store import SqliteStrategyStore
 from papertrading.adapters.outbound.storage.symbol_store import JsonSymbolInfoStore
+from papertrading.adapters.outbound.storage.trading_store import SqliteTradingStore
 from papertrading.application.get_guide import GetGuide
 from papertrading.application.guard import GuardService
 from papertrading.application.jobs import JobRunner
 from papertrading.application.market_data import MarketDataService
+from papertrading.application.paper_book import Catalog, PaperBook
 from papertrading.application.run_backtest import RunBacktest
 from papertrading.application.runs import RunRegistry
 from papertrading.application.strategies import StrategyService, ValidateStrategy
+from papertrading.application.tickers import TickerService
+from papertrading.application.trading import Trading
+from papertrading.application.wallets import WalletService
 from papertrading.config import Settings, get_settings
 from papertrading.services import Services
 from pt_protocol.address import parse_address
@@ -60,7 +68,17 @@ def build_services(settings: Settings) -> Services:
         SqliteGuardStore(db), market, clock, initial_holdout_pct=settings.holdout_pct
     )
     token = load_or_create_admin_token(settings.data_dir)
+    paper = PaperBook(
+        SqliteTradingStore(db),
+        CcxtBinanceStream,
+        _catalog(market),
+        clock,
+        settings.initial_balances,
+    )
     return Services(
+        paper=paper,
+        trading=Trading(paper, TickerService(CcxtBinanceTicker(), clock)),
+        wallets=WalletService(paper),
         market=market,
         sandbox=sandbox,
         registry=registry,
@@ -76,6 +94,19 @@ def build_services(settings: Settings) -> Services:
         allowed_hosts=tuple(settings.allowed_hosts),
         open_url=f"http://127.0.0.1:{settings.port}/?token={token}",
     )
+
+
+def _catalog(market: MarketDataService) -> Callable[[], Awaitable[Catalog]]:
+    async def load() -> Catalog:
+        return await market.symbols(), await market.fees()
+
+    return load
+
+
+def build_trading_tools(services: Services) -> TradingTools | None:
+    if services.trading is None or services.wallets is None:
+        return None
+    return TradingTools(services.trading, services.wallets)
 
 
 def build_tools(services: Services) -> BacktestTools:
@@ -95,16 +126,22 @@ def build_tools(services: Services) -> BacktestTools:
 def create_app(services: Services | None = None) -> FastAPI:
     deps = services if services is not None else build_services(get_settings())
     names = allowed_names(deps.allowed_hosts)
-    mcp_server = build_mcp_server(build_tools(deps), mcp_transport_security(names))
+    mcp_server = build_mcp_server(
+        build_tools(deps), mcp_transport_security(names), build_trading_tools(deps)
+    )
     mcp_app = mcp_server.streamable_http_app()
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         await deps.registry.recover()
+        if deps.paper is not None:
+            await deps.paper.resume_if_open()
         if deps.open_url is not None:
             logger.info("Open the app: %s", deps.open_url)
         async with mcp_server.session_manager.run():
             yield
+        if deps.paper is not None:
+            await deps.paper.close()
 
     app = FastAPI(
         title="Paper Trading",

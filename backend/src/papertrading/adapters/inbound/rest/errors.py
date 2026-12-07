@@ -14,7 +14,21 @@ logger = logging.getLogger("papertrading.api")
 NOT_FOUND_SUFFIX = "_not_found"
 BAD_REQUEST_CODES = frozenset({"invalid_request", "import_not_allowed", "order_args"})
 CONFLICT_CODES = frozenset({"holdout_period", "holdout_off", "no_data"})
-UNAVAILABLE_CODES = frozenset({"sandbox_unavailable", "data_unavailable"})
+UNAVAILABLE_CODES = frozenset({"sandbox_unavailable", "data_unavailable", "trading_unavailable"})
+ORDER_CONFLICT_CODES = frozenset(
+    {"order_not_open", "duplicate_client_order_id", "locked_funds", "reservation_exists"}
+)
+ORDER_CODE_PREFIXES = (
+    "filter_",
+    "order_",
+    "insufficient_balance",
+    "would_take",
+    "symbol_",
+    "unknown_symbol",
+    "no_market_data",
+    "locked_",
+    "duplicate_",
+)
 
 
 def status_for(code: str) -> int:
@@ -26,7 +40,11 @@ def status_for(code: str) -> int:
         return 409
     if code in UNAVAILABLE_CODES:
         return 503
+    if code in ORDER_CONFLICT_CODES:
+        return 409
     if code in BAD_REQUEST_CODES or code.startswith("strategy_"):
+        return 400
+    if code.startswith(ORDER_CODE_PREFIXES):
         return 400
     return 500
 

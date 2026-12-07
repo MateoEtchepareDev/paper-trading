@@ -1,10 +1,13 @@
 from collections.abc import AsyncIterator, Mapping, Sequence
 from dataclasses import dataclass
+from decimal import Decimal
 from enum import StrEnum
 from typing import TYPE_CHECKING, Protocol
 
 from papertrading.domain.engine.step import PortfolioView
+from papertrading.domain.exchange.account import AccountState
 from papertrading.domain.exchange.book import OrderBook, PublicTrade
+from papertrading.domain.exchange.book_matcher import MatcherState
 from papertrading.domain.exchange.fees import FeeSchedule
 from papertrading.domain.exchange.symbols import SymbolInfo
 from papertrading.domain.models import Candle
@@ -289,3 +292,89 @@ class StrategyStore(Protocol):
     def code_put(self, code_hash: str, code: str) -> None: ...
 
     def code_get(self, code_hash: str) -> str | None: ...
+
+
+@dataclass(frozen=True, slots=True)
+class BalanceRow:
+    wallet: str
+    asset: str
+    free: Decimal
+    locked: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class LedgerRow:
+    time: int
+    wallet: str
+    kind: str
+    asset: str
+    free_delta: Decimal
+    locked_delta: Decimal
+    order_id: int | None = None
+    trade_id: int | None = None
+    note: str | None = None
+    entry_id: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class AccountEventRow:
+    time: int
+    kind: str
+    detail: str
+    event_id: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class TradingState:
+    initialized: bool
+    balances: list[BalanceRow]
+    account: AccountState
+    matcher: MatcherState
+    last_seen: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class TradingChange:
+    balances: list[BalanceRow]
+    account: AccountState
+    matcher: MatcherState
+    ledger: list[LedgerRow]
+    events: list[AccountEventRow]
+    last_seen: int
+    initialized: bool = True
+
+
+class TradingStore(Protocol):
+    """The paper account on disk. `commit` writes one change in one transaction, or nothing."""
+
+    def load(self) -> TradingState: ...
+
+    def commit(self, change: TradingChange) -> None: ...
+
+    def has_open_orders(self) -> bool: ...
+
+    def ledger(self, wallet: str | None, limit: int, offset: int) -> list[LedgerRow]: ...
+
+    def events(self) -> list[AccountEventRow]: ...
+
+
+@dataclass(frozen=True, slots=True)
+class Ticker:
+    """A public 24h ticker. `change_pct` is the 24h change in percent."""
+
+    symbol: str
+    last: Decimal
+    change_pct: Decimal | None
+    high: Decimal | None
+    low: Decimal | None
+    quote_volume: Decimal | None
+
+
+class TickerSource(Protocol):
+    """Public 24h tickers and recent trades over REST."""
+
+    async def fetch_ticker(self, symbol: str) -> Ticker: ...
+
+    async def fetch_tickers(self) -> list[Ticker]: ...
+
+    async def fetch_trades(self, symbol: str, limit: int) -> list[PublicTrade]: ...

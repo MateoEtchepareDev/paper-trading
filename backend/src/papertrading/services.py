@@ -6,10 +6,13 @@ from papertrading.application.get_guide import GetGuide
 from papertrading.application.guard import GuardService
 from papertrading.application.jobs import JobRunner
 from papertrading.application.market_data import MarketDataService
+from papertrading.application.paper_book import PaperBook
 from papertrading.application.ports import SandboxPort
 from papertrading.application.run_backtest import RunBacktest
 from papertrading.application.runs import RunRegistry
 from papertrading.application.strategies import StrategyService, ValidateStrategy
+from papertrading.application.trading import Trading
+from papertrading.application.wallets import WalletService
 
 
 @dataclass(frozen=True)
@@ -28,3 +31,6 @@ class Services:
     admin_token: str = ""
     allowed_hosts: tuple[str, ...] = ()
     open_url: str | None = None
+    paper: PaperBook | None = None
+    trading: Trading | None = None
+    wallets: WalletService | None = None

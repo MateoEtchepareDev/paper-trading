@@ -1,3 +1,4 @@
+from decimal import Decimal
 from functools import cache
 from pathlib import Path
 
@@ -20,6 +21,8 @@ class Settings(BaseSettings):
     holdout_pct: float = Field(default=0.0, ge=0.0, lt=100.0)
     # Host names (no port) the app accepts besides localhost, 127.0.0.1 and [::1].
     allowed_hosts: list[str] = Field(default_factory=list[str])
+    # Spot balances of a new paper account (applied once, when the database is new).
+    initial_balances: dict[str, Decimal] = Field(default_factory=lambda: {"USDT": Decimal("10000")})
 
 
 @cache

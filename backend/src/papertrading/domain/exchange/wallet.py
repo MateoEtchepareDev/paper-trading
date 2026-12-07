@@ -46,6 +46,13 @@ class Wallet:
         self._free = {asset: amount for asset, amount in balances.items() if amount > _ZERO}
         self._locked = {}
 
+    def restore(self, free: Mapping[str, Decimal], locked: Mapping[str, Decimal]) -> None:
+        """Set free and locked amounts exactly, as saved. Used when the account is loaded."""
+        for asset, amount in (*free.items(), *locked.items()):
+            _require_non_negative(amount, asset)
+        self._free = {asset: amount for asset, amount in free.items() if amount > _ZERO}
+        self._locked = {asset: amount for asset, amount in locked.items() if amount > _ZERO}
+
     def credit(self, asset: str, amount: Decimal) -> None:
         _require_positive(amount)
         self._set_free(asset, self._free.get(asset, _ZERO) + amount)

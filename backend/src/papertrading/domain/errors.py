@@ -14,6 +14,8 @@ class ErrorCode(StrEnum):
     FILTER_MARKET_LOT_SIZE = "filter_market_lot_size"
     FILTER_NOTIONAL = "filter_notional"
     FILTER_MIN_NOTIONAL = "filter_min_notional"
+    FILTER_MAX_NUM_ORDERS = "filter_max_num_orders"
+    FILTER_MAX_NUM_ALGO_ORDERS = "filter_max_num_algo_orders"
     WOULD_TAKE = "would_take"
     NO_MARKET_DATA = "no_market_data"
     INSUFFICIENT_BALANCE = "insufficient_balance"
@@ -51,6 +53,7 @@ BINANCE_WOULD_MATCH = -2010
 BINANCE_DUPLICATE = -2010
 BINANCE_UNKNOWN_ORDER = -2011
 BINANCE_NO_SUCH_ORDER = -2013
+BINANCE_MAX_ORDERS = -2010
 
 
 def fmt_decimal(value: Decimal) -> str:
@@ -90,6 +93,33 @@ def filter_error(code: ErrorCode, filter_name: str, hint: str, location: str) ->
             hint=hint,
             location=location,
             binance_code=BINANCE_FILTER,
+        )
+    )
+
+
+def too_many_orders_error(symbol: str, limit: int) -> DomainError:
+    return DomainError(
+        ErrorInfo(
+            code=ErrorCode.FILTER_MAX_NUM_ORDERS,
+            message="Filter failure: MAX_NUM_ORDERS",
+            hint=f"{symbol} allows {limit} open orders; cancel some before placing another",
+            location="symbol",
+            binance_code=BINANCE_MAX_ORDERS,
+        )
+    )
+
+
+def too_many_algo_orders_error(symbol: str, limit: int) -> DomainError:
+    return DomainError(
+        ErrorInfo(
+            code=ErrorCode.FILTER_MAX_NUM_ALGO_ORDERS,
+            message="Filter failure: MAX_NUM_ALGO_ORDERS",
+            hint=(
+                f"{symbol} allows {limit} open stop or trailing orders; "
+                "cancel one before placing another"
+            ),
+            location="symbol",
+            binance_code=BINANCE_MAX_ORDERS,
         )
     )
 
@@ -162,7 +192,9 @@ def insufficient_balance_error(asset: str, required: Decimal, free: Decimal) -> 
             message="Account has insufficient balance for requested action.",
             hint=(
                 f"needs {fmt_decimal(required)} {asset}, free is {fmt_decimal(free)} {asset}; "
-                "reduce the quantity or cancel open orders"
+                "reduce the quantity, size by percent "
+                "(for example percent=100 uses all that is free, rounded down to the step), "
+                "or cancel open orders"
             ),
             binance_code=BINANCE_WOULD_MATCH,
             details={"asset": asset},

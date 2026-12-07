@@ -18,7 +18,7 @@ Updated by the lead at the end of each loop (see [development.md](development.md
 | F12 | Overfitting guard, holdout, significance | R11 | **done** | [F12](specs/F12-overfitting-guard.md) | 2026-12-07 |
 | F13 | REST API and host/origin security | R7 | **done** | [F13](specs/F13-rest-api-security.md) | 2026-12-07 |
 | F14 | Live order book stream and matcher | R20 | **done** | [F14](specs/F14-live-book-matcher.md) | 2026-12-07 |
-| F15 | Paper orders and wallets through MCP and REST | R18, R19 | in progress | [F15](specs/F15-paper-orders-wallets.md) | |
+| F15 | Paper orders and wallets through MCP and REST | R18, R19 | **done** | [F15](specs/F15-paper-orders-wallets.md) | 2026-12-08 |
 | F16 | Live strategies, recovery and risk stops | R13 | todo | | |
 | F17 | Events and alerts | R16 | todo | | |
 | F18 | Web app setup: React, i18n, themes | R14 | todo | | |
@@ -51,3 +51,4 @@ Each entry: date, how to test it, how it was tested, known limits.
 - **F12 Overfitting guard, holdout and significance** (2026-12-07): `uv run pytest backend/tests/adapters/test_f12_tester.py`. Attempts are counted, each result has a deflated Sharpe, t-statistic and bootstrap interval with plain warnings, and a frozen holdout hides the latest data until `validate_on_holdout`. [Details](specs/F12-overfitting-guard.md#result).
 - **F13 REST API and host/origin security** (2026-12-07): `uv run pytest backend/tests/adapters/rest`. Everything MCP does is under `/api` (docs at `/api/docs`); foreign hosts and origins are refused; person-only settings need the admin token from the startup link. [Details](specs/F13-rest-api-security.md#result).
 - **F14 Live order book stream and matcher** (2026-12-07): `uv run pytest backend/tests/domain/exchange/test_f14_tester.py` and `uv run pytest -m network backend/tests/network/test_live_stream.py`. Market orders walk the live 20-level Binance book with one fill per level; resting limits fill when trades print through; stops on the last trade; deterministic replay of recordings. [Details](specs/F14-live-book-matcher.md#result).
+- **F15 Paper orders and wallets** (2026-12-08): `uv run pytest -m llm -s backend/tests/llm/test_trading_scenario.py`. The person (REST) and the LLM (MCP, 17 tools) trade one saved virtual spot account against the live Binance book; the ledger reconciles exactly; top-up and reset are person-only. [Details](specs/F15-paper-orders-wallets.md#result).

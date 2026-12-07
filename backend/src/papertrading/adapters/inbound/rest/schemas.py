@@ -298,3 +298,125 @@ class SettingsOut(BaseModel):
     cutoffs: list[CutoffOut]
     attempts_epoch: int
     limits: LimitsOut
+
+
+class PlaceOrderIn(Body):
+    symbol: str
+    side: str
+    type: str | None = None
+    quantity: str | None = None
+    quote: str | None = None
+    percent: str | None = None
+    price: str | None = None
+    stop: str | None = None
+    take_profit: str | None = None
+    trailing_bips: int | None = None
+    tif: str | None = None
+    client_order_id: str | None = None
+
+
+class LockOut(BaseModel):
+    asset: str
+    amount: str
+
+
+class OrderOut(BaseModel):
+    order_id: int
+    client_order_id: str
+    symbol: str
+    side: str
+    type: str
+    status: str
+    time_in_force: str | None
+    orig_qty: str
+    orig_quote_order_qty: str | None
+    executed_qty: str
+    cummulative_quote_qty: str
+    price: str | None
+    stop_price: str | None
+    trailing_delta: int | None
+    source: str
+    source_id: str | None
+    time: int
+    update_time: int
+    locked: LockOut | None = None
+
+
+class CancelOut(BaseModel):
+    canceled: list[OrderOut]
+    released: dict[str, str]
+
+
+class FillOut(BaseModel):
+    trade_id: int
+    order_id: int
+    symbol: str
+    side: str
+    price: str
+    qty: str
+    quote_qty: str
+    commission: str
+    commission_asset: str
+    is_maker: bool
+    time: int
+
+
+class PositionOut(BaseModel):
+    asset: str
+    quantity: str
+    avg_cost: str | None
+    last_price: str | None
+    value_usdt: str | None
+    unrealized_usdt: str | None
+    realized_usdt: str
+
+
+class BalanceOut(BaseModel):
+    asset: str
+    free: str
+    locked: str
+    value_usdt: str | None
+
+
+class LedgerOut(BaseModel):
+    entry_id: int
+    time: int
+    wallet: str
+    kind: str
+    asset: str
+    free_delta: str
+    locked_delta: str
+    order_id: int | None
+    trade_id: int | None
+    note: str | None
+
+
+class TransferIn(Body):
+    asset: str
+    amount: str
+    from_wallet: str = Field(alias="from")
+    to: str
+
+
+class AmountIn(Body):
+    asset: str
+    amount: str
+
+
+class ResetIn(Body):
+    balances: dict[str, str] = Field(default_factory=lambda: {"USDT": "10000"})
+
+
+class MarketOut(BaseModel):
+    symbol: str
+    status: str
+    last_price: str | None
+    tick_size: str
+    step_size: str
+    min_qty: str
+    min_notional: str | None
+    maker_fee: str
+    taker_fee: str
+    stream: str
+    bids: list[list[str]]
+    asks: list[list[str]]

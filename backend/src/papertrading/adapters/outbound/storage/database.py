@@ -113,6 +113,96 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
         )""",
         "CREATE INDEX holdout_looks_market ON holdout_looks(symbol, timeframe, cutoff)",
     ),
+    (
+        """CREATE TABLE wallet_balances (
+            wallet TEXT NOT NULL,
+            asset TEXT NOT NULL,
+            free TEXT NOT NULL,
+            locked TEXT NOT NULL,
+            PRIMARY KEY (wallet, asset)
+        )""",
+        """CREATE TABLE paper_orders (
+            order_id INTEGER PRIMARY KEY,
+            client_order_id TEXT NOT NULL,
+            symbol TEXT NOT NULL,
+            side TEXT NOT NULL,
+            type TEXT NOT NULL,
+            time_in_force TEXT,
+            orig_qty TEXT NOT NULL,
+            orig_quote_order_qty TEXT,
+            price TEXT,
+            stop_price TEXT,
+            trailing_delta INTEGER,
+            status TEXT NOT NULL,
+            executed_qty TEXT NOT NULL,
+            cummulative_quote_qty TEXT NOT NULL,
+            time INTEGER NOT NULL,
+            update_time INTEGER NOT NULL,
+            source TEXT NOT NULL,
+            source_id TEXT,
+            order_list_id INTEGER NOT NULL,
+            lock_asset TEXT,
+            lock_amount TEXT,
+            leg_allot TEXT,
+            triggered INTEGER NOT NULL DEFAULT 0
+        )""",
+        "CREATE INDEX paper_orders_symbol ON paper_orders(symbol, status)",
+        """CREATE TABLE paper_order_lists (
+            list_id INTEGER PRIMARY KEY,
+            asset TEXT NOT NULL,
+            amount TEXT NOT NULL
+        )""",
+        """CREATE TABLE paper_fills (
+            trade_id INTEGER PRIMARY KEY,
+            order_id INTEGER NOT NULL,
+            symbol TEXT NOT NULL,
+            side TEXT NOT NULL,
+            price TEXT NOT NULL,
+            qty TEXT NOT NULL,
+            quote_qty TEXT NOT NULL,
+            commission TEXT NOT NULL,
+            commission_asset TEXT NOT NULL,
+            is_maker INTEGER NOT NULL,
+            time INTEGER NOT NULL
+        )""",
+        "CREATE INDEX paper_fills_order ON paper_fills(order_id)",
+        """CREATE TABLE ledger (
+            entry_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            time INTEGER NOT NULL,
+            wallet TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            asset TEXT NOT NULL,
+            free_delta TEXT NOT NULL,
+            locked_delta TEXT NOT NULL,
+            order_id INTEGER,
+            trade_id INTEGER,
+            note TEXT
+        )""",
+        """CREATE TABLE account_events (
+            event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            time INTEGER NOT NULL,
+            kind TEXT NOT NULL,
+            detail TEXT NOT NULL
+        )""",
+        """CREATE TABLE trading_meta (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        )""",
+    ),
+    (
+        """CREATE TABLE paper_trails (
+            order_id INTEGER PRIMARY KEY,
+            active INTEGER NOT NULL,
+            extreme TEXT NOT NULL,
+            ref TEXT NOT NULL
+        )""",
+        """CREATE TABLE paper_crossed (
+            order_id INTEGER NOT NULL,
+            price TEXT NOT NULL,
+            qty TEXT NOT NULL,
+            PRIMARY KEY (order_id, price)
+        )""",
+    ),
 )
 SCHEMA_VERSION = len(MIGRATIONS)
 

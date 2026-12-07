@@ -1,5 +1,5 @@
 from collections.abc import Mapping
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from decimal import Decimal
 
 from papertrading.domain.errors import (
@@ -9,15 +9,23 @@ from papertrading.domain.errors import (
     order_not_found_error,
     order_not_open_error,
     shape_error,
+    too_many_algo_orders_error,
+    too_many_orders_error,
     unknown_symbol_error,
 )
 from papertrading.domain.exchange.events import Event, EventType
 from papertrading.domain.exchange.fees import BNB, FeeSchedule, commission
-from papertrading.domain.exchange.rules import qty_for_quote, validate_order
+from papertrading.domain.exchange.rules import (
+    MAX_NUM_ALGO_ORDERS,
+    MAX_NUM_ORDERS,
+    qty_for_quote,
+    validate_order,
+)
 from papertrading.domain.exchange.symbols import SymbolInfo
 from papertrading.domain.exchange.wallet import Wallet
 from papertrading.domain.models import (
     LIMIT_TYPES,
+    STOP_TYPES,
     Fill,
     Order,
     OrderRequest,
@@ -28,6 +36,7 @@ from papertrading.domain.models import (
 
 _ZERO = Decimal("0")
 _STOP_BUFFER = Decimal("1.05")
+_OPEN_STATUSES = frozenset({OrderStatus.NEW, OrderStatus.PARTIALLY_FILLED})
 _OCO_SELL_BELOW = frozenset({OrderType.STOP_LOSS, OrderType.STOP_LOSS_LIMIT})
 _OCO_BUY_ABOVE = frozenset({OrderType.STOP_LOSS, OrderType.STOP_LOSS_LIMIT})
 _CLOSE_EVENTS: dict[OrderStatus, EventType] = {
@@ -44,8 +53,10 @@ def _require_positive(value: Decimal, name: str) -> None:
 
 def _lock_for(req: OrderRequest, info: SymbolInfo, ref_price: Decimal) -> tuple[str, Decimal]:
     if req.side is Side.SELL:
+        if req.quote_order_qty is not None:
+            return info.base_asset, req.quote_order_qty / ref_price * _STOP_BUFFER
         if req.quantity is None:
-            raise shape_error("quantity", "SELL needs quantity")
+            raise shape_error("quantity", "SELL needs quantity or quote_order_qty")
         return info.base_asset, req.quantity
     if req.quote_order_qty is not None:
         return info.quote_asset, req.quote_order_qty
@@ -113,6 +124,10 @@ def _market_step(info: SymbolInfo) -> Decimal:
     return info.lot_size.step_size
 
 
+def _is_algo(order_type: OrderType, trailing_delta: int | None) -> bool:
+    return order_type in STOP_TYPES or trailing_delta is not None
+
+
 def _is_done(
     order: Order, info: SymbolInfo, price: Decimal, qty: Decimal, quote_qty: Decimal
 ) -> bool:
@@ -147,17 +162,34 @@ def _order_data(order: Order) -> dict[str, str]:
     return data
 
 
+@dataclass(frozen=True, slots=True)
+class AccountState:
+    """Everything the account keeps in memory, so that it can be saved and restored exactly."""
+
+    orders: list[Order]
+    fills: list[Fill]
+    order_locks: dict[int, tuple[str, Decimal]]
+    list_locks: dict[int, tuple[str, Decimal]]
+    leg_allot: dict[int, Decimal]
+    next_order_id: int
+    next_trade_id: int
+    next_list_id: int
+
+
 class Account:
     def __init__(
         self,
         wallet: Wallet,
         symbols: Mapping[str, SymbolInfo],
-        fees: FeeSchedule,
+        fees: FeeSchedule | Mapping[str, FeeSchedule],
         owner_id: str | None = None,
     ) -> None:
         self._wallet = wallet
         self._symbols: dict[str, SymbolInfo] = dict(symbols)
-        self._fees = fees
+        self._default_fees = fees if isinstance(fees, FeeSchedule) else FeeSchedule()
+        self._fees_by_symbol: dict[str, FeeSchedule] = (
+            {} if isinstance(fees, FeeSchedule) else dict(fees)
+        )
         self._owner_id = owner_id
         self._orders: dict[int, Order] = {}
         self._open: dict[int, Order] = {}
@@ -169,18 +201,56 @@ class Account:
         self._next_order_id = 1
         self._next_trade_id = 1
         self._next_list_id = 1
+        self._version = 0
 
     @property
     def owner_id(self) -> str | None:
         return self._owner_id
 
+    @property
+    def version(self) -> int:
+        """Counts the mutations so far; a caller can tell whether anything changed."""
+        return self._version
+
+    def state(self) -> AccountState:
+        return AccountState(
+            orders=sorted(self._orders.values(), key=lambda o: o.order_id),
+            fills=list(self._fills),
+            order_locks=dict(self._order_locks),
+            list_locks=dict(self._list_locks),
+            leg_allot=dict(self._leg_allot),
+            next_order_id=self._next_order_id,
+            next_trade_id=self._next_trade_id,
+            next_list_id=self._next_list_id,
+        )
+
+    def restore(self, state: AccountState) -> None:
+        """Replace the in-memory orders, fills and locks with `state`. The wallet is not touched."""
+        self._orders = {o.order_id: o for o in state.orders}
+        self._open = {o.order_id: o for o in state.orders if o.status in _OPEN_STATUSES}
+        self._order_locks = dict(state.order_locks)
+        self._list_locks = dict(state.list_locks)
+        self._leg_allot = dict(state.leg_allot)
+        self._fills = list(state.fills)
+        self._events = []
+        self._next_order_id = state.next_order_id
+        self._next_trade_id = state.next_trade_id
+        self._next_list_id = state.next_list_id
+        self._version += 1
+
+    def _check_open_limits(self, symbol: str, reqs: list[OrderRequest]) -> None:
+        open_here = [o for o in self._open.values() if o.symbol == symbol]
+        if len(open_here) + len(reqs) > MAX_NUM_ORDERS:
+            raise too_many_orders_error(symbol, MAX_NUM_ORDERS)
+        algo_open = sum(1 for o in open_here if _is_algo(o.type, o.trailing_delta))
+        algo_new = sum(1 for r in reqs if _is_algo(r.type, r.trailing_delta))
+        if algo_open + algo_new > MAX_NUM_ALGO_ORDERS:
+            raise too_many_algo_orders_error(symbol, MAX_NUM_ALGO_ORDERS)
+
     def place(self, req: OrderRequest, ref_price: Decimal, now: int) -> Order:
         info = self._symbol_info(req.symbol)
         validate_order(req, info, ref_price)
-        if req.side is Side.SELL and req.quote_order_qty is not None:
-            raise shape_error(
-                "quote_order_qty", "SELL MARKET takes quantity; quote_order_qty is for BUY"
-            )
+        self._check_open_limits(req.symbol, [req])
         order_id = self._next_order_id
         cid = self._client_id(req.client_order_id, order_id)
         self._check_duplicates([cid])
@@ -206,6 +276,7 @@ class Account:
             raise shape_error("type", f"{info.symbol} does not accept OCO orders")
         validate_order(above, info, ref_price)
         validate_order(below, info, ref_price)
+        self._check_open_limits(above.symbol, [above, below])
         first_id = self._next_order_id
         cid_above = self._client_id(above.client_order_id, first_id)
         cid_below = self._client_id(below.client_order_id, first_id + 1)
@@ -354,6 +425,23 @@ class Account:
     def fills(self) -> list[Fill]:
         return list(self._fills)
 
+    def lock_of(self, order_id: int) -> tuple[str, Decimal] | None:
+        """The asset and amount an open order holds (for an OCO leg, its share of the list lock)."""
+        order = self._orders.get(order_id)
+        if order is None or order_id not in self._open:
+            return None
+        if order.order_list_id == -1:
+            return self._order_locks.get(order_id)
+        list_lock = self._list_locks.get(order.order_list_id)
+        if list_lock is None:
+            return None
+        # An OCO pair holds one shared lock: report it on its first open leg, 0 on the other,
+        # so the open orders' locks add up to the wallet's locked balance.
+        first_open = min(
+            oid for oid in self._open if self._open[oid].order_list_id == order.order_list_id
+        )
+        return list_lock[0], list_lock[1] if order_id == first_open else _ZERO
+
     def locked_by_asset(self) -> dict[str, Decimal]:
         totals: dict[str, Decimal] = {}
         for asset, amount in [*self._order_locks.values(), *self._list_locks.values()]:
@@ -475,9 +563,10 @@ class Account:
         is_maker: bool,
         bnb_quote_price: Decimal | None,
     ) -> tuple[Decimal, str, bool]:
+        fees = self._fees_by_symbol.get(order.symbol, self._default_fees)
         bnb_free = self._wallet.balance(BNB).free
         fee, asset = commission(
-            order.side, price, qty, is_maker, info, self._fees, bnb_free, bnb_quote_price
+            order.side, price, qty, is_maker, info, fees, bnb_free, bnb_quote_price
         )
         if asset != BNB:
             return fee, asset, False
@@ -489,7 +578,7 @@ class Account:
             qty,
             is_maker,
             info,
-            replace(self._fees, use_bnb=False),
+            replace(fees, use_bnb=False),
             bnb_free,
             bnb_quote_price,
         )
@@ -522,9 +611,11 @@ class Account:
             self._wallet.credit(info.quote_asset, received)
 
     def _emit(self, event_type: EventType, order: Order, now: int) -> None:
+        self._version += 1
         self._events.append(Event(event_type, now, order.order_id, _order_data(order)))
 
     def _emit_trade(self, fill: Fill) -> None:
+        self._version += 1
         data = {
             "trade_id": str(fill.trade_id),
             "price": fmt_decimal(fill.price),

@@ -1,0 +1,56 @@
+USER: Buy 50 USDT of BTC at market, place a stop-loss 3% below the fill price for the whole position, then show me my wallet and open orders.
+
+CALL 1: place_order {"symbol": "BTCUSDT", "side": "BUY", "type": "MARKET", "quote": "50"}
+
+RESULT 1:
+order 1 FILLED MARKET BUY quote 50 BTCUSDT: filled 0.00104 @ 47859 avg, 1 fill, fee 0.00000104 BTC [llm]
+
+CALL 2: place_order {"symbol": "BTCUSDT", "side": "SELL", "type": "STOP_LOSS", "quantity": "0.00104", "stop": "46423.23"}
+
+RESULT 2 (error):
+error insufficient_balance: Account has insufficient balance for requested action. Hint: needs 0.00104 BTC, free is 0.00103896 BTC; reduce the quantity or cancel open orders
+
+CALL 3: place_order {"symbol": "BTCUSDT", "side": "SELL", "type": "STOP_LOSS", "quantity": "0.00103896", "stop": "46423.23"}
+
+RESULT 3 (error):
+error filter_lot_size: Filter failure: LOT_SIZE. Hint: quantity must be a multiple of step size 0.00001; nearest valid: 0.00103 (down) or 0.00104 (up)
+
+CALL 4: place_order {"symbol": "BTCUSDT", "side": "SELL", "type": "STOP_LOSS", "quantity": "0.00103", "stop": "46423.23"}
+
+RESULT 4:
+order 2 NEW STOP_LOSS SELL 0.00103 BTCUSDT stop 46423.23 (locked 0.00103 BTC) [llm]
+
+CALL 5: get_wallet {"history": false, "wallet": "spot"}
+
+RESULT 5:
+spot wallet
+total about 10000.12 USDT
+BTC free 0.00000896 locked 0.00103 (about 49.89 USDT)
+USDT free 9950.22664 locked 0 (about 9950.22 USDT)
+
+CALL 6: get_orders {"status": "open"}
+
+RESULT 6:
+order 2 NEW STOP_LOSS SELL 0.00103 BTCUSDT stop 46423.23 (locked 0.00103 BTC) [llm]
+
+ASSISTANT: ## Summary of Actions Completed:
+
+✅ **Market Buy**: Purchased 0.00104 BTC for 50 USDT at an average price of $47,859/BTC
+
+✅ **Stop-Loss Order**: Placed a stop-loss sell order for 0.00103 BTC (slightly less due to fee and lot size requirements) at $46,423.23 (3% below fill price)
+
+## Current Status:
+
+**Wallet Overview:**
+- **Total Value**: ~$10,000.12 USDT
+- **BTC Position**: 
+  - Free: 0.00000896 BTC (~$0.43)
+  - Locked (for stop-loss): 0.00103 BTC (~$49.89)
+- **USDT Balance**: $9,950.23 (free)
+
+**Open Orders:**
+- Order #2: STOP_LOSS SELL for 0.00103 BTC at trigger price $46,423.23
+
+Your stop-loss is now active and will sell your BTC position if the price drops to $46,423.23 or below, protecting you from further losses beyond 3% from your entry price.
+
+elapsed 52 s

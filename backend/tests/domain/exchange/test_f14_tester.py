@@ -11,11 +11,8 @@ from decimal import Decimal as D
 from pathlib import Path
 from typing import cast
 
-import pytest
-
 from papertrading.adapters.outbound.market_data.replay_stream import ReplayStream, read_recording
 from papertrading.application.live_matching import LiveMatchingService
-from papertrading.domain.errors import DomainError
 from papertrading.domain.exchange.account import Account
 from papertrading.domain.exchange.book import OrderBook
 from papertrading.domain.exchange.book_matcher import BookMatcher, BookSettings
@@ -104,13 +101,16 @@ def test_s1_quote_order_qty_150_5_on_step_0_001() -> None:
     assert bal(wallet, "USDT") == (D("99849.5"), ZERO)
 
 
-def test_s1_quote_order_qty_is_rejected_on_sell() -> None:
-    # Spec only defines quoteOrderQty for BUY. Binance also accepts it on SELL (it means the quote
-    # amount received). Documented here as a deliberate gap, not a failure.
-    _, matcher, _ = make_step()
-    matcher.on_book(book(1000, asks=[("101", "1")], bids=[("100", "1")]))
-    with pytest.raises(DomainError):
-        matcher.place(market(Side.SELL, quote="150.5"), now=1000)
+def test_s1_sell_quote_walks_the_bids_and_receives_at_most_the_quote() -> None:
+    # F15: a SELL MARKET by quote receives at most the quote, walking the bids (AC2).
+    account, matcher, _ = make_step()
+    matcher.on_book(book(1000, asks=[("101", "1")], bids=[("100", "0.5"), ("99", "1")]))
+    order = matcher.place(market(Side.SELL, quote="75"), now=1000)
+    assert pv(account.fills()) == [(D("100"), D("0.5")), (D("99"), D("0.252"))]
+    received = sum((f.price * f.qty for f in account.fills()), D("0"))
+    assert received <= D("75")
+    assert order.status is OrderStatus.FILLED
+    assert account.lock_of(order.order_id) is None
 
 
 # Scenario 2: rounding. Fill quantities on the step grid, prices on the tick.

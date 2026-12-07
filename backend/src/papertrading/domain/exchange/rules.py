@@ -19,6 +19,8 @@ from papertrading.domain.models import LIMIT_TYPES, OrderRequest, OrderType, Sid
 
 _ZERO = Decimal("0")
 _HUNDRED = Decimal("100")
+MAX_NUM_ORDERS = 200
+MAX_NUM_ALGO_ORDERS = 5
 
 
 def validate_order(req: OrderRequest, info: SymbolInfo, ref_price: Decimal) -> None:

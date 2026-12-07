@@ -541,7 +541,11 @@ def test_ac6_catalogue_messages_and_binance_codes(
 def test_ac6_error_info_carries_code_hint_and_details() -> None:
     info = insufficient_balance_error("USDT", Decimal("100"), Decimal("20")).info
     assert info.code == ErrorCode.INSUFFICIENT_BALANCE
-    assert info.hint == "needs 100 USDT, free is 20 USDT; reduce the quantity or cancel open orders"
+    assert info.hint == (
+        "needs 100 USDT, free is 20 USDT; reduce the quantity, size by percent "
+        "(for example percent=100 uses all that is free, rounded down to the step), "
+        "or cancel open orders"
+    )
     assert dict(info.details) == {"asset": "USDT"}
 
 

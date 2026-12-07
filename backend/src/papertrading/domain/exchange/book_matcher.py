@@ -52,18 +52,28 @@ class BookSettings:
 
 
 @dataclass(frozen=True, slots=True)
-class _Trail:
+class TrailState:
     active: bool
     extreme: Decimal
     ref: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class MatcherState:
+    """What the matcher must keep across a restart: stops that fired, the trailing peaks, and the
+    liquidity each open limit already took at each price level."""
+
+    triggered: frozenset[int]
+    trails: dict[int, TrailState]
+    crossed: dict[int, dict[Decimal, Decimal]]
 
 
 def _is_open(order: Order) -> bool:
     return order.status in _OPEN
 
 
-def _new_trail(order: Order, price: Decimal) -> _Trail:
-    return _Trail(order.stop_price is None, price, price)
+def _new_trail(order: Order, price: Decimal) -> TrailState:
+    return TrailState(order.stop_price is None, price, price)
 
 
 class BookMatcher:
@@ -78,7 +88,7 @@ class BookMatcher:
         self._symbols = symbols
         self._books: dict[str, OrderBook] = {}
         self._last: dict[str, Decimal] = {}
-        self._trail: dict[int, _Trail] = {}
+        self._trail: dict[int, TrailState] = {}
         self._triggered: set[int] = set()
         self._pending: dict[int, int] = {}
         self._crossed: dict[int, dict[Decimal, Decimal]] = {}
@@ -88,6 +98,36 @@ class BookMatcher:
 
     def book(self, symbol: str) -> OrderBook | None:
         return self._books.get(symbol)
+
+    def triggered_ids(self) -> frozenset[int]:
+        return frozenset(self._triggered)
+
+    def snapshot(self) -> MatcherState:
+        """The restart state of the orders still open; closed orders need none of it."""
+        open_ids = {o.order_id for o in self._account.open_orders()}
+        return MatcherState(
+            triggered=frozenset(self._triggered),
+            trails={i: t for i, t in self._trail.items() if i in open_ids},
+            crossed={i: dict(c) for i, c in self._crossed.items() if i in open_ids},
+        )
+
+    def restore(self, state: MatcherState, now: int) -> None:
+        """Reset the transient state after a load or a rollback. Trailing peaks and crossing
+        budgets come back from `state`; books, last prices and trade-id memory start empty."""
+        self._triggered = set(state.triggered)
+        self._trail = dict(state.trails)
+        self._crossed = {i: dict(c) for i, c in state.crossed.items()}
+        self._notes = []
+        self._pending = {}
+        self._seen_ids = {}
+        self._seen_order = {}
+        for order in self._account.open_orders():
+            if order.executed_qty > _ZERO:
+                continue
+            if order.type is OrderType.MARKET or (
+                order.order_id in self._triggered and order.type in _MARKET_STOPS
+            ):
+                self._pending[order.order_id] = now
 
     def last_price(self, symbol: str) -> Decimal | None:
         return self._last.get(symbol)
@@ -104,6 +144,12 @@ class BookMatcher:
         elif req.type is OrderType.LIMIT:
             self._taker_limit(order, now)
         return order
+
+    def place_oco(self, above: OrderRequest, below: OrderRequest, now: int) -> tuple[Order, Order]:
+        if above.type is OrderType.LIMIT_MAKER and above.price is not None:
+            self._check_would_take(above, now)
+        ref = self._reference_price(above)
+        return self._account.place_oco(above, below, ref, now)
 
     def cancel(self, order_id: int, now: int) -> Order:
         self._pending.pop(order_id, None)
@@ -249,7 +295,7 @@ class BookMatcher:
             if stop is None:
                 return False
             reached = price >= stop if stop > state.ref else price <= stop
-            self._trail[order.order_id] = _Trail(True, price, state.ref) if reached else state
+            self._trail[order.order_id] = TrailState(True, price, state.ref) if reached else state
             return False
         delta = Decimal(order.trailing_delta or 0) / _BPS
         if order.side is Side.SELL:
@@ -262,7 +308,7 @@ class BookMatcher:
             if price >= level:
                 return True
             extreme = min(state.extreme, price)
-        self._trail[order.order_id] = _Trail(True, extreme, state.ref)
+        self._trail[order.order_id] = TrailState(True, extreme, state.ref)
         return False
 
     def _start_market(self, order: Order, now: int) -> list[Fill]:
@@ -380,7 +426,7 @@ class BookMatcher:
 
     def _take_cap(self, order: Order, price: Decimal) -> Decimal:
         quote = order.orig_quote_order_qty
-        if quote is None or order.side is Side.SELL:
+        if quote is None:
             return self._remaining(order)
         left = quote - order.cummulative_quote_qty
         return round_qty(left / price, self._lot_for(order))

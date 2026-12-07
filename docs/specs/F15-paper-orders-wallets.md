@@ -1,6 +1,6 @@
 # F15 Paper orders and wallets through MCP and REST
 
-Status: todo. Requirements: R17, R18, R19 (and R20 through F14). Depends on F05, F11, F13 and F14.
+Status: **done** (2026-12-08). Requirements: R17, R18, R19 (and R20 through F14). Depends on F05, F11, F13 and F14.
 
 ## Goal
 
@@ -77,8 +77,51 @@ REST: `GET /api/markets`, `GET /api/markets/{symbol}`; `POST /api/orders`, `DELE
 
 ## Progress
 
-- 2026-12-07: spec written.
+- 2026-12-07: spec written. Builder started.
+- 2026-12-07: built, then fix round 1 closed the gaps:
+  - a ticker, the top 20 markets and the last trades in `get_market`;
+  - trailing and crossed state persist (migration 4);
+  - the order limits are tested in backtests;
+  - `matching_paused` is in events and the ledger.
+  974 tests pass, and the network tests pass 5 of 5.
+- The lead wrote `backend/tests/llm/test_trading_scenario.py` (AC8). It checks the orders in the app's database after the run. Its first run exited 0; transcript: [transcripts/F15-trading-2026-12-07.log](transcripts/F15-trading-2026-12-07.log). The model's first stop used a quantity off the step and got an error, then it rounded and placed the stop.
+- 2026-12-08: the tester was restarted after the usage limit. 13 tests pass:
+  - 50 seeded orders over the recording reconcile exactly with the ledger, as do fees and positions;
+  - a restart halfway, and the failing store, leave memory equal to disk;
+  - the wallet rules and person-only top-up and reset hold, percent sizes are correct, and the output limits hold.
+  Findings fixed by the lead:
+  - An OCO pair's shared lock was reported on both legs, so open-order locks summed to 405.20 against 271.08 held. Now it is reported once, on the first open leg, and the tester's check is tightened to an exact sum.
+  - `matching_paused` "from" was the last saved change. `last_seen` is now saved at least every 10 s while orders are open.
+  - The `insufficient_balance` hint now suggests `percent=100`. In the first LLM run, the model needed two retries to size its stop.
+  Accepted: an unknown asset in a transfer reports `insufficient_balance` ("free is 0 FOO"), as Binance does.
+- The rerun still needed two retries: the model copied the exact free amount, which is off the step. So a filled buy's result now ends with `now free: 0.00104895 BTC; to sell all of it use quantity 0.00104 (rounded down to the step) or percent=100`. Third run: 4 calls, no errors, 38 s. Done.
 
 ## Result
 
-_Not finished._
+**Finished:** 2026-12-08.
+
+**How to test it:**
+
+```
+uv run pytest backend/tests/application/test_f15_paper.py backend/tests/application/test_f15_tester.py backend/tests/adapters/test_f15_mcp.py backend/tests/adapters/rest/test_f15_rest.py backend/tests/adapters/rest/test_f15_tester_rest.py
+uv run pytest -m network backend/tests/network                     # live Binance orders, ticker
+uv run pytest -m llm -s backend/tests/llm/test_trading_scenario.py  # the local model trades through MCP
+```
+
+**How it was tested:**
+
+- Builder tests for AC1 to AC9, and 13 tester tests.
+- Money: 50 seeded orders of every kind, replayed over the real recording, reconcile exactly. For each asset the ledger equals free plus locked; ledger fees equal fill commissions; open-order locks sum to the wallet's locked balance; there are no negative balances.
+- Restart halfway: state is identical, including partial fills and a trailing peak, and `matching_paused` is recorded. A store failing on the 12th fill write leaves memory equal to disk.
+- Wallet rules and the person-only top-up and reset (401 without the admin token; no MCP tool). Percent sizes never overspend and leave only dust below one step.
+- Binance limits (200 orders and 5 stops per symbol) are enforced live and in backtests. A SELL MARKET by `quote` walks the bids.
+- Live Binance: a 10 USDT market buy filled at the book; a limit 5% below stayed `NEW` and was cancelled, releasing its exact lock; the ticker and top 20 markets work.
+- AC8: the local qwen3.5:27b bought 50 USDT of BTC, placed a 3% stop for the whole position and reported the wallet and orders. The database confirmed it. The final run took 4 calls and 38 s with no errors. Transcripts: [first run](transcripts/F15-trading-2026-12-07.log), [final run](transcripts/F15-trading-2026-12-08.log).
+- 987 tests pass; ruff and pyright are clean.
+
+**Known limits and notes:**
+
+- The first order on a symbol may wait up to 8 s for the websocket book.
+- Fills are slightly optimistic, as stated in F14.
+- The futures wallet only holds balances and transfers until F25.
+- An unknown asset in a transfer reports `insufficient_balance`.

@@ -1,0 +1,53 @@
+USER: Buy 50 USDT of BTC at market, place a stop-loss 3% below the fill price for the whole position, then show me my wallet and open orders.
+
+CALL 1: place_order {"symbol": "BTCUSDT", "side": "BUY", "type": "MARKET", "quote": "50"}
+
+RESULT 1:
+order 1 FILLED MARKET BUY quote 50 BTCUSDT: filled 0.00105 @ 47380.46 avg, 1 fill, fee 0.00000105 BTC [llm]
+now free: 0.00104895 BTC; to sell all of it use quantity 0.00104 (rounded down to the step) or percent=100
+
+CALL 2: place_order {"symbol": "BTCUSDT", "side": "SELL", "type": "STOP_LOSS", "quantity": "0.00104", "stop": "45959.05"}
+
+RESULT 2:
+order 2 NEW STOP_LOSS SELL 0.00104 BTCUSDT stop 45959.05 (locked 0.00104 BTC) [llm]
+
+CALL 3: get_wallet {"wallet": "spot"}
+
+RESULT 3:
+spot wallet
+total about 9999.97 USDT
+BTC free 0.00000895 locked 0.00104 (about 49.72 USDT)
+USDT free 9950.250517 locked 0 (about 9950.25 USDT)
+
+CALL 4: get_orders {"status": "open"}
+
+RESULT 4:
+order 2 NEW STOP_LOSS SELL 0.00104 BTCUSDT stop 45959.05 (locked 0.00104 BTC) [llm]
+
+ASSISTANT: ## Summary of Actions Completed:
+
+**1. Market Buy Order:**
+- Bought 0.00105 BTC for 50 USDT
+- Average fill price: $47,380.46
+- Fee: 0.00000105 BTC
+
+**2. Stop-Loss Order Placed:**
+- Stop-loss trigger price: $45,959.05 (3% below fill price)
+- Quantity to sell: 0.00104 BTC (entire position rounded down)
+- Status: NEW (pending activation when price drops to stop level)
+
+**Current Wallet Status:**
+- **Total Value:** ~$9,999.97 USDT
+- **BTC:** 
+  - Free: 0.00000895 BTC (~$0.42)
+  - Locked: 0.00104 BTC (~$49.72) - this is your position covered by stop-loss
+- **USDT:** 
+  - Free: $9,950.25
+  - Locked: $0
+
+**Open Orders:**
+- 1 STOP_LOSS order to sell 0.00104 BTC if price drops to $45,959.05
+
+Your stop-loss is now active and will automatically sell your BTC position if the price falls 3% below your entry price of $47,380.46.
+
+elapsed 38 s

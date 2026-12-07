@@ -1,0 +1,379 @@
+"""Paper orders, fills and positions: the use cases behind MCP and REST (U17, U18)."""
+
+import asyncio
+from collections.abc import Callable
+from dataclasses import dataclass
+from decimal import Decimal
+
+from papertrading.application.paper_book import PaperBook
+from papertrading.application.ports import AccountEventRow, StreamState, Ticker
+from papertrading.application.tickers import TickerService
+from papertrading.domain.errors import (
+    no_market_data_error,
+    shape_error,
+    unknown_symbol_error,
+)
+from papertrading.domain.exchange.book import Level, OrderBook, PublicTrade
+from papertrading.domain.exchange.fees import FeeSchedule
+from papertrading.domain.exchange.positions import build_positions
+from papertrading.domain.exchange.rules import qty_for_percent, round_qty
+from papertrading.domain.exchange.symbols import SymbolInfo
+from papertrading.domain.models import (
+    LIMIT_TYPES,
+    Fill,
+    Order,
+    OrderRequest,
+    OrderSource,
+    OrderStatus,
+    OrderType,
+    Side,
+    TimeInForce,
+)
+
+QUOTE_ASSETS = frozenset({"USDT", "USDC", "BUSD", "FDUSD"})
+VALUE_QUOTE = "USDT"
+_ZERO = Decimal("0")
+_HUNDRED = Decimal("100")
+_OPEN = (OrderStatus.NEW, OrderStatus.PARTIALLY_FILLED)
+_BOOK_WAIT_S = 8.0
+_BOOK_POLL_S = 0.1
+
+
+@dataclass(frozen=True, slots=True)
+class PlaceArgs:
+    symbol: str
+    side: Side
+    type: OrderType | None = None
+    quantity: Decimal | None = None
+    quote: Decimal | None = None
+    percent: Decimal | None = None
+    price: Decimal | None = None
+    stop: Decimal | None = None
+    take_profit: Decimal | None = None
+    trailing_bips: int | None = None
+    tif: TimeInForce | None = None
+    source: OrderSource = OrderSource.LLM
+    source_id: str | None = None
+    client_order_id: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class PositionRow:
+    asset: str
+    quantity: Decimal
+    avg_cost: Decimal | None
+    last_price: Decimal | None
+    value: Decimal | None
+    unrealized: Decimal | None
+    realized: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class Cancelled:
+    orders: list[Order]
+    released: dict[str, Decimal]
+
+
+@dataclass(frozen=True, slots=True)
+class MarketView:
+    info: SymbolInfo
+    fees: FeeSchedule
+    last_price: Decimal | None
+    bids: tuple[Level, ...]
+    asks: tuple[Level, ...]
+    has_book: bool
+    stream: StreamState
+    ticker: Ticker | None
+    trades: tuple[PublicTrade, ...]
+
+
+async def _wait_for_book(read: Callable[[], OrderBook | None]) -> OrderBook | None:
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + _BOOK_WAIT_S
+    book = read()
+    while book is None and loop.time() < deadline:
+        await asyncio.sleep(_BOOK_POLL_S)
+        book = read()
+    return book
+
+
+def _needs_tif(order_type: OrderType) -> bool:
+    return order_type in LIMIT_TYPES and order_type is not OrderType.LIMIT_MAKER
+
+
+def _infer_type(args: PlaceArgs) -> OrderType:
+    if args.stop is not None:
+        return OrderType.STOP_LOSS_LIMIT if args.price is not None else OrderType.STOP_LOSS
+    if args.price is not None:
+        return OrderType.LIMIT
+    return OrderType.MARKET
+
+
+class Trading:
+    def __init__(self, book: PaperBook, tickers: TickerService | None = None) -> None:
+        self._book = book
+        self._tickers = tickers
+
+    async def place(self, args: PlaceArgs) -> list[Order]:
+        await self._book.ensure_started()
+        info = self._info(args.symbol)
+        live = self._book.live
+        watching = live.latest_book(args.symbol) is None and live.last_price(args.symbol) is None
+        if watching:
+            await live.watch(args.symbol)
+            await _wait_for_book(lambda: live.latest_book(args.symbol))
+        try:
+            if args.take_profit is not None:
+                return list(await self._place_oco(args, info))
+            order_type = args.type or _infer_type(args)
+            req = self._request(args, info, order_type)
+            return [await live.place(req)]
+        finally:
+            if watching:
+                await live.unwatch(args.symbol)
+
+    async def cancel(self, order_id: int) -> Cancelled:
+        await self._book.ensure_started()
+        return await self._cancel_targets([order_id])
+
+    async def cancel_all(self, symbol: str | None) -> Cancelled:
+        await self._book.ensure_started()
+        targets = [o.order_id for o in self._book.account.open_orders(symbol)]
+        return await self._cancel_targets(targets)
+
+    async def orders(self, status: str, symbol: str | None, limit: int, offset: int) -> list[Order]:
+        await self._book.ensure_started()
+        if status == "history":
+            found = [o for o in self._book.account.history() if _match(o, symbol)]
+        else:
+            found = [o for o in self._book.account.open_orders(symbol)]
+        found.sort(key=lambda o: o.order_id, reverse=True)
+        return found[offset : offset + limit]
+
+    async def fills(self, symbol: str | None, limit: int, offset: int) -> list[Fill]:
+        await self._book.ensure_started()
+        found = [f for f in self._book.account.fills() if symbol is None or f.symbol == symbol]
+        found.reverse()
+        return found[offset : offset + limit]
+
+    async def order(self, order_id: int) -> Order:
+        await self._book.ensure_started()
+        return self._book.account.order(order_id)
+
+    def sellable(self, symbol: str) -> tuple[str, Decimal, Decimal] | None:
+        """The base asset, its free amount, and that amount rounded down to the lot step."""
+        info = self._book.symbols.get(symbol)
+        if info is None:
+            return None
+        free = self._book.wallets.spot.balance(info.base_asset).free
+        return info.base_asset, free, round_qty(free, info.lot_size)
+
+    def lock_of(self, order_id: int) -> tuple[str, Decimal] | None:
+        return self._book.account.lock_of(order_id)
+
+    def fills_of(self, order_id: int) -> list[Fill]:
+        return [f for f in self._book.account.fills() if f.order_id == order_id]
+
+    async def events(self) -> list[AccountEventRow]:
+        await self._book.ensure_started()
+        return self._book.events()
+
+    async def positions(self) -> list[PositionRow]:
+        await self._book.ensure_started()
+        book = self._book
+        states = build_positions(book.account.fills(), book.symbols)
+        rows: list[PositionRow] = []
+        for balance in book.wallets.spot.balances():
+            asset = balance.asset
+            if asset in QUOTE_ASSETS:
+                continue
+            quantity = balance.total
+            state = states.get(asset)
+            avg = state.avg_cost if state is not None and state.avg_cost > _ZERO else None
+            last = self.value_price(asset)
+            value = None if last is None else quantity * last
+            unrealized = None if avg is None or last is None else (last - avg) * quantity
+            realized = _ZERO if state is None else state.realized
+            rows.append(PositionRow(asset, quantity, avg, last, value, unrealized, realized))
+        return rows
+
+    async def listing(self) -> list[str]:
+        await self._book.ensure_started()
+        return sorted(s for s, info in self._book.symbols.items() if info.status == "TRADING")
+
+    async def market(self, symbol: str) -> MarketView:
+        """The filters, fees, last price, 24h ticker, the last 5 public trades (from the stream
+        when it delivered any, else REST) and the top 5 levels per side. Subscribes to the stream
+        for up to 8 s when no book has arrived yet, then releases it again."""
+        await self._book.ensure_started()
+        info = self._info(symbol)
+        live = self._book.live
+        await live.watch(symbol)
+        try:
+            book = await _wait_for_book(lambda: live.latest_book(symbol))
+            state = live.status(symbol).state
+            streamed = tuple(live.recent_trades(symbol))
+        finally:
+            await live.unwatch(symbol)
+        ticker: Ticker | None = None
+        trades = streamed
+        if self._tickers is not None:
+            ticker = await self._tickers.ticker(symbol)
+            if not trades:
+                trades = tuple(await self._tickers.trades(symbol, 5))
+        return MarketView(
+            info=info,
+            fees=self._book.fees.get(symbol, FeeSchedule()),
+            last_price=live.last_price(symbol),
+            bids=book.bids[:5] if book is not None else (),
+            asks=book.asks[:5] if book is not None else (),
+            has_book=book is not None,
+            stream=state,
+            ticker=ticker,
+            trades=trades,
+        )
+
+    async def top_markets(self) -> list[Ticker]:
+        """The top 20 USDT spot markets by 24h quote volume; empty without a ticker source."""
+        if self._tickers is None:
+            return []
+        return await self._tickers.top()
+
+    def value_price(self, asset: str) -> Decimal | None:
+        """The price of one unit of `asset` in USDT, from the last trade of the USDT pair."""
+        if asset == VALUE_QUOTE:
+            return Decimal("1")
+        symbol = f"{asset}{VALUE_QUOTE}"
+        if symbol not in self._book.symbols:
+            return None
+        return self._book.live.last_price(symbol)
+
+    def _info(self, symbol: str) -> SymbolInfo:
+        info = self._book.symbols.get(symbol)
+        if info is None:
+            raise unknown_symbol_error(symbol)
+        return info
+
+    async def _place_oco(self, args: PlaceArgs, info: SymbolInfo) -> tuple[Order, Order]:
+        if args.stop is None:
+            raise shape_error("stop", "an OCO needs both stop and take_profit")
+        if args.side is Side.SELL:
+            above = self._leg(args, info, OrderType.LIMIT_MAKER, price=args.take_profit)
+            below = self._leg(args, info, self._stop_type(args), stop=args.stop, price=args.price)
+        else:
+            above = self._leg(args, info, self._stop_type(args), stop=args.stop, price=args.price)
+            below = self._leg(args, info, OrderType.LIMIT_MAKER, price=args.take_profit)
+        return await self._book.live.place_oco(above, below)
+
+    def _stop_type(self, args: PlaceArgs) -> OrderType:
+        return OrderType.STOP_LOSS_LIMIT if args.price is not None else OrderType.STOP_LOSS
+
+    def _leg(
+        self,
+        args: PlaceArgs,
+        info: SymbolInfo,
+        order_type: OrderType,
+        price: Decimal | None = None,
+        stop: Decimal | None = None,
+    ) -> OrderRequest:
+        quantity = self._quantity(args, info, order_type, price)
+        return OrderRequest(
+            symbol=info.symbol,
+            side=args.side,
+            type=order_type,
+            quantity=quantity,
+            price=price
+            if order_type in LIMIT_TYPES or order_type is OrderType.LIMIT_MAKER
+            else None,
+            stop_price=stop,
+            time_in_force=TimeInForce.GTC if _needs_tif(order_type) else None,
+            source=args.source,
+            source_id=args.source_id,
+        )
+
+    def _request(self, args: PlaceArgs, info: SymbolInfo, order_type: OrderType) -> OrderRequest:
+        if args.trailing_bips is not None and args.stop is None:
+            raise shape_error("trailing_bips", "a trailing stop needs a stop price")
+        tif = args.tif
+        if tif is None and _needs_tif(order_type):
+            tif = TimeInForce.GTC
+        quantity, quote = self._sizes(args, info, order_type)
+        return OrderRequest(
+            symbol=info.symbol,
+            side=args.side,
+            type=order_type,
+            quantity=quantity,
+            quote_order_qty=quote,
+            price=args.price,
+            stop_price=args.stop,
+            trailing_delta=args.trailing_bips,
+            time_in_force=tif,
+            client_order_id=args.client_order_id,
+            source=args.source,
+            source_id=args.source_id,
+        )
+
+    def _quantity(
+        self, args: PlaceArgs, info: SymbolInfo, order_type: OrderType, price: Decimal | None
+    ) -> Decimal | None:
+        if args.percent is None:
+            return args.quantity
+        quantity, _ = self._sizes(args, info, order_type, price)
+        return quantity
+
+    def _sizes(
+        self,
+        args: PlaceArgs,
+        info: SymbolInfo,
+        order_type: OrderType,
+        price: Decimal | None = None,
+    ) -> tuple[Decimal | None, Decimal | None]:
+        if args.percent is None:
+            return args.quantity, args.quote
+        if not (_ZERO <= args.percent <= _HUNDRED):
+            raise shape_error("percent", "percent must be between 0 and 100")
+        ref = self._reference(
+            info.symbol, args.side, args.price if args.price is not None else price
+        )
+        if args.side is Side.BUY:
+            free = self._book.wallets.spot.balance(info.quote_asset).free
+            amount = free * args.percent / _HUNDRED
+            if order_type is OrderType.MARKET:
+                return None, amount
+            return qty_for_percent(args.percent, free, Side.BUY, ref, info), None
+        free = self._book.wallets.spot.balance(info.base_asset).free
+        return qty_for_percent(args.percent, free, Side.SELL, ref, info), None
+
+    def _reference(self, symbol: str, side: Side, price: Decimal | None) -> Decimal:
+        if price is not None:
+            return price
+        book = self._book.live.latest_book(symbol)
+        if book is not None:
+            best = book.best_ask() if side is Side.BUY else book.best_bid()
+            if best is not None:
+                return best
+        last = self._book.live.last_price(symbol)
+        if last is not None:
+            return last
+        raise no_market_data_error(symbol)
+
+    async def _cancel_targets(self, ids: list[int]) -> Cancelled:
+        """Cancel the orders. An OCO leg cancels its sibling too, so a sibling already gone is
+        skipped; a single unknown or closed order raises Binance's error."""
+        account = self._book.account
+        before = account.locked_by_asset()
+        for order_id in ids:
+            if len(ids) == 1 or account.order(order_id).status in _OPEN:
+                await self._book.live.cancel(order_id)
+        canceled = [o for o in (account.order(i) for i in ids) if o.status is OrderStatus.CANCELED]
+        after = account.locked_by_asset()
+        released = {
+            asset: amount - after.get(asset, _ZERO)
+            for asset, amount in before.items()
+            if amount - after.get(asset, _ZERO) > _ZERO
+        }
+        return Cancelled(canceled, released)
+
+
+def _match(order: Order, symbol: str | None) -> bool:
+    return symbol is None or order.symbol == symbol
