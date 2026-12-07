@@ -12,6 +12,9 @@ class EventType(StrEnum):
     ORDER_REJECTED = "ORDER_REJECTED"
     TRADE = "TRADE"
     BALANCE = "BALANCE"
+    BOOK_DEPTH_EXCEEDED = "BOOK_DEPTH_EXCEEDED"
+    NO_MARKET_DATA = "NO_MARKET_DATA"
+    FILL_SKIPPED = "FILL_SKIPPED"
 
 
 @dataclass(frozen=True, slots=True)

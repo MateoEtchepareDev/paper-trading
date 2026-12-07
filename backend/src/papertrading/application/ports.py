@@ -1,8 +1,10 @@
-from collections.abc import Mapping, Sequence
+from collections.abc import AsyncIterator, Mapping, Sequence
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import TYPE_CHECKING, Protocol
 
 from papertrading.domain.engine.step import PortfolioView
+from papertrading.domain.exchange.book import OrderBook, PublicTrade
 from papertrading.domain.exchange.fees import FeeSchedule
 from papertrading.domain.exchange.symbols import SymbolInfo
 from papertrading.domain.models import Candle
@@ -43,6 +45,35 @@ class MarketDataSource(Protocol):
     async def fetch_fees(self) -> dict[str, FeeSchedule]: ...
 
     async def now(self) -> int: ...
+
+
+class StreamState(StrEnum):
+    LIVE = "live"
+    STALE = "stale"
+    RECONNECTING = "reconnecting"
+    UNSUBSCRIBED = "unsubscribed"
+
+
+@dataclass(frozen=True, slots=True)
+class StreamStatus:
+    symbol: str
+    state: StreamState
+    time: int
+
+
+StreamEvent = OrderBook | PublicTrade | StreamStatus
+
+
+class MarketStream(Protocol):
+    """Public order book and trades for subscribed symbols, as one event sequence."""
+
+    async def subscribe(self, symbol: str) -> None: ...
+
+    async def unsubscribe(self, symbol: str) -> None: ...
+
+    def events(self) -> AsyncIterator[StreamEvent]: ...
+
+    async def close(self) -> None: ...
 
 
 class CandleStore(Protocol):

@@ -15,6 +15,7 @@ class ErrorCode(StrEnum):
     FILTER_NOTIONAL = "filter_notional"
     FILTER_MIN_NOTIONAL = "filter_min_notional"
     WOULD_TAKE = "would_take"
+    NO_MARKET_DATA = "no_market_data"
     INSUFFICIENT_BALANCE = "insufficient_balance"
     ORDER_NOT_FOUND = "order_not_found"
     ORDER_NOT_OPEN = "order_not_open"
@@ -139,6 +140,17 @@ def would_take_error(price: Decimal, best_price: Decimal) -> DomainError:
             ),
             location="price",
             binance_code=BINANCE_WOULD_MATCH,
+        )
+    )
+
+
+def no_market_data_error(symbol: str) -> DomainError:
+    return DomainError(
+        ErrorInfo(
+            code=ErrorCode.NO_MARKET_DATA,
+            message="No market data for this symbol yet.",
+            hint=f"{symbol} has no order book or trade yet; wait for the stream and place again",
+            location="symbol",
         )
     )
 
