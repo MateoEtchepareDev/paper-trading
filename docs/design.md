@@ -27,6 +27,12 @@ Status: draft. Follows the light hexagonal architecture in [architecture.md](arc
 | U19  | See and manage wallets | `get_wallet`, `transfer` | `/wallet` | R19 |
 | U20  | Start and stop a preset bot | `start_bot`, `stop_bot` (backtest it with `run_backtest`) | `/bots` | R22 |
 | U21  | Change futures settings: leverage, margin mode, position mode | `set_futures_settings` | `/futures/settings` | R21 |
+| U22  | Read a market briefing | `get_briefing` | GET `/briefing` | R24 |
+| U23  | Start an agent or supervisor session | `start_agent` | POST `/agents` | R23, R25, R27 |
+| U24  | Check a session, its journal and its report | `get_agent` | GET `/agents/{id}`, `/agents/{id}/journal`, `/agents/{id}/report` | R23, R26 |
+| U25  | Pause, resume or stop a session | `stop_agent` | POST `/agents/{id}/stop`, `/pause`, `/resume` | R23, R25 |
+| U26  | Record a decision (external driver) | `log_decision` | POST `/agents/{id}/decisions` | R23, R26 |
+| U27  | Set the model connection and loosen limits (person only) | none | PUT `/settings/model`, `/agents/{id}/limits` | R25, R28 |
 
 The web app uses the REST column (R14).
 
@@ -257,6 +263,7 @@ Python packages also need `__init__.py` files. Web build configuration files com
 | R20 Live fills | `exchange/matcher.py`, `live_matching.py`, `ccxt_stream.py` |
 | R21 Futures | `exchange/futures.py`, `Futures` page |
 | R22 Bots | `domain/bots/`, `bots.py`, `Bots` page |
+| R23 to R28 Agent mode | `domain/agent/` (indicators, briefing, limits), `application/{agents,agent_runner,briefing,journal}.py`, `outbound/model/{openai_compat,anthropic}.py`, `Agents` page. Details in [agent-mode.md](agent-mode.md). |
 
 ## 6. Found while tracing the flows
 
@@ -291,10 +298,13 @@ Python packages also need `__init__.py` files. Web build configuration files com
 5. History, guard, REST.
 6. Live: order book matcher, paper orders from the person and the LLM, wallets, live strategies, recovery, risk stops, events and alerts.
 7. Web app, parity phase 1: Markets, Spot, Wallet, Orders, Alerts, Settings, plus Strategies, Runs, Compare, Live and Data.
+7b. **Agent mode** ([agent-mode.md](agent-mode.md#12-build-plan)): market briefing, then agent sessions with limits and journal (external drivers first), the built-in runner, supervisor mode, evaluation, the Agents page, and the optional n8n integration.
 8. Bots: Spot Grid, DCA, Rebalancing.
 9. Parameter sweeps, bar magnifier, traditional markets.
 10. Parity phase 2: Futures, OTO and OTOCO, take-profit orders, Futures Grid, TWAP and VP, bar replay.
 11. Parity phase 3: Margin, funding arbitrage.
+
+Why agent mode comes here: it reuses everything in steps 2 to 7 (wallets, sub-wallet reservations, the live matcher, risk stops, events, the web shell), and the limits and journal are proven with external drivers before the app calls a model itself.
 
 Why this order: the exchange model is the hardest part to change later, because backtests, live runs, bots and manual trading all use it, so it comes first. The LLM backtest flow is still the success test, so it comes before the web app. Manual trading only needs the live matcher and the Spot page, so it comes right after live.
 
@@ -345,9 +355,10 @@ Each section of the app has its own tools. `get_guide` lists all of them with sh
 | Wallet | `get_wallet`, `transfer` |
 | Bots | `start_bot`, `stop_bot` |
 | Events | `get_events`, `set_alerts` |
+| Agents | `get_briefing`, `start_agent`, `get_agent`, `stop_agent`, `log_decision` |
 
-26 tools. Rules:
+31 tools. `place_order`, `cancel_order` and `get_orders` take an optional `agent_id`, scoped by the agent limits. Rules:
 
 - To change an order, cancel it and place a new one, as on Binance spot.
-- **Only the person**, in the web app, can top up or reset wallets, change the holdout, reset the attempt counter, or change live-run limits. The LLM can read these values but not change them.
+- **Only the person**, in the web app, can top up or reset wallets, change the holdout, reset the attempt counter, change live-run limits, set the model connection, or loosen agent limits. The LLM can read these values but not change them.
 - Every tool returns a short summary first and details on request (principle 4).

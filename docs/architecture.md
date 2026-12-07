@@ -7,18 +7,19 @@ Status: **proposal**, pending approval. See [requirements.md](requirements.md).
 One application (a modular monolith) plus an isolated sandbox, started with Docker Compose.
 
 ```
-   LLM                         Browser
-    | MCP                         | HTTP
-+---v-----------------------------v---------------------+
-| app container                                         |
-|   MCP adapter              REST adapter               |
-|        \                      /                       |
-|          Application services                         |
-|   Engine + Broker | Metrics | Guard | Live runner     |
-|   Sweeps | Alerts and events                          |
-|   Wallets | Orders | Live matching (order book) | Bots  |
-|   Data adapters   | Storage (SQLite, Parquet)         |
-+------------------------+------------------------------+
+   LLM / external driver       Browser        Model endpoint (Ollama, cloud API)
+    | MCP                         | HTTP                ^ HTTP (agent mode only)
++---v-----------------------------v-------------------|------+
+| app container                                       |      |
+|   MCP adapter              REST adapter      Model adapter |
+|        \                      /                  /         |
+|          Application services                              |
+|   Engine + Broker | Metrics | Guard | Live runner          |
+|   Agent runner | Briefing | Agent limits | Journal         |
+|   Sweeps | Alerts and events                               |
+|   Wallets | Orders | Live matching (order book) | Bots     |
+|   Data adapters   | Storage (SQLite, Parquet)              |
++------------------------+-----------------------------------+
                          | local socket on a shared volume
                          | out: one candle   back: orders
 +------------------------v------------------------------+
@@ -34,6 +35,12 @@ One application (a modular monolith) plus an isolated sandbox, started with Dock
 - Live paper orders (manual, LLM or bots) are matched in the app against the live public order book and trades. The sandbox is only used by custom strategies.
 - Cost: one message per candle. Fine for daily and hourly data, possibly slow for years of 1-minute data. Measure early.
 
+**Agent mode** ([agent-mode.md](agent-mode.md)) adds no new container. An agent session is a live run whose decisions come from a model instead of the sandbox:
+- The **agent runner** wakes sessions on candle closes and events. It builds the **briefing** and calls the model through the model adapter, one call at a time per endpoint. It runs a bounded tool loop whose tools call the same application services as MCP.
+- **Agent limits** are a pure domain policy checked in the order path, so they hold for every driver: built-in, n8n, Claude Code or a script.
+- The **journal** is written in the same transaction as the orders a decision places.
+- External drivers use MCP only; the app never depends on them.
+
 ## Design patterns
 
 | Pattern | Use |
@@ -46,7 +53,10 @@ One application (a modular monolith) plus an isolated sandbox, started with Dock
 | Exchange rules as data | Filters, fees, leverage brackets and funding come from market info, not code, so the Binance rules can be updated or swapped. |
 | Adapter per data source | Adding a market does not touch the engine. |
 | Repository | Database access in one place. |
-| State machine | Live runs: starting, running, gap recovery, stopped, failed. |
+| State machine | Live runs: starting, running, gap recovery, stopped, failed. Agent sessions: starting, running (idle or thinking), paused, stopped, failed. |
+| Policy object | Agent limits: one pure check of an order intent against the session's limits and state, returning a code, a hint and the numbers. Used by every driver. |
+| Strategy (pattern) for decision-makers | A live run's decisions come from sandbox code, a model (agent) or a model choosing runs (supervisor). Funds, matching, risk stops and events do not change. |
+| Bounded tool loop | The model gets a fixed tool list scoped to its session, with maximum tool calls and time per wake-up; triggers that arrive while it thinks are merged. |
 
 ## Tech stack
 
@@ -66,6 +76,8 @@ Each choice is compared with two alternatives. "Why ours" is the deciding reason
 | Crypto data | **CCXT, public endpoints, websockets for live order book and trades** | Direct Binance API | Paid providers (Kaiko, CoinAPI) | One interface for over 100 exchanges, free and without API keys. A direct API ties us to one exchange. Paid providers cost money and need accounts, which goes against a local, free setup. |
 | Stock and ETF data | **yfinance to start** | Alpha Vantage | Tiingo | Free, no key, wide coverage. It is unofficial, so it sits behind a replaceable adapter. Check Yahoo's terms. Alpha Vantage's free tier allows very few requests per day. Tiingo needs an account and a key. |
 | Background jobs | **asyncio tasks + a process pool** | Celery + Redis | RQ + Redis | Runs inside the app, with no extra server, enough for one user. Celery and RQ need Redis, another container and more setup. |
+| Model client (agent mode) | **Two small httpx adapters: OpenAI-compatible chat with tools, and Anthropic messages** | Official `openai` and `anthropic` SDKs | LiteLLM | httpx is already a dependency (webhook), and the two APIs cover Ollama, LM Studio, vLLM, OpenRouter and Claude in about 300 lines we control and test with a fake. The SDKs add two dependencies that change often, for a small part of their features. LiteLLM covers every provider but is large, changes fast and brings many dependencies. |
+| Agent orchestration | **Built-in asyncio runner** | n8n workflows | An agent framework (LangGraph) | It reuses the live-run scheduler, recovery and transactions, keeps prompt and context size under our control for a 16k local model, and is tested in CI with a fake model. n8n is great for changing a pipeline visually and is supported as an optional external driver, but it adds a container, a licence that is not open source, and flows that are hard to test. LangGraph adds a framework for a loop of a few dozen lines. |
 | Alerts | **Browser notifications + webhook (httpx)** | Email (SMTP) | Telegram bot | Browser notifications need no setup. A webhook reaches Discord, Slack, Telegram and others through one generic URL. Email needs server credentials. A Telegram bot ties us to one service. |
 | Web | **React, TypeScript, Vite** | Svelte | Server-rendered pages (HTMX + Jinja) | Largest ecosystem, and LLMs write it well. react-i18next covers translation. Vite builds static files that the app serves. Svelte is lighter but has fewer chart and table libraries. HTMX is simple but gets awkward for dense, interactive charts and replay. |
 | Charts | **TradingView Lightweight Charts** | Apache ECharts | Plotly | Made for candles, small and fast with long histories. Free (Apache 2.0) with attribution. ECharts and Plotly are general-purpose, heavier and slower with many candles. It also draws the equity and drawdown charts. The sweep heatmap and the monthly table are plain HTML and CSS. |
@@ -93,6 +105,9 @@ Only the web app is translated and themed. No change to the layers.
 - The same code, data and parameters give the same backtest result.
 - A person can always stop any live run from the web app.
 - Put limits on how many live runs can be active at once.
+- Agent limits are enforced by code in the order path, never by the prompt. Only the person can loosen them.
+- Model API keys stay on the computer, are never returned by the API, and are sent only to their endpoint. Only the briefing, the instructions and the session's own account data go to a model.
+- One model call at a time per endpoint by default, because local GPU servers are often shared.
 
 ## Alternatives not chosen
 

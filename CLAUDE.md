@@ -1,7 +1,7 @@
 ## Project state
 
 - Development follows the loop in `docs/development.md`. Start every session by reading `docs/status.md`, then the spec in progress in `docs/specs/`.
-- Design docs: `docs/requirements.md`, `docs/architecture.md`, `docs/design.md`, `docs/exchange-parity.md`.
+- Design docs: `docs/requirements.md`, `docs/architecture.md`, `docs/design.md`, `docs/exchange-parity.md`, `docs/agent-mode.md`.
 - Local git only, branch `main`, never push. One commit per finished feature.
 
 ## graphify

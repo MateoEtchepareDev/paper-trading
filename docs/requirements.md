@@ -6,6 +6,8 @@ Status: draft. Each requirement will be detailed later.
 
 Ask an LLM for a trading strategy; it writes it, backtests it on this platform, reads the results and improves it. Then it runs on live prices with virtual money.
 
+The LLM can also **trade by itself** (agent mode): it wakes up on live data, reads a compact market briefing, reasons and places orders within hard limits, and every decision goes into a journal. Or it can **supervise** tested strategies, choosing which ones run as the market changes. The app compares the three modes (strategy, agent, supervisor) on the same live market. Design: [agent-mode.md](agent-mode.md).
+
 It is also a practice exchange: the sections, order types and rules match Binance, so a trader who practises here, alone or with their LLM, finds no big difference when moving to Binance. See [exchange-parity.md](exchange-parity.md).
 
 A personal tool: it runs on each trader's own computer, for their own AI.
@@ -22,6 +24,11 @@ A personal tool: it runs on each trader's own computer, for their own AI.
    LLM (Claude, etc.) --> MCP --> REST API --> Backtest engine --> Market data
         ^                                            |
         +------------- results and metrics ----------+
+
+Agent mode:
+   live candles / events --> wake-up --> briefing --> LLM --> orders (within hard limits)
+                                                       |
+                                               decision journal --> forward evaluation
 ```
 
 ## AI-first principles
@@ -35,9 +42,11 @@ The LLM is the main user and can start and stop live paper trading on its own. I
 5. **Fast checks:** validate and dry-run a strategy in seconds.
 6. **Honest reporting:** every attempt is counted and weak results get warnings. Hiding data for validation is the user's choice.
 7. **Memory:** the LLM can read past experiments and what already failed.
-8. **No LLM inside the app:** users bring their own.
+8. **No model bundled:** users bring their own. Strategy mode needs no model connection. Agent mode calls the model endpoint the person configures (local such as Ollama, or a cloud API), or is driven from outside through MCP.
 
 **Success test:** from a clean install, one sentence to the LLM produces a validated backtest without touching code or the web app.
+
+**Agent success test:** one sentence starts an agent session with a budget and limits. For one hour it makes and journals a decision on every wake-up from live data, never breaks a limit, and its report states honestly whether the result means anything.
 
 ## Requirements
 
@@ -65,12 +74,20 @@ The LLM is the main user and can start and stop live paper trading on its own. I
 | R20 | Live order book fills   | Live paper orders fill against the live public order book and trades, not only against closed candles. |
 | R21 | Futures                 | USDⓈ-M perpetuals: leverage, cross or isolated margin, one-way or hedge mode, TP/SL, reduce-only, mark price, funding and liquidation, in backtests and live. |
 | R22 | Preset bots             | Spot Grid, Spot DCA, Rebalancing, then Futures Grid, TWAP and VP, with Binance's settings. Each can be backtested before it starts. |
+| R23 | Agent trading           | The LLM trades by itself on live data in an **agent session**: its own reserved budget, 1 to 3 symbols, a wake timeframe, instructions, and wake-ups on candle closes and on its own events. It uses the same orders, matcher and risk stops as everything else. Driven by the app (built-in runner) or from outside through MCP. Recovers after sleep or restart without catching up missed wake-ups. |
+| R24 | Market briefing         | One compact, deterministic text for the model: price and 24h statistics, trend on several timeframes, common indicators, volume, order book and trades summary, account, position, limits headroom and recent decisions. Within a token budget (default 2,500). Available to every mode through MCP. |
+| R25 | Agent hard limits       | Enforced by the app on every agent order, whatever the model says: symbols, order types, maximum position and order size, orders per hour, time between orders, open orders, price sanity, daily and total loss, fresh data. Repeated failures or limit hits pause the session. Only the person can loosen a limit; a person can always pause or stop any session. |
+| R26 | Decision journal and evaluation | Every wake-up is recorded: what the model saw, its reasoning, actions, orders, tokens and time. Outcomes per decision are filled in later. Sessions are evaluated forward only, with the R5 metrics, R11 significance, buy-and-hold and strategy baselines on the same period, and plain warnings for small samples. Strategy runs, agent and supervisor sessions can be compared together. |
+| R27 | Supervisor mode         | The LLM starts, stops and retunes live strategy runs (R13) from an allowed list of tested strategy versions and parameter ranges, inside its own budget and limits. It never writes or swaps code. |
+| R28 | Model connection        | The person sets the model endpoint: OpenAI-compatible (Ollama, LM Studio, vLLM, OpenRouter and others) or Anthropic, with model, key, timeouts, concurrency and daily call and token caps. The key stays on the computer and is never shown again. External drivers (n8n, Claude Code, scripts) work through MCP without it. |
 
 ## Decisions
 
 1. **Hidden validation data is the user's choice.** Testing many versions on the same history can make one look great by luck. How to deal with that depends on the user. The hidden share is configurable and **defaults to 0%** (off). When it is on, the platform keeps that data hidden from the LLM. The guide must explain this.
 2. **Backtests run until they finish.** The call waits for the result for up to 10 minutes (configurable), then returns the run id while the backtest keeps running.
 3. **Live runs at once:** configurable, depending on the user's hardware.
+4. **Agents are evaluated forward only.** A model may have seen past prices in training, so backtesting an agent on history would leak the future. Agent results come from live paper trading after the session starts (R26).
+5. **The built-in runner is the default agent driver; n8n is optional.** The app enforces limits, budget and journal for every driver. n8n is supported as an external driver with an example workflow, because it makes the pipeline easy to change (news, approvals, notifications), but it is not needed. Reasons in [agent-mode.md](agent-mode.md#do-we-need-n8n).
 
 ## Not in scope for now
 
@@ -79,6 +96,7 @@ The LLM is the main user and can start and stop live paper trading on its own. I
 - COIN-M futures and options
 - User accounts and multi-user support
 - High-frequency or tick-level data
+- Agents trading faster than 1-minute wake-ups, or backtesting agents on history (see decision 4)
 
 ## Open questions
 

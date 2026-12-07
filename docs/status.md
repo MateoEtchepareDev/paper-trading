@@ -1,6 +1,6 @@
 # Feature status
 
-Updated by the lead at the end of each loop (see [development.md](development.md)). Order follows the [build order](design.md#8-build-order).
+Updated by the lead at the end of each loop (see [development.md](development.md)). Order follows the [build order](design.md#8-build-order). Agent mode (F30 to F36, [agent-mode.md](agent-mode.md)) was added on 2026-12-08 and comes after F20, so its numbers are out of sequence.
 
 | # | Feature | Requirements | Status | Spec | Finished |
 |---|---------|--------------|--------|------|----------|
@@ -24,6 +24,13 @@ Updated by the lead at the end of each loop (see [development.md](development.md
 | F18 | Web app setup: React, i18n, themes | R14 | **done** | [F18](specs/F18-web-setup.md) | 2026-12-08 |
 | F19 | Web: Markets, Spot, Wallet, Orders, Alerts, Settings | R14, R17, R18 | in progress | [F19](specs/F19-web-trading-pages.md) | |
 | F20 | Web: Strategies, Runs, Run detail, Compare, Live, Data | R14 | todo | | |
+| F30 | Market briefing (`get_briefing`) | R24 | todo | | |
+| F31 | Agent sessions, hard limits and decision journal (external drivers) | R23, R25, R26 | todo | | |
+| F32 | Built-in agent runner and model connection | R23, R28 | todo | | |
+| F33 | Supervisor mode | R27 | todo | | |
+| F34 | Agent evaluation and comparing the three modes | R26 | todo | | |
+| F35 | Web: Agents | R14, R23, R26 | todo | | |
+| F36 | n8n integration (optional external driver) | R23 | todo | | |
 | F21 | Bots: Spot Grid, DCA, Rebalancing | R22 | todo | | |
 | F22 | Parameter sweeps | R15 | todo | | |
 | F23 | Bar magnifier | R3 | todo | | |
