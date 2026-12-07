@@ -19,7 +19,7 @@ Updated by the lead at the end of each loop (see [development.md](development.md
 | F13 | REST API and host/origin security | R7 | **done** | [F13](specs/F13-rest-api-security.md) | 2026-12-07 |
 | F14 | Live order book stream and matcher | R20 | **done** | [F14](specs/F14-live-book-matcher.md) | 2026-12-07 |
 | F15 | Paper orders and wallets through MCP and REST | R18, R19 | **done** | [F15](specs/F15-paper-orders-wallets.md) | 2026-12-08 |
-| F16 | Live strategies, recovery and risk stops | R13 | todo | | |
+| F16 | Live strategies, recovery and risk stops | R13 | in progress | [F16](specs/F16-live-strategies.md) | |
 | F17 | Events and alerts | R16 | todo | | |
 | F18 | Web app setup: React, i18n, themes | R14 | todo | | |
 | F19 | Web: Markets, Spot, Wallet, Orders, Alerts, Settings | R14, R17, R18 | todo | | |
