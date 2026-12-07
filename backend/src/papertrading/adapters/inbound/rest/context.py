@@ -1,0 +1,28 @@
+"""What the REST routes receive: the wired services and the use cases built over them."""
+
+from dataclasses import dataclass
+from typing import Annotated
+
+from fastapi import Depends, Request
+
+from papertrading.application.guard import GuardService
+from papertrading.application.runs import CompareRuns, ListRuns
+from papertrading.application.validate_holdout import ValidateOnHoldout
+from papertrading.services import Services
+
+
+@dataclass(frozen=True)
+class ApiContext:
+    services: Services
+    guard: GuardService
+    list_runs: ListRuns
+    compare: CompareRuns
+    holdout: ValidateOnHoldout
+
+
+def get_api(request: Request) -> ApiContext:
+    api: ApiContext = request.app.state.api
+    return api
+
+
+ApiDep = Annotated[ApiContext, Depends(get_api)]

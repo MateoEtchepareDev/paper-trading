@@ -8,7 +8,13 @@ from decimal import Decimal
 
 from papertrading.application.guard import GuardService
 from papertrading.application.market_data import MarketDataService
-from papertrading.application.ports import TIMEFRAME_MS, SandboxPort, StrategyStore
+from papertrading.application.ports import (
+    TIMEFRAME_MS,
+    SandboxPort,
+    StrategyStore,
+    StrategySummary,
+    StrategyVersion,
+)
 from papertrading.application.run_backtest import drive
 from papertrading.application.runs import code_hash, invalid_request
 from papertrading.domain.engine.settings import BacktestSettings
@@ -154,6 +160,14 @@ class ResolvedStrategy:
     code: str
 
 
+@dataclass(frozen=True)
+class StrategyDetail:
+    version: StrategyVersion
+    code: str
+    params: Mapping[str, object]
+    warmup: int
+
+
 class StrategyService:
     """Saves named strategy versions and resolves "name" or "name@v" to code."""
 
@@ -171,15 +185,38 @@ class StrategyService:
         self._clock = clock
         self._probe_symbol = probe_symbol
 
-    async def save(self, name: str, code: str, note: str | None = None) -> SaveResult:
-        validate_name(name)
+    async def _probe(self, code: str) -> tuple[dict[str, object], int]:
         info = await self._market.symbol_info(self._probe_symbol)
         session = await self._sandbox.open(code, {}, info, 0, [], {})
         try:
-            params = dict(session.params)
-            warmup = session.warmup
+            return dict(session.params), session.warmup
         finally:
             await session.close()
+
+    async def summaries(self) -> list[StrategySummary]:
+        return await asyncio.to_thread(self._store.list)
+
+    async def versions(self, name: str) -> list[StrategyVersion]:
+        validate_name(name)
+        found = await asyncio.to_thread(self._store.versions, name)
+        if not found:
+            raise _not_found(name)
+        return found
+
+    async def detail(self, name: str, version: int) -> StrategyDetail:
+        validate_name(name)
+        found = await asyncio.to_thread(self._store.get, name, version)
+        if found is None:
+            raise _not_found(f"{name}@{version}")
+        code = await asyncio.to_thread(self._store.code_get, found.code_hash)
+        if code is None:
+            raise _missing_code(f"{name}@{version}")
+        params, warmup = await self._probe(code)
+        return StrategyDetail(found, code, params, warmup)
+
+    async def save(self, name: str, code: str, note: str | None = None) -> SaveResult:
+        validate_name(name)
+        params, warmup = await self._probe(code)
         digest = code_hash(code)
         latest = await asyncio.to_thread(self._store.get, name, None)
         if latest is not None and latest.code_hash == digest:
@@ -192,21 +229,29 @@ class StrategyService:
         parsed = parse_ref(ref)
         found = await asyncio.to_thread(self._store.get, parsed.name, parsed.version)
         if found is None:
-            raise DomainError(
-                ErrorInfo(
-                    code="strategy_not_found",
-                    message=f"No strategy {ref}.",
-                    hint="save it with save_strategy first, or use the name without @version",
-                    location="strategy",
-                )
-            )
+            raise _not_found(ref)
         code = await asyncio.to_thread(self._store.code_get, found.code_hash)
         if code is None:
-            raise DomainError(
-                ErrorInfo(
-                    code="internal_error",
-                    message=f"The code of {ref} is missing from the store.",
-                    hint="save the strategy again",
-                )
-            )
+            raise _missing_code(ref)
         return ResolvedStrategy(found.name, found.version, code)
+
+
+def _not_found(ref: str) -> DomainError:
+    return DomainError(
+        ErrorInfo(
+            code="strategy_not_found",
+            message=f"No strategy {ref}.",
+            hint="save it with save_strategy first, or use the name without @version",
+            location="strategy",
+        )
+    )
+
+
+def _missing_code(ref: str) -> DomainError:
+    return DomainError(
+        ErrorInfo(
+            code="internal_error",
+            message=f"The code of {ref} is missing from the store.",
+            hint="save the strategy again",
+        )
+    )

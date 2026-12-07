@@ -5,7 +5,6 @@ import time
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import asdict
-from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -49,6 +48,7 @@ from papertrading.application.runs import (
     run_not_found,
 )
 from papertrading.application.strategies import StrategyService, ValidateStrategy
+from papertrading.application.times import parse_time
 from papertrading.application.validate_holdout import ValidateOnHoldout
 from papertrading.domain.errors import DomainError, ErrorInfo
 
@@ -92,24 +92,6 @@ def reports_failures(
             return _failure(failure.info)
 
     return wrapper
-
-
-def parse_time(value: str | int, name: str) -> int:
-    """Milliseconds since the epoch, from an int or a string of digits or an ISO date (UTC)."""
-    if isinstance(value, int):
-        return value
-    text = value.strip()
-    if text.isdigit():
-        return int(text)
-    try:
-        parsed = datetime.fromisoformat(text)
-    except ValueError:
-        raise invalid_request(
-            name, "use an ISO date such as 2026-01-31 or milliseconds since the epoch"
-        ) from None
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=UTC)
-    return int(parsed.timestamp() * 1000)
 
 
 def _text(text: str, structured: dict[str, Any] | None = None) -> CallToolResult:

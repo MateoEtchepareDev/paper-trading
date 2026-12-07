@@ -1,13 +1,23 @@
+"""Wiring: builds the services from settings, mounts the REST API and /mcp behind the host and
+origin guard, and logs the admin link at startup."""
+
+import logging
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
 
 from fastapi import FastAPI
 
 from papertrading import __version__
 from papertrading.adapters.inbound.mcp.server import build_mcp_server
 from papertrading.adapters.inbound.mcp.tools import BacktestTools
+from papertrading.adapters.inbound.rest.app import API_PREFIX, install_api
+from papertrading.adapters.inbound.rest.security import (
+    HostOriginGuard,
+    allowed_names,
+    mcp_transport_security,
+)
+from papertrading.adapters.outbound.admin_token import load_or_create_admin_token
 from papertrading.adapters.outbound.guide_files import load_examples, load_guide
 from papertrading.adapters.outbound.market_data.ccxt_source import CcxtBinanceSource
 from papertrading.adapters.outbound.sandbox.session import SandboxPortAdapter
@@ -21,26 +31,14 @@ from papertrading.application.get_guide import GetGuide
 from papertrading.application.guard import GuardService
 from papertrading.application.jobs import JobRunner
 from papertrading.application.market_data import MarketDataService
-from papertrading.application.ports import SandboxPort
 from papertrading.application.run_backtest import RunBacktest
 from papertrading.application.runs import RunRegistry
 from papertrading.application.strategies import StrategyService, ValidateStrategy
 from papertrading.config import Settings, get_settings
+from papertrading.services import Services
 from pt_protocol.address import parse_address
 
-
-@dataclass(frozen=True)
-class Services:
-    market: MarketDataService
-    sandbox: SandboxPort
-    registry: RunRegistry
-    jobs: JobRunner
-    guide: GetGuide
-    validate: ValidateStrategy
-    backtests: RunBacktest
-    strategies: StrategyService
-    max_wait_s: float
-    guard: GuardService | None = None
+logger = logging.getLogger("papertrading")
 
 
 def _now_ms() -> int:
@@ -61,6 +59,7 @@ def build_services(settings: Settings) -> Services:
     guard = GuardService(
         SqliteGuardStore(db), market, clock, initial_holdout_pct=settings.holdout_pct
     )
+    token = load_or_create_admin_token(settings.data_dir)
     return Services(
         market=market,
         sandbox=sandbox,
@@ -72,6 +71,10 @@ def build_services(settings: Settings) -> Services:
         strategies=StrategyService(SqliteStrategyStore(db), sandbox, market, clock),
         max_wait_s=float(settings.backtest_max_wait_s),
         guard=guard,
+        max_live_runs=settings.max_live_runs,
+        admin_token=token,
+        allowed_hosts=tuple(settings.allowed_hosts),
+        open_url=f"http://127.0.0.1:{settings.port}/?token={token}",
     )
 
 
@@ -91,21 +94,33 @@ def build_tools(services: Services) -> BacktestTools:
 
 def create_app(services: Services | None = None) -> FastAPI:
     deps = services if services is not None else build_services(get_settings())
-    mcp_server = build_mcp_server(build_tools(deps))
+    names = allowed_names(deps.allowed_hosts)
+    mcp_server = build_mcp_server(build_tools(deps), mcp_transport_security(names))
     mcp_app = mcp_server.streamable_http_app()
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         await deps.registry.recover()
+        if deps.open_url is not None:
+            logger.info("Open the app: %s", deps.open_url)
         async with mcp_server.session_manager.run():
             yield
 
-    app = FastAPI(title="Paper Trading", version=__version__, lifespan=lifespan)
+    app = FastAPI(
+        title="Paper Trading",
+        version=__version__,
+        lifespan=lifespan,
+        openapi_url=f"{API_PREFIX}/openapi.json",
+        docs_url=f"{API_PREFIX}/docs",
+        redoc_url=None,
+    )
     app.state.services = deps
 
     @app.get("/health")
     def health() -> dict[str, str]:
         return {"status": "ok", "version": __version__}
 
+    install_api(app, deps)
     app.mount("/mcp", mcp_app)
+    app.add_middleware(HostOriginGuard, names=names)
     return app

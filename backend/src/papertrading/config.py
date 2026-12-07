@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     sandbox_address: str = "unix:/run/pt/sandbox.sock"
     # Initial holdout share, used only until the person changes it in the database.
     holdout_pct: float = Field(default=0.0, ge=0.0, lt=100.0)
+    # Host names (no port) the app accepts besides localhost, 127.0.0.1 and [::1].
+    allowed_hosts: list[str] = Field(default_factory=list[str])
 
 
 @cache

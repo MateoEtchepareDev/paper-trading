@@ -47,6 +47,10 @@ class SqliteStrategyStore:
             )
         return _version(dict(rows[0])) if rows else None
 
+    def versions(self, name: str) -> list[StrategyVersion]:
+        rows = self._db.query("SELECT * FROM strategies WHERE name = ? ORDER BY version", (name,))
+        return [_version(dict(row)) for row in rows]
+
     def list(self) -> list[StrategySummary]:
         rows = self._db.query(
             "SELECT name, MAX(version) AS latest, COUNT(*) AS versions, "

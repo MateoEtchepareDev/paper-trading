@@ -85,6 +85,9 @@ class MemoryStrategyStore:
             return versions[-1]
         return versions[version - 1] if 1 <= version <= len(versions) else None
 
+    def versions(self, name: str) -> list[StrategyVersion]:
+        return list(self._versions.get(name, []))
+
     def list(self) -> list[StrategySummary]:
         return [
             StrategySummary(name, versions[-1].version, len(versions), versions[-1].saved_at)
