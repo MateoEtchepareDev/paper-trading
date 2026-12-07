@@ -382,21 +382,6 @@ NOT_ALLOWED = [
     pytest.param(
         lambda: OrderRequest(
             symbol="BTCUSDT",
-            side=Side.SELL,
-            type=OrderType.TAKE_PROFIT_LIMIT,
-            quantity=QTY,
-            price=PRICE,
-            time_in_force=TimeInForce.GTC,
-            stop_price=STOP,
-            trailing_delta=TRAIL,
-        ),
-        "trailing_delta",
-        -1106,
-        id="take-profit-limit-stop-and-trailing",
-    ),
-    pytest.param(
-        lambda: OrderRequest(
-            symbol="BTCUSDT",
             side=Side.BUY,
             type=OrderType.LIMIT,
             quantity=QTY,
@@ -601,3 +586,19 @@ def test_float_amounts_are_rejected_with_shape_error() -> None:
             time_in_force=TimeInForce.GTC,
         )
     assert err.value.info.code == ErrorCode.ORDER_SHAPE
+
+
+def test_trailing_stop_with_activation_price_is_allowed() -> None:
+    """Binance spot accepts stopPrice together with trailingDelta (activation price)."""
+    req = OrderRequest(
+        "BTCUSDT",
+        Side.SELL,
+        OrderType.STOP_LOSS_LIMIT,
+        quantity=Decimal("0.1"),
+        price=Decimal("64000"),
+        stop_price=Decimal("65000"),
+        trailing_delta=100,
+        time_in_force=TimeInForce.GTC,
+    )
+    assert req.stop_price == Decimal("65000")
+    assert req.trailing_delta == 100

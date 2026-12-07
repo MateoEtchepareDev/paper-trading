@@ -9,7 +9,7 @@ Updated by the lead at the end of each loop (see [development.md](development.md
 | F03 | Domain models, typed errors, exchange rules and fees (spot) | R3, R4, R9, R17 | **done** | [F03](specs/F03-domain-models-rules.md) | 2026-12-07 |
 | F04 | _Merged into F03_ | | — | | |
 | F05 | Account: order lifecycle, wallets, reservations (spot) | R4, R17, R19 | **done** | [F05](specs/F05-account-wallet.md) | 2026-12-07 |
-| F06 | Candle matcher and engine (backtest loop) | R3, R4 | in progress | [F06](specs/F06-candle-matcher-engine.md) | |
+| F06 | Candle matcher and engine (backtest loop) | R3, R4 | **done** | [F06](specs/F06-candle-matcher-engine.md) | 2026-12-07 |
 | F07 | Metrics | R5 | **done** | [F07](specs/F07-metrics.md) | 2026-12-07 |
 | F08 | Market data: CCXT and Parquet store | R1, R17 | **done** | [F08](specs/F08-market-data.md) | 2026-12-07 |
 | F09 | Strategy SDK, sandbox runner and strategy guide | R2, R9, R10 | in progress | [F09](specs/F09-strategy-sdk-runner.md) | |
@@ -44,3 +44,4 @@ Each entry: date, how to test it, how it was tested, known limits.
 - **F07 Metrics** (2026-12-07): `uv run pytest backend/tests/domain/metrics`. 75 tests, with NumPy cross-checks to 1e-9 on 1,000 realistic candles. Base-asset fee fix. [Details](specs/F07-metrics.md#result).
 - **F05 Account and wallets** (2026-12-07): `uv run pytest backend/tests/domain/test_account.py backend/tests/domain/test_wallet.py backend/tests/domain/test_f05_tester.py`. 153 tests; the OCO full-fill bug and the quote-buy gap were fixed in round 1. [Details](specs/F05-account-wallet.md#result).
 - **F08 Market data** (2026-12-07): `uv run pytest -m network` for real Binance downloads. 63 tests; 240/0/48 candle download checks against the live API. [Details](specs/F08-market-data.md#result).
+- **F06 Candle matcher and engine** (2026-12-07): `uv run pytest backend/tests/domain/test_candle_matcher.py backend/tests/domain/test_engine.py backend/tests/domain/test_f06_tester.py`. 69 tests with hand-worked fills; stop-limit and OCO-intent fixes in round 1. [Details](specs/F06-candle-matcher-engine.md#result).

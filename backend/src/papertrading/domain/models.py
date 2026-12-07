@@ -215,5 +215,3 @@ def _check_market_quantity(present: dict[str, bool]) -> None:
 def _check_stop_trigger(order_type: OrderType, present: dict[str, bool]) -> None:
     if not (present["stop_price"] or present["trailing_delta"]):
         raise shape_error("stop_price", f"{order_type} needs stop_price or trailing_delta")
-    if present["stop_price"] and present["trailing_delta"]:
-        raise not_required_error("trailing_delta", "use stop_price or trailing_delta, not both")
