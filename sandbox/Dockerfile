@@ -7,6 +7,11 @@ ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
     PYTHONUNBUFFERED=1
 
+RUN groupadd --gid 10001 pt \
+    && useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin pt \
+    && mkdir -p /run/pt \
+    && chown 10001:10001 /run/pt
+
 WORKDIR /app
 
 COPY pyproject.toml uv.lock .python-version ./
@@ -20,4 +25,6 @@ RUN uv sync --frozen --no-dev --package pt_sandbox
 
 ENV PATH="/app/.venv/bin:$PATH"
 
-CMD ["python", "-c", "import time; time.sleep(1e9)"]
+USER 10001:10001
+
+CMD ["python", "-m", "pt_sandbox", "--listen", "unix:/run/pt/sandbox.sock"]

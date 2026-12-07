@@ -6,6 +6,7 @@ services:
     environment:
       PT_HOST: 0.0.0.0
       PT_DATA_DIR: /data
+      PT_SANDBOX_ADDRESS: unix:/run/pt/sandbox.sock
     ports:
       - "127.0.0.1:8710:8710"
     volumes:
@@ -18,11 +19,17 @@ services:
       dockerfile: sandbox/Dockerfile
     network_mode: none
     read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
     mem_limit: 1g
     cpus: 1
+    tmpfs:
+      - /tmp:size=16m
     volumes:
       - ptsock:/run/pt
-    command: ["python", "-c", "import time; time.sleep(1e9)"]
+    command: ["python", "-m", "pt_sandbox", "--listen", "unix:/run/pt/sandbox.sock"]
 
 volumes:
   ptdata:

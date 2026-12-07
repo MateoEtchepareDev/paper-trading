@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     max_live_runs: int = 3
     llm_url: str = "http://10.1.1.52:11434"
     llm_model: str = "qwen3.5:27b"
+    sandbox_address: str = "unix:/run/pt/sandbox.sock"
 
 
 @cache

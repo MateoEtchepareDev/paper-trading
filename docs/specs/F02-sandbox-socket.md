@@ -1,6 +1,6 @@
 # F02 Sandbox socket and speed prototype
 
-Status: todo. Requirements: R10. Build order step 1: prove the riskiest part of the architecture first.
+Status: **done** (2026-12-07). Requirements: R10. Build order step 1: prove the riskiest part of the architecture first.
 
 ## Goal
 
@@ -84,8 +84,34 @@ Unit tests for AC1–AC3. The benchmark for AC4. A `docker`-marked test that run
 
 ## Progress
 
-- 2026-12-07: spec written.
+- 2026-12-07: spec written. Hardening added after F01 review. Builder started (tasks 1 and 2 in one builder).
 
 ## Result
 
-_Not finished._
+**Finished:** 2026-12-07.
+
+**Speed:** 3,313 to 3,533 candles per second over the Unix socket in Docker, and about 5,250 over TCP on the host (20,000 candles, echo strategy). The 2,000 target is met, so the one-message-per-candle design stays.
+
+**How to test it:**
+
+```
+uv run pytest protocol/tests sandbox/tests backend/tests/adapters
+uv run pytest -m docker            # builds and starts the stack, ~35 s
+uv run python -m pt_sandbox --listen tcp:127.0.0.1:8711 &
+uv run python scripts/bench_sandbox.py --address tcp:127.0.0.1:8711 --candles 20000
+MSYS_NO_PATHCONV=1 docker compose exec -T app python /app/scripts/bench_sandbox.py --address unix:/run/pt/sandbox.sock --candles 20000
+```
+
+**How it was tested:**
+
+- 44 unit tests (protocol, framing, address, server, client) and 3 Docker tests (benchmark over the Unix socket, no internet from the sandbox, non-root user with a read-only filesystem).
+- The tester repeated by hand: a candle before load, a disconnect mid-session, a 9 MiB frame header, and the benchmark on the host and in Docker. `docker inspect` showed CapDrop ALL, no-new-privileges, PidsLimit 128, read-only root, network none, 1 GiB and uid 10001.
+- The tester found that a malformed candle (`"o": null`) dropped the session without an error frame. The lead fixed it (`protocol_order: malformed message`), added regression tests for it and for oversize frames at the server level, and made the Docker assertions check the real cause (`Network is unreachable`, `Read-only file system`).
+
+**Known limits and notes:**
+
+- Extra error code `protocol_frame` for oversize or invalid frames. After `strategy_unknown` the server closes the connection.
+- The socket is mode 0666 on a volume shared only by the two containers.
+- The F02 order format (`{"side": "buy", "type": "market", "size": 1}`) is a placeholder. F09 replaces it with the F06 intents (`OrderRequest` fields).
+- F09 must run strategy code as a different user from the sandbox server.
+- In Git Bash, use `MSYS_NO_PATHCONV=1` for manual `docker compose exec` commands.

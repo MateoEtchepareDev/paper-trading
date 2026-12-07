@@ -34,3 +34,11 @@ def test_get_settings_is_cached(monkeypatch: pytest.MonkeyPatch) -> None:
 
     assert get_settings() is first
     assert first.port == 9124
+
+
+def test_sandbox_address_default_and_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    from papertrading.config import Settings
+
+    assert Settings().sandbox_address == "unix:/run/pt/sandbox.sock"
+    monkeypatch.setenv("PT_SANDBOX_ADDRESS", "tcp:127.0.0.1:8711")
+    assert Settings().sandbox_address == "tcp:127.0.0.1:8711"

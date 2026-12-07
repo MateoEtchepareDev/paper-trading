@@ -46,7 +46,7 @@ extraPaths = ["backend/src", "sandbox/src", "protocol/src"]
 strict = ["backend/src/papertrading/domain"]
 
 [tool.pytest.ini_options]
-testpaths = ["backend/tests"]
+testpaths = ["backend/tests", "sandbox/tests", "protocol/tests"]
 addopts = ["--strict-markers", "-m", "not network and not llm and not docker"]
 markers = [
     "network: needs internet access (Binance, Yahoo); not run by default",
