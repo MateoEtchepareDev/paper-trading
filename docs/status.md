@@ -20,7 +20,7 @@ Updated by the lead at the end of each loop (see [development.md](development.md
 | F14 | Live order book stream and matcher | R20 | **done** | [F14](specs/F14-live-book-matcher.md) | 2026-12-07 |
 | F15 | Paper orders and wallets through MCP and REST | R18, R19 | **done** | [F15](specs/F15-paper-orders-wallets.md) | 2026-12-08 |
 | F16 | Live strategies, recovery and risk stops | R13 | **done** | [F16](specs/F16-live-strategies.md) | 2026-12-08 |
-| F17 | Events and alerts | R16 | todo | | |
+| F17 | Events and alerts | R16 | in progress | [F17](specs/F17-events-alerts.md) | |
 | F18 | Web app setup: React, i18n, themes | R14 | todo | | |
 | F19 | Web: Markets, Spot, Wallet, Orders, Alerts, Settings | R14, R17, R18 | todo | | |
 | F20 | Web: Strategies, Runs, Run detail, Compare, Live, Data | R14 | todo | | |
