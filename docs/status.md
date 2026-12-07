@@ -21,7 +21,7 @@ Updated by the lead at the end of each loop (see [development.md](development.md
 | F15 | Paper orders and wallets through MCP and REST | R18, R19 | **done** | [F15](specs/F15-paper-orders-wallets.md) | 2026-12-08 |
 | F16 | Live strategies, recovery and risk stops | R13 | **done** | [F16](specs/F16-live-strategies.md) | 2026-12-08 |
 | F17 | Events and alerts | R16 | **done** | [F17](specs/F17-events-alerts.md) | 2026-12-08 |
-| F18 | Web app setup: React, i18n, themes | R14 | todo | | |
+| F18 | Web app setup: React, i18n, themes | R14 | in progress | [F18](specs/F18-web-setup.md) | |
 | F19 | Web: Markets, Spot, Wallet, Orders, Alerts, Settings | R14, R17, R18 | todo | | |
 | F20 | Web: Strategies, Runs, Run detail, Compare, Live, Data | R14 | todo | | |
 | F21 | Bots: Spot Grid, DCA, Rebalancing | R22 | todo | | |
