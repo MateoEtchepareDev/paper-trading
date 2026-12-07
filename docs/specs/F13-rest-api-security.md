@@ -113,7 +113,7 @@ uv run python -m papertrading      # then open the "Open the app" link from the 
   - Malformed JSON, a 10 MB body, negative offsets, huge limits, path traversal and SQL in ids: no 500, no traceback.
 - A real server: the checks work outside the test client. The token is in exactly one startup log line, and redacted in the access log.
 - LLM regression passed (95 s). Transcript: [transcripts/F13-regression-2026-12-07.log](transcripts/F13-regression-2026-12-07.log).
-- 865 tests pass; ruff and pyright are clean.
+- 864 tests pass; ruff and pyright are clean.
 
 **Known limits and notes:**
 
