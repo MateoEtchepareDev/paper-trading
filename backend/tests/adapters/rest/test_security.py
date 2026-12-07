@@ -158,12 +158,19 @@ def test_open_link_sets_a_strict_http_only_cookie_and_unlocks(client: TestClient
 
 def test_open_link_with_a_wrong_token_is_401(client: TestClient) -> None:
     response = client.get("/?token=wrong", follow_redirects=False)
-    assert response.status_code == 401
+    # API only: 401. With the web app built (F18): back to the shell, marked invalid, no cookie.
+    assert (response.status_code, response.headers.get("location")) in (
+        (401, None),
+        (303, "/?admin=invalid"),
+    )
     assert "set-cookie" not in response.headers
 
 
-def test_root_page_does_not_show_the_token(client: TestClient) -> None:
-    response = client.get("/")
+def test_root_page_does_not_show_the_token(tmp_path: Path) -> None:
+    services = make_services(tmp_path / "db.sqlite")
+    app = create_app(services, web_dist=tmp_path / "no-web")
+    with TestClient(app, base_url=BASE_URL) as root_client:
+        response = root_client.get("/")
     assert response.status_code == 200
     assert ADMIN_TOKEN not in response.text
     assert "/api/docs" in response.text

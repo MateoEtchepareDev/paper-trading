@@ -1,0 +1,107 @@
+{
+  "app": {
+    "name": "Paper Trading",
+    "logo": "PT",
+    "skip": "Skip to content"
+  },
+  "nav": {
+    "label": "Main navigation",
+    "markets": "Markets",
+    "spot": "Spot",
+    "wallet": "Wallet",
+    "orders": "Orders",
+    "alerts": "Alerts",
+    "strategies": "Strategies",
+    "runs": "Runs",
+    "compare": "Compare",
+    "live": "Live",
+    "data": "Data",
+    "settings": "Settings",
+    "futures": "Futures",
+    "bots": "Bots",
+    "later": "later"
+  },
+  "top": {
+    "label": "Status"
+  },
+  "stream": {
+    "connecting": "Connecting",
+    "open": "Live feed on",
+    "reconnecting": "Reconnecting"
+  },
+  "theme": {
+    "label": "Theme",
+    "light": "Light",
+    "dark": "Dark",
+    "button": "Theme: {{theme}}"
+  },
+  "language": {
+    "label": "Language",
+    "en": "English",
+    "es": "Español"
+  },
+  "admin": {
+    "yes": "Admin",
+    "no": "Not admin",
+    "required": "Open the startup link to use admin controls.",
+    "invalid": "The admin link was not valid."
+  },
+  "placeholder": {
+    "body": "This section is built in a later step."
+  },
+  "notFound": {
+    "title": "Page not found",
+    "body": "There is no page at this address."
+  },
+  "settings": {
+    "title": "Settings",
+    "notifications": {
+      "label": "Browser notifications",
+      "hint": "Show a notification for the events your alert rule pushes.",
+      "unsupported": "This browser does not support notifications.",
+      "denied": "Blocked in the browser settings."
+    },
+    "adminAction": "Change holdout"
+  },
+  "notify": {
+    "title": "Paper Trading: {{kind}}"
+  },
+  "events": {
+    "latest": "Latest event: {{event}}",
+    "none": "No events yet",
+    "order_filled": "Order filled",
+    "order_partially_filled": "Order partly filled",
+    "order_canceled": "Order canceled",
+    "order_expired": "Order expired",
+    "order_rejected": "Order rejected",
+    "risk_stop": "Risk stop",
+    "run_started": "Run started",
+    "run_stopped": "Run stopped",
+    "run_failed": "Run failed",
+    "gap": "Events missed",
+    "matching_paused": "Matching paused",
+    "stream_stale": "Market stream stale",
+    "stream_recovered": "Market stream recovered",
+    "price_alert": "Price alert",
+    "webhook_failed": "Webhook failed"
+  },
+  "errors": {
+    "unknown": "Something went wrong.",
+    "admin_required": "This needs the admin token.",
+    "invalid_request": "The request is not valid.",
+    "not_found": "Not found.",
+    "host_not_allowed": "This address is not allowed.",
+    "origin_not_allowed": "This site is not allowed.",
+    "sandbox_unavailable": "The strategy sandbox is not running.",
+    "data_unavailable": "Market data is not available.",
+    "trading_unavailable": "Paper trading is not available.",
+    "http_error": "The request failed.",
+    "network": "The server cannot be reached."
+  },
+  "errorDetails": {
+    "hint": "Hint"
+  },
+  "common": {
+    "loading": "Loading…"
+  }
+}

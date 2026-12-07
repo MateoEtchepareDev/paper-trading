@@ -5,6 +5,7 @@ import logging
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 
@@ -20,6 +21,7 @@ from papertrading.adapters.inbound.rest.security import (
     allowed_names,
     mcp_transport_security,
 )
+from papertrading.adapters.inbound.rest.static import default_web_dist, install_web, served_root
 from papertrading.adapters.outbound.admin_token import load_or_create_admin_token
 from papertrading.adapters.outbound.guide_files import load_examples, load_guide
 from papertrading.adapters.outbound.market_data.ccxt_source import CcxtBinanceSource
@@ -172,7 +174,7 @@ def build_tools(services: Services) -> BacktestTools:
     )
 
 
-def create_app(services: Services | None = None) -> FastAPI:
+def create_app(services: Services | None = None, web_dist: Path | None = None) -> FastAPI:
     deps = services if services is not None else build_services(get_settings())
     names = allowed_names(deps.allowed_hosts)
     mcp_server = build_mcp_server(
@@ -223,5 +225,6 @@ def create_app(services: Services | None = None) -> FastAPI:
 
     install_api(app, deps)
     app.mount("/mcp", mcp_app)
+    install_web(app, served_root(web_dist or default_web_dist()))
     app.add_middleware(HostOriginGuard, names=names)
     return app

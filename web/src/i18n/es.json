@@ -1,0 +1,107 @@
+{
+  "app": {
+    "name": "Paper Trading",
+    "logo": "PT",
+    "skip": "Ir al contenido"
+  },
+  "nav": {
+    "label": "Navegación principal",
+    "markets": "Mercados",
+    "spot": "Spot",
+    "wallet": "Cartera",
+    "orders": "Órdenes",
+    "alerts": "Alertas",
+    "strategies": "Estrategias",
+    "runs": "Ejecuciones",
+    "compare": "Comparar",
+    "live": "En vivo",
+    "data": "Datos",
+    "settings": "Ajustes",
+    "futures": "Futuros",
+    "bots": "Bots",
+    "later": "más adelante"
+  },
+  "top": {
+    "label": "Estado"
+  },
+  "stream": {
+    "connecting": "Conectando",
+    "open": "Feed en vivo activo",
+    "reconnecting": "Reconectando"
+  },
+  "theme": {
+    "label": "Tema",
+    "light": "Claro",
+    "dark": "Oscuro",
+    "button": "Tema: {{theme}}"
+  },
+  "language": {
+    "label": "Idioma",
+    "en": "English",
+    "es": "Español"
+  },
+  "admin": {
+    "yes": "Admin",
+    "no": "No es admin",
+    "required": "Abre el enlace de inicio para usar los controles de admin.",
+    "invalid": "El enlace de admin no era válido."
+  },
+  "placeholder": {
+    "body": "Esta sección se construye en un paso posterior."
+  },
+  "notFound": {
+    "title": "Página no encontrada",
+    "body": "No hay ninguna página en esta dirección."
+  },
+  "settings": {
+    "title": "Ajustes",
+    "notifications": {
+      "label": "Notificaciones del navegador",
+      "hint": "Muestra una notificación para los eventos que envía tu regla de alertas.",
+      "unsupported": "Este navegador no admite notificaciones.",
+      "denied": "Bloqueadas en la configuración del navegador."
+    },
+    "adminAction": "Cambiar holdout"
+  },
+  "notify": {
+    "title": "Paper Trading: {{kind}}"
+  },
+  "events": {
+    "latest": "Último evento: {{event}}",
+    "none": "Aún no hay eventos",
+    "order_filled": "Orden ejecutada",
+    "order_partially_filled": "Orden ejecutada en parte",
+    "order_canceled": "Orden cancelada",
+    "order_expired": "Orden expirada",
+    "order_rejected": "Orden rechazada",
+    "risk_stop": "Parada de riesgo",
+    "run_started": "Ejecución iniciada",
+    "run_stopped": "Ejecución detenida",
+    "run_failed": "Ejecución fallida",
+    "gap": "Eventos perdidos",
+    "matching_paused": "Emparejamiento pausado",
+    "stream_stale": "Flujo de mercado desactualizado",
+    "stream_recovered": "Flujo de mercado recuperado",
+    "price_alert": "Alerta de precio",
+    "webhook_failed": "Webhook fallido"
+  },
+  "errors": {
+    "unknown": "Algo salió mal.",
+    "admin_required": "Hace falta el token de admin.",
+    "invalid_request": "La solicitud no es válida.",
+    "not_found": "No encontrado.",
+    "host_not_allowed": "Esta dirección no está permitida.",
+    "origin_not_allowed": "Este sitio no está permitido.",
+    "sandbox_unavailable": "El sandbox de estrategias no está en marcha.",
+    "data_unavailable": "Los datos de mercado no están disponibles.",
+    "trading_unavailable": "El trading en papel no está disponible.",
+    "http_error": "La solicitud falló.",
+    "network": "No se puede contactar con el servidor."
+  },
+  "errorDetails": {
+    "hint": "Sugerencia"
+  },
+  "common": {
+    "loading": "Cargando…"
+  }
+}

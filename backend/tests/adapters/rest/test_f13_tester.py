@@ -183,14 +183,22 @@ def test_cookie_with_evil_origin_is_403_first(client: TestClient) -> None:
 
 def test_open_link_with_wrong_token_no_cookie(client: TestClient) -> None:
     response = client.get("/?token=wrong", follow_redirects=False)
-    assert response.status_code == 401
+    # API only: 401. With the web app built (F18): back to the shell, marked invalid, no cookie.
+    assert (response.status_code, response.headers.get("location")) in (
+        (401, None),
+        (303, "/?admin=invalid"),
+    )
     assert "set-cookie" not in response.headers
     assert "pt_admin" not in response.text
 
 
 def test_open_link_with_empty_token_no_cookie(client: TestClient) -> None:
     response = client.get("/?token=", follow_redirects=False)
-    assert response.status_code == 401
+    # API only: 401. With the web app built (F18): back to the shell, marked invalid, no cookie.
+    assert (response.status_code, response.headers.get("location")) in (
+        (401, None),
+        (303, "/?admin=invalid"),
+    )
     assert "set-cookie" not in response.headers
 
 

@@ -1,0 +1,30 @@
+/* The only place with colour values. Components use these variables. Accent is blue, not the
+   exchange's brand colour. Text and background pairs must reach 4.5:1 (tests/contrast.test.ts). */
+:root,
+[data-theme="light"] {
+  --bg: #f4f6f9;
+  --panel: #ffffff;
+  --raise: #e9edf3;
+  --line: #d3dae4;
+  --text: #17202c;
+  --dim: #546074;
+  --up: #13795b;
+  --down: #b42318;
+  --accent: #2f6fe4;
+  --accent-text: #ffffff;
+  --focus: #2f6fe4;
+}
+
+[data-theme="dark"] {
+  --bg: #0c0f14;
+  --panel: #141922;
+  --raise: #1c2330;
+  --line: #262e3c;
+  --text: #d8dde6;
+  --dim: #7f8a9c;
+  --up: #26a69a;
+  --down: #ef5350;
+  --accent: #4c82fb;
+  --accent-text: #0c0f14;
+  --focus: #4c82fb;
+}

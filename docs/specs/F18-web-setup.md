@@ -1,6 +1,6 @@
 # F18 Web app setup: React, i18n, themes
 
-Status: todo. Requirements: R14 (and the translation and theme rules in architecture.md). Depends on F13 and F17.
+Status: **done** (2026-12-08). Requirements: R14 (and the translation and theme rules in architecture.md). Depends on F13 and F17.
 
 ## Goal
 
@@ -69,8 +69,71 @@ backend/tests/adapters/rest/test_static.py
 
 ## Progress
 
-- 2026-12-08: spec written.
+- 2026-12-08: spec written. Builder started.
+- 2026-12-08: built. Web: 88 Vitest tests, 8 Playwright tests, 110.9 KB of gzipped JS. Backend: 1,138 tests pass. Accepted deviations:
+  - React 18.3 with react-router 7 (router 8 needs React 19);
+  - Vitest 4.1 (Vitest 5 failed to install);
+  - `openapi.json` is exported by `web/scripts/export-openapi.py` (no running server needed);
+  - the default language is `en`;
+  - the e2e backend uses a random port.
+  The builder left Playwright browser processes behind; they had exited by the time the lead checked. Testers must close what they start.
+- Tester started.
+- Tester (17 Playwright tests, 3 backend tests). Passed:
+  - all 11 routes, with reload and back/forward;
+  - JSON 404s under `/api`;
+  - 5 traversal encodings blocked;
+  - cache headers;
+  - theme following the system and persisting, with 0 off-token colours in either theme;
+  - 0 English words left in Spanish;
+  - the startup link: HttpOnly, SameSite, and the token dropped from the URL and history;
+  - live events within 2 s, exactly once across a backend restart;
+  - full keyboard use with visible focus;
+  - axe: 0 violations on 12 routes in both themes.
+  One finding: a wrong startup link showed a raw JSON 401 page instead of the app.
+- Fix (lead): with the web app, a wrong link now redirects to `/?admin=invalid` with no cookie. The shell shows "The admin link was not valid." and removes the mark from the address bar. API-only mode keeps the JSON 401. The F13 and security tests now accept either mode, because they no longer depend on whether `web/dist` was built. 1,142 backend tests, 88 Vitest tests and 25 Playwright tests pass. Done.
 
 ## Result
 
-_Not finished._
+**Finished:** 2026-12-08.
+
+**How to test it:**
+
+```
+cd web
+npm ci
+npm run lint && npm run typecheck && npm run test && npm run build
+npx playwright install chromium   # once
+npm run e2e                        # smoke and tester specs against the real backend serving web/dist
+uv run pytest backend/tests/adapters/rest/test_static.py backend/tests/adapters/rest/test_f18_tester.py   # from the repo root
+```
+
+Manual check: `npm run build`, start the app, and open the startup link it prints. The shell shows Admin. Switch the theme and language, then reload.
+
+**How it was tested:**
+
+- 88 Vitest tests:
+  - the contrast of every text and background token pair in both themes;
+  - no colour outside `tokens.css`;
+  - equal `en` and `es` key sets;
+  - `Intl` formats (`1,234.5` and `1.234,5`);
+  - the event store: deduplication, cache invalidation, a 100-event cap and reconnect state;
+  - the shell's language, theme and admin state.
+- 25 Playwright tests in Chromium against the real backend:
+  - every route, a deep-link reload, and back/forward;
+  - API 404s stay JSON;
+  - traversal is blocked;
+  - immutable caching for assets and no-store for `index.html`;
+  - computed colours all come from tokens;
+  - no English is left in Spanish;
+  - the admin startup link (cookie flags, token not in the URL, history or settings), and a wrong link;
+  - live events within 2 s that survive a backend restart without loss or repeats;
+  - keyboard and focus;
+  - axe: 0 violations on 12 routes in both themes.
+- 1,142 backend tests; ruff and pyright are clean. 110.9 KB of gzipped JS.
+
+**Known limits and notes:**
+
+- Pages are placeholders until F19 and F20; Futures and Bots are disabled.
+- React 18 and react-router 7. `web/openapi.json` and `schema.d.ts` are regenerated with `npm run api:types`, which reads the exported OpenAPI file.
+- `web/dist` is not committed. Without it the backend serves the API only, as before. Docker packaging (F29) will build it.
+- Browser notifications need the person's permission in Settings.

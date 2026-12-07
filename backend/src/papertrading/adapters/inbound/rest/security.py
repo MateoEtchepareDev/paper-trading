@@ -146,6 +146,12 @@ async def require_admin(request: Request) -> None:
     raise DomainError(admin_required_info())
 
 
+def is_admin_cookie(request: Request) -> bool:
+    """True only for the browser cookie set from the startup link; the token is never read from a
+    query string or header here."""
+    return token_matches(cookie_token(request), get_api(request).services.admin_token)
+
+
 def admin_required_info() -> ErrorInfo:
     return ErrorInfo(code="admin_required", message="This needs the admin token.", hint=ADMIN_HINT)
 

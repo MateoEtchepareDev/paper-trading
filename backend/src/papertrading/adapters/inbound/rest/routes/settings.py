@@ -1,7 +1,7 @@
 """Settings: the holdout share, frozen cutoffs, attempt epoch and limits. Reading needs no token;
 changing the share and resetting attempts are person-only and need the admin token."""
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 
 from papertrading.adapters.inbound.rest.context import ApiContext, ApiDep
 from papertrading.adapters.inbound.rest.schemas import (
@@ -10,13 +10,14 @@ from papertrading.adapters.inbound.rest.schemas import (
     LimitsOut,
     SettingsOut,
 )
-from papertrading.adapters.inbound.rest.security import require_admin
+from papertrading.adapters.inbound.rest.security import is_admin_cookie, require_admin
 
 router = APIRouter()
 
 
-def _settings(api: ApiContext) -> SettingsOut:
+def _settings(api: ApiContext, request: Request) -> SettingsOut:
     return SettingsOut(
+        admin=is_admin_cookie(request),
         holdout_pct=api.guard.holdout_pct(),
         holdout=api.guard.describe(),
         cutoffs=[
@@ -32,8 +33,8 @@ def _settings(api: ApiContext) -> SettingsOut:
 
 
 @router.get("/settings", response_model=SettingsOut, summary="Holdout, attempts and limits")
-def get_settings(api: ApiDep) -> SettingsOut:
-    return _settings(api)
+def get_settings(api: ApiDep, request: Request) -> SettingsOut:
+    return _settings(api, request)
 
 
 @router.put(
@@ -42,9 +43,9 @@ def get_settings(api: ApiDep) -> SettingsOut:
     dependencies=[Depends(require_admin)],
     summary="Set the holdout share (admin); clears the frozen cutoffs",
 )
-def set_holdout(api: ApiDep, body: HoldoutSettingIn) -> SettingsOut:
+def set_holdout(api: ApiDep, body: HoldoutSettingIn, request: Request) -> SettingsOut:
     api.guard.set_holdout_pct(body.holdout_pct)
-    return _settings(api)
+    return _settings(api, request)
 
 
 @router.post(
@@ -53,6 +54,6 @@ def set_holdout(api: ApiDep, body: HoldoutSettingIn) -> SettingsOut:
     dependencies=[Depends(require_admin)],
     summary="Start a new attempts epoch (admin); old attempts stay in the database",
 )
-def reset_attempts(api: ApiDep) -> SettingsOut:
+def reset_attempts(api: ApiDep, request: Request) -> SettingsOut:
     api.guard.reset_attempts()
-    return _settings(api)
+    return _settings(api, request)

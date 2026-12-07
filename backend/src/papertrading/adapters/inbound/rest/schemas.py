@@ -298,6 +298,7 @@ class SettingsOut(BaseModel):
     cutoffs: list[CutoffOut]
     attempts_epoch: int
     limits: LimitsOut
+    admin: bool
 
 
 class PlaceOrderIn(Body):

@@ -32,6 +32,7 @@ from papertrading.adapters.inbound.rest.security import (
     set_admin_cookie,
     token_matches,
 )
+from papertrading.adapters.inbound.rest.static import index_response
 from papertrading.application.guard import GuardService
 from papertrading.application.runs import CompareRuns, ListRuns
 from papertrading.application.validate_holdout import ValidateOnHoldout
@@ -85,10 +86,14 @@ def install_api(app: FastAPI, services: Services) -> None:
     @app.get("/", include_in_schema=False, response_model=None)
     def root(request: Request, token: str | None = None) -> Response:
         if token is None:
-            return HTMLResponse(ROOT_TEXT)
+            root = request.app.state.web_root
+            return HTMLResponse(ROOT_TEXT) if root is None else index_response(root)
         expected = get_api(request).services.admin_token
         if not token_matches(token, expected):
-            return error_response(401, admin_required_info())
+            if request.app.state.web_root is None:
+                return error_response(401, admin_required_info())
+            # With the web app, a wrong link opens the app (no cookie) and the shell says why.
+            return RedirectResponse("/?admin=invalid", status_code=303)
         response = RedirectResponse("/", status_code=303)
         set_admin_cookie(response, token)
         return response
