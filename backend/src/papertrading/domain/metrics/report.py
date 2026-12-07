@@ -44,6 +44,7 @@ class MetricsInput:
     bnb_price: float | None = None
     base_asset: str | None = None
     quote_asset: str | None = None
+    dust_qty: float = 0.0  # positions at or below this (one lot step) count as flat
 
 
 @dataclass(frozen=True)
@@ -99,7 +100,9 @@ def compute_metrics(inp: MetricsInput) -> Metrics:
         raise ValueError("equity and candles must have the same times")
 
     assets = Assets(inp.base_asset, inp.quote_asset)
-    closed, open_rt = build_round_trips(inp.fills, candle_times, inp.bnb_price, assets)
+    closed, open_rt = build_round_trips(
+        inp.fills, candle_times, inp.bnb_price, assets, inp.dust_qty
+    )
     returns = period_returns(values)
     bench_returns = period_returns(closes)
     rf = risk.per_period_risk_free(inp.risk_free_annual, inp.periods_per_year)
@@ -142,7 +145,7 @@ def compute_metrics(inp: MetricsInput) -> Metrics:
         trades_all=trade_stats(closed),
         trades_long=trade_stats([trip for trip in closed if trip.direction == "long"]),
         trades_short=trade_stats([trip for trip in closed if trip.direction == "short"]),
-        time_in_market_pct=_time_in_market(inp.fills, candle_times, assets),
+        time_in_market_pct=_time_in_market(inp.fills, candle_times, assets, inp.dust_qty),
         max_position_qty=max_qty,
         max_position_value=max_value,
         outlier_trades=conc.outlier_trades,
@@ -178,7 +181,7 @@ def _max_position(fills: Sequence[Fill], assets: Assets) -> tuple[float, float]:
 
 
 def _time_in_market(
-    fills: Sequence[Fill], candle_times: Sequence[int], assets: Assets
+    fills: Sequence[Fill], candle_times: Sequence[int], assets: Assets, dust: float = 0.0
 ) -> float | None:
     """Share of candle closes with a non-zero position (fills at or before the close count)."""
     if not candle_times:
@@ -191,6 +194,6 @@ def _time_in_market(
         while next_fill < len(ordered) and ordered[next_fill].time <= time:
             position += signed_qty(ordered[next_fill], assets)
             next_fill += 1
-        if abs(position) > POSITION_EPS:
+        if abs(position) > max(POSITION_EPS, dust):
             invested += 1
     return invested / len(candle_times) * 100.0

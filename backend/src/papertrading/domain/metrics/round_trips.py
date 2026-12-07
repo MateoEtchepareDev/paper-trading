@@ -97,6 +97,7 @@ def build_round_trips(
     candle_times: Sequence[int],
     bnb_price: float | None = None,
     assets: Assets | None = None,
+    dust: float = 0.0,
 ) -> tuple[list[RoundTrip], RoundTrip | None]:
     """Group fills into round trips (position leaves 0 and returns to 0).
 
@@ -104,7 +105,7 @@ def build_round_trips(
     last fill. ``candle_times`` must be ascending; ``bars`` counts the candle times t with
     entry_time <= t < exit_time. Fees are valued by ``fill_fee_quote``.
     """
-    builder = _Builder(bnb_price, assets or Assets())
+    builder = _Builder(bnb_price, assets or Assets(), dust)
     for fill in sorted(fills, key=lambda item: item.time):
         builder.apply(fill)
     closed = [_to_round_trip(trip, time, candle_times) for trip, time in builder.closed]
@@ -116,9 +117,11 @@ def build_round_trips(
 
 
 class _Builder:
-    def __init__(self, bnb_price: float | None, assets: Assets) -> None:
+    def __init__(self, bnb_price: float | None, assets: Assets, dust: float = 0.0) -> None:
         self.bnb_price = bnb_price
         self.assets = assets
+        # A position at or below one lot step cannot be sold on the exchange: it is dust, flat.
+        self.flat = max(POSITION_EPS, dust)
         self.closed: list[tuple[_Trip, int]] = []
         self.position = 0.0
         self.trip: _Trip | None = None
@@ -159,7 +162,7 @@ class _Builder:
         rest = qty - close_qty
         self.trip.exit(close_qty, price, fee * close_qty / qty)
         new_position = self.position + signed
-        if abs(new_position) <= POSITION_EPS:
+        if abs(new_position) <= self.flat:
             self._close(time)
         elif new_position * self.position < 0:
             self._close(time)

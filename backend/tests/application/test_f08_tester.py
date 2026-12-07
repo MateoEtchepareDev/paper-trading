@@ -119,7 +119,7 @@ async def test_empty_range_after_cap_is_noop() -> None:
 
 
 async def test_end_capped_at_current_unclosed_candle() -> None:
-    source = FakeSource(_symbols(), NOW + 30 * 60_000)  # 30 min into candle at NOW
+    source = FakeSource(_symbols(), NOW + 30 * 60_000)  # type: ignore[arg-type]  # 30 min into candle
     source.add("BTCUSDT", "1h", series(T0, 200))
     svc = _service(source, clock_ms=NOW)
     report = await svc.download("BTCUSDT", "1h", T0, NOW + 5 * HOUR)

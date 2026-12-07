@@ -388,3 +388,25 @@ def test_percent_sell_uses_free_base_not_locked() -> None:
 
     assert ctx.position_free == 0.5
     assert intent_of(session)["quantity"] == "0.5"
+
+
+def test_cancel_all_then_percent_sell_in_the_same_candle_uses_the_released_base() -> None:
+    values = np.array([100.0])
+    bars = Bars(
+        time=np.zeros(1, dtype=np.int64),
+        open=values,
+        high=values,
+        low=values,
+        close=values,
+        volume=np.ones(1),
+    )
+    session = Session()
+    stop = {"order_id": 7, "side": "SELL", "orig_qty": "0.5", "executed_qty": "0", "price": None}
+    view = portfolio(position=0.5, cash=0.0) | {"base_free": 0.0, "open_orders": [stop]}
+    ctx = Context(Symbol.from_dict(SYMBOL), bars, view, session)
+
+    ctx.cancel_all()
+    ctx.sell(percent=100)
+
+    assert session.intents[0] == {"cancel": 7}
+    assert session.intents[1]["quantity"] == "0.5"

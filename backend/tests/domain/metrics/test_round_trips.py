@@ -150,3 +150,45 @@ def test_ac1_bars_count_candles_from_entry_up_to_exit() -> None:
     closed, _ = build_round_trips(fills, times)
 
     assert closed[0].bars == 5
+
+
+def test_dust_below_one_lot_step_counts_as_flat() -> None:
+    """Buy 0.01666 with the fee in BTC, hold 0.01664334, sell 0.01664 (step 0.00001)."""
+    from decimal import Decimal
+
+    from papertrading.domain.metrics.round_trips import Assets, build_round_trips
+    from papertrading.domain.models import Fill, Side
+
+    buy = Fill(
+        1,
+        1,
+        "BTCUSDT",
+        Side.BUY,
+        Decimal("60000"),
+        Decimal("0.01666"),
+        Decimal("999.6"),
+        Decimal("0.00001666"),
+        "BTC",
+        False,
+        1_000,
+    )
+    sell = Fill(
+        2,
+        2,
+        "BTCUSDT",
+        Side.SELL,
+        Decimal("61000"),
+        Decimal("0.01664"),
+        Decimal("1015.04"),
+        Decimal("1.01504"),
+        "USDT",
+        False,
+        2_000,
+    )
+    assets = Assets("BTC", "USDT")
+
+    closed, open_rt = build_round_trips([buy, sell], [1_000, 2_000], None, assets, 0.00001)
+    assert len(closed) == 1 and open_rt is None
+
+    closed, open_rt = build_round_trips([buy, sell], [1_000, 2_000], None, assets)
+    assert closed == [] and open_rt is not None

@@ -182,6 +182,7 @@ class Context:
         self._bars = bars
         self.position = float(portfolio.get(_FLOAT_FIELDS[0], 0.0))
         self.position_free = float(portfolio.get("base_free", self.position))
+        self._cancelled: set[Any] = set()
         self.cash = float(portfolio.get(_FLOAT_FIELDS[1], 0.0))
         self.equity = float(portfolio.get(_FLOAT_FIELDS[2], 0.0))
         self.open_orders = list(portfolio.get("open_orders", []))
@@ -249,12 +250,28 @@ class Context:
         engine_ids = self._engine_ids(key)
         if engine_ids:
             self._session.intents.extend({"cancel": engine_id} for engine_id in engine_ids)
+            self._release([o for o in self.open_orders if o["order_id"] in engine_ids])
         elif key not in self._session.local_ids:
             self._session.intents.append({"cancel": order_id})
 
     def cancel_all(self) -> None:
         for order in self.open_orders:
             self._session.intents.append({"cancel": order["order_id"]})
+        self._release(self.open_orders)
+
+    def _release(self, orders: list[dict[str, Any]]) -> None:
+        """Count funds of orders cancelled in this candle as free, so a new order can use them.
+
+        OCO legs share one lock, so the free amounts are capped at the totals."""
+        for order in orders:
+            if order["order_id"] in self._cancelled:
+                continue
+            self._cancelled.add(order["order_id"])
+            left = float(order.get("orig_qty", 0)) - float(order.get("executed_qty", 0))
+            if str(order.get("side")) == "SELL":
+                self.position_free = min(self.position, self.position_free + left)
+            elif order.get("price") is not None:
+                self.cash = min(self.equity, self.cash + left * float(order["price"]))
 
     def _engine_ids(self, local_id: str) -> list[Any]:
         """Engine ids of the open orders for a local id; an OCO pair has two legs."""

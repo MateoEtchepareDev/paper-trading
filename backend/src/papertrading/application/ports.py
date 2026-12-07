@@ -2,6 +2,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
+from papertrading.domain.engine.step import PortfolioView
 from papertrading.domain.exchange.fees import FeeSchedule
 from papertrading.domain.exchange.symbols import SymbolInfo
 from papertrading.domain.models import Candle
@@ -71,3 +72,28 @@ class SymbolInfoStore(Protocol):
         fees: Mapping[str, FeeSchedule],
         fetched_at: int,
     ) -> None: ...
+
+
+class SandboxSession(Protocol):
+    """One open strategy session. `warmup` is how many more candles the strategy still needs."""
+
+    params: Mapping[str, object]
+    warmup: int
+
+    async def step(
+        self, candle: Candle, view: PortfolioView
+    ) -> tuple[list[dict[str, object]], list[str]]: ...
+
+    async def close(self) -> None: ...
+
+
+class SandboxPort(Protocol):
+    async def open(
+        self,
+        code: str,
+        params: Mapping[str, object],
+        symbol: SymbolInfo,
+        seed: int,
+        warmup: Sequence[Candle],
+        limits: Mapping[str, int],
+    ) -> SandboxSession: ...

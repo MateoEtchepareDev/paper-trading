@@ -55,6 +55,7 @@ class PortfolioView:
     time: int
     quote_free: Decimal
     base_total: Decimal
+    base_free: Decimal
     equity: Decimal
     open_orders: list[Order]
     new_fills: list[Fill]
@@ -165,7 +166,8 @@ class Engine:
         fills = self.matcher.on_candle(candle)
         for info in self.matcher.drain_errors():
             self._reject(info)
-        base = self.wallet.balance(self._info.base_asset).total
+        base_balance = self.wallet.balance(self._info.base_asset)
+        base = base_balance.total
         quote = self.wallet.balance(self._info.quote_asset)
         equity = quote.total + base * _d(candle.c)
         self.equity_curve.append(EquityPoint(candle.t, equity))
@@ -173,6 +175,7 @@ class Engine:
             time=candle.t,
             quote_free=quote.free,
             base_total=base,
+            base_free=base_balance.free,
             equity=equity,
             open_orders=self.account.open_orders(self._settings.symbol),
             new_fills=fills,

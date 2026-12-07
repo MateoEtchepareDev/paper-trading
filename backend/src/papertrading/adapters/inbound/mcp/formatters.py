@@ -1,0 +1,168 @@
+"""Short text summaries for MCP results. Structured data is built next to them in tools.py."""
+
+from collections.abc import Sequence
+from datetime import UTC, datetime
+
+from papertrading.application.ports import DatasetInfo
+from papertrading.application.runs import RunRecord
+from papertrading.domain.errors import ErrorInfo
+from papertrading.domain.metrics.report import Metrics
+from papertrading.domain.metrics.round_trips import RoundTrip
+
+MAX_SUMMARY_LINES = 15
+MAX_SUMMARY_CHARS = 1500
+MAX_WARNING_LINES = 4
+PAGE_SIZE = 50
+WARNING_CHARS = 160
+
+
+def format_error(info: ErrorInfo) -> str:
+    line = f" (line {info.details['line']})" if "line" in info.details else ""
+    return f"error {info.code}: {info.message.rstrip('.')}{line}. Hint: {info.hint or 'none'}"
+
+
+def fmt_day(ms: int) -> str:
+    return datetime.fromtimestamp(ms / 1000, UTC).strftime("%Y-%m-%d")
+
+
+def fmt_pct(value: float | None, signed: bool = False) -> str:
+    if value is None:
+        return "n/a"
+    return f"{value:+.2f}%" if signed else f"{value:.2f}%"
+
+
+def fmt_num(value: float | None, digits: int = 2) -> str:
+    return "n/a" if value is None else f"{value:.{digits}f}"
+
+
+def fit_summary(lines: Sequence[str]) -> str:
+    """Keep at most MAX_SUMMARY_LINES lines and MAX_SUMMARY_CHARS characters.
+
+    The longest lines are shortened first, and a trailing "Hint: ..." is always kept, so a long
+    error message never hides the hint that says how to fix it.
+    """
+    kept = [_shorten_keep_hint(line, MAX_SUMMARY_CHARS) for line in lines[:MAX_SUMMARY_LINES]]
+    while len("\n".join(kept)) > MAX_SUMMARY_CHARS:
+        longest = max(range(len(kept)), key=lambda i: len(kept[i]))
+        excess = len("\n".join(kept)) - MAX_SUMMARY_CHARS
+        target = max(40, len(kept[longest]) - excess)
+        if target >= len(kept[longest]):
+            kept = kept[:-1]
+            continue
+        kept[longest] = _shorten_keep_hint(kept[longest], target)
+    return "\n".join(kept)
+
+
+def _shorten_keep_hint(line: str, limit: int) -> str:
+    if len(line) <= limit:
+        return line
+    head, sep, hint = line.partition(" Hint: ")
+    tail = f"{sep}{hint}" if sep else ""
+    if len(tail) > limit // 2:
+        tail = tail[: limit // 2 - 3] + "..."
+    room = max(0, limit - len(tail) - 3)
+    return head[:room].rstrip() + "..." + tail
+
+
+def _warning_lines(warnings: Sequence[str]) -> list[str]:
+    if not warnings:
+        return []
+    shown = [w[:WARNING_CHARS] for w in warnings[:MAX_WARNING_LINES]]
+    lines = ["warnings:", *(f"- {w}" for w in shown)]
+    hidden = len(warnings) - len(shown)
+    if hidden > 0:
+        lines.append(f"- {hidden} more")
+    return lines
+
+
+def _metric_lines(metrics: Metrics, quote: str) -> list[str]:
+    return [
+        f"total return {fmt_pct(metrics.total_return_pct, signed=True)} "
+        f"(buy and hold {fmt_pct(metrics.buy_and_hold_return_pct, signed=True)}); "
+        f"final equity {fmt_num(metrics.final_equity)} {quote}",
+        f"annual return {fmt_pct(metrics.annual_return_pct, signed=True)}; "
+        f"max drawdown {fmt_pct(metrics.max_drawdown_pct)}",
+        f"Sharpe {fmt_num(metrics.sharpe)}, Sortino {fmt_num(metrics.sortino)}, "
+        f"Calmar {fmt_num(metrics.calmar)}",
+        f"round trips {metrics.trades_all.trades}, win rate "
+        f"{fmt_pct(metrics.trades_all.win_rate_pct)}, profit factor "
+        f"{fmt_num(metrics.trades_all.profit_factor)}",
+        f"fees {fmt_num(metrics.fees_paid, 4)} {quote}; net profit "
+        f"{fmt_num(metrics.net_profit)} {quote}",
+    ]
+
+
+def backtest_summary(record: RunRecord) -> str:
+    req = record.request
+    lines = [
+        f"run {record.run_id}: {record.status}",
+        f"{req.symbol} {req.timeframe}, {fmt_day(req.start)} to {fmt_day(req.end)}, "
+        f"{record.bars} bars",
+    ]
+    if record.metrics is not None:
+        lines.extend(_metric_lines(record.metrics, record.quote_asset))
+    if record.error is not None:
+        lines.append(format_error(record.error))
+    lines.extend(_warning_lines(record.warnings))
+    return fit_summary(lines)
+
+
+def run_status_line(record: RunRecord) -> str:
+    return f"run {record.run_id}: {record.status}"
+
+
+def validation_ok(bars: int, warmup: int, intents: int, params: dict[str, object]) -> str:
+    return fit_summary(
+        [
+            f"ok: {bars} candles run, warm-up {warmup}, {intents} intent(s)",
+            f"params: {params}",
+        ]
+    )
+
+
+def validation_rejected(rejected: Sequence[ErrorInfo]) -> list[str]:
+    return [f"rejected: {info.code}: {info.message}" for info in rejected]
+
+
+def dataset_lines(datasets: Sequence[DatasetInfo]) -> str:
+    if not datasets:
+        return "no stored data yet; call download_data"
+    lines = [
+        f"{d.exchange} {d.symbol} {d.timeframe} {fmt_day(d.start)} to {fmt_day(d.end)}: "
+        f"{d.candles} candles, {d.gaps} gap(s)"
+        for d in datasets[:MAX_SUMMARY_LINES]
+    ]
+    return fit_summary(lines)
+
+
+def download_summary(
+    symbol: str,
+    timeframe: str,
+    downloaded: int,
+    already: int,
+    gaps: Sequence[tuple[int, int]],
+    warnings: Sequence[str],
+) -> str:
+    gap_text = "none" if not gaps else f"{len(gaps)} gap(s)"
+    lines = [
+        f"downloaded {downloaded} candles for {symbol} {timeframe} ({already} already stored)",
+        f"gaps: {gap_text}",
+        *_warning_lines(warnings),
+    ]
+    return fit_summary(lines)
+
+
+def trade_lines(trips: Sequence[RoundTrip], total: int, offset: int) -> str:
+    header = f"trades {offset + 1}-{offset + len(trips)} of {total}" if trips else "no trades"
+    rows = [
+        f"{offset + i + 1}. {trip.direction} {fmt_day(trip.entry_time)} "
+        f"{trip.entry_price:.2f} -> {fmt_day(trip.exit_time)} {trip.exit_price:.2f}, "
+        f"pnl {trip.pnl:+.2f} ({trip.return_pct:+.2f}%)"
+        for i, trip in enumerate(trips)
+    ]
+    return "\n".join([header, *rows])
+
+
+def log_lines(logs: Sequence[str], total: int, offset: int) -> str:
+    header = f"logs {offset + 1}-{offset + len(logs)} of {total}" if logs else "no logs"
+    return "\n".join([header, *logs])

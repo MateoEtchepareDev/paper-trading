@@ -59,8 +59,8 @@ Portfolio (floats, updated before each candle):
 - `ctx.open_orders`: your resting orders, one dict each, with the keys `order_id`,
   `client_order_id`, `symbol`, `side`, `type`, `time_in_force`, `orig_qty`, `price`,
   `stop_price`, `trailing_delta`, `status`, `executed_qty`. `status` is one of `NEW`,
-  `PARTIALLY_FILLED`, `FILLED`, `CANCELED`, `REJECTED`, `EXPIRED`. Values are strings or ints
-  as the app sends them (`price` is `None` for market orders).
+  `PARTIALLY_FILLED`, `FILLED`, `CANCELED`, `REJECTED`, `EXPIRED`. Amounts and prices are floats
+  (`price` and `stop_price` are `None` when the order has none).
 - `ctx.fills`: fills since the last candle, one dict each, with the keys `trade_id`,
   `order_id`, `symbol`, `side`, `price`, `qty`, `quote_qty`, `commission`, `commission_asset`,
   `is_maker`, `time`. `on_fill` receives the same dict.
@@ -104,7 +104,8 @@ The order type follows the other arguments:
 
 - `tif="GTC"`, `"IOC"` or `"FOK"`: only with `price=`. Default `GTC`.
 - `ctx.cancel(order_id)` cancels an order. Pass the local id from `buy` or `sell`, or an
-  `order_id` from `ctx.open_orders`. `ctx.cancel_all()` cancels every open order.
+  `order_id` from `ctx.open_orders`. `ctx.cancel_all()` cancels every open order. Cancelled orders free their funds at once, so a
+  `percent=` order placed after the cancel in the same candle can use them.
 
 Examples:
 
@@ -203,13 +204,14 @@ class RsiMeanReversion(Strategy):
 
     def on_candle(self, ctx: Context) -> None:
         value = rsi(ctx.close, self.p.period)
-        if ctx.position == 0 and value < self.p.oversold:
-            ctx.buy(percent=self.p.risk_pct)
-        elif ctx.position > 0 and not ctx.open_orders:
-            ctx.sell(percent=100, stop=float(ctx.close[-1]) * (1 - self.p.stop_bps / 10_000))
-        if ctx.position > 0 and value > self.p.overbought:
-            ctx.cancel_all()
+        if ctx.position == 0:
+            if value < self.p.oversold:
+                ctx.buy(percent=self.p.risk_pct)
+        elif value > self.p.overbought:
+            ctx.cancel_all()  # frees the base held by the stop, so the sell below can use it
             ctx.sell(percent=100)
+        elif not ctx.open_orders:
+            ctx.sell(percent=100, stop=float(ctx.close[-1]) * (1 - self.p.stop_bps / 10_000))
 ```
 
 ## Example: a limit entry that rests

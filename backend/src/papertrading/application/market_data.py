@@ -132,6 +132,11 @@ class MarketDataService:
     async def fees(self) -> dict[str, FeeSchedule]:
         return (await self._catalog())[1]
 
+    async def symbol_info(self, symbol: str) -> SymbolInfo:
+        known = await self.symbols()
+        self._check_symbol(symbol, known)
+        return known[symbol]
+
     async def download(self, symbol: str, timeframe: str, start: int, end: int) -> DownloadReport:
         step = _timeframe_ms(timeframe)
         self._check_symbol(symbol, await self.symbols())

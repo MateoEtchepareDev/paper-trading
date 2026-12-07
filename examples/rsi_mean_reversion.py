@@ -22,11 +22,12 @@ class RsiMeanReversion(Strategy):
 
     def on_candle(self, ctx: Context) -> None:
         value = rsi(ctx.close, self.p.period)
-        if ctx.position == 0 and value < self.p.oversold:
-            ctx.buy(percent=self.p.risk_pct)
-        elif ctx.position > 0 and not ctx.open_orders:
+        if ctx.position == 0:
+            if value < self.p.oversold:
+                ctx.buy(percent=self.p.risk_pct)
+        elif value > self.p.overbought:
+            ctx.cancel_all()  # frees the BTC held by the stop order for the sell below
+            ctx.sell(percent=100)
+        elif not ctx.open_orders:
             stop = float(ctx.close[-1]) * (1 - self.p.stop_bps / 10_000)
             ctx.sell(percent=100, stop=stop)
-        if ctx.position > 0 and value > self.p.overbought:
-            ctx.cancel_all()
-            ctx.sell(percent=100)
