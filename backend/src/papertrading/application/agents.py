@@ -17,7 +17,7 @@ from typing import Protocol
 
 from papertrading.application.agent_run import AgentEnv, AgentRun, agent_key
 from papertrading.application.candle_poller import CandlePoller, closed_time
-from papertrading.application.live_control import LiveControl
+from papertrading.application.live_control import LiveControl, RunView
 from papertrading.application.paper_book import PaperBook
 from papertrading.application.ports import (
     TIMEFRAME_MS,
@@ -39,17 +39,33 @@ from papertrading.domain.agent.builtin import (
     MIN_WAKE_TIMEOUT_S,
 )
 from papertrading.domain.agent.journal import DecisionInput, check_decision
-from papertrading.domain.agent.limits import DEFAULT_LIMITS, Limits, loosen, tighten
+from papertrading.domain.agent.limits import (
+    DEFAULT_LIMITS,
+    Allowed,
+    Limits,
+    ParamRange,
+    Refusal,
+    SupervisorLimits,
+    check_allowed_list,
+    loosen,
+    supervisor_limits,
+    tighten,
+)
 from papertrading.domain.agent.session import (
+    DAY_MS,
     DEFAULT_TIMEFRAME,
     DRIVER_BUILTIN,
     DRIVER_EXTERNAL,
     DRIVERS,
+    KIND_SUPERVISE,
+    KIND_TRADE,
     LLM,
     PERSON,
+    SUPERVISE_TIMEFRAME,
     PauseReason,
     Status,
     check_instructions,
+    check_kind,
     check_symbols,
     check_timeframe,
     new_agent_id,
@@ -82,10 +98,28 @@ _SINCE_LINES = 8
 
 
 @dataclass(frozen=True, slots=True)
+class AllowRequest:
+    """One strategy a supervisor may run, as the caller wrote it: a saved version and the ranges
+    of some of its parameters (the rest stay at the version's defaults)."""
+
+    name: str
+    version: int
+    ranges: Mapping[str, ParamRange] = field(default_factory=dict[str, ParamRange])
+
+
+class SupervisorPort(Protocol):
+    """Qualifies the strategies of a supervisor session at its start (application/supervisor)."""
+
+    async def qualify(
+        self, entries: Sequence[AllowRequest], symbols: tuple[str, ...]
+    ) -> tuple[Allowed, ...]: ...
+
+
+@dataclass(frozen=True, slots=True)
 class StartRequest:
     symbols: Sequence[str]
     quote: Decimal
-    timeframe: str = DEFAULT_TIMEFRAME
+    timeframe: str | None = None  # the kind's default when None: 15m, or 4h for supervisors
     instructions: str | None = None
     limits: Mapping[str, object] | None = None
     take_profit_pct: Decimal | None = None
@@ -97,6 +131,11 @@ class StartRequest:
     wake_timeout_s: int | None = None
     call_cap: int | None = None
     token_cap: int | None = None
+    kind: str = KIND_TRADE
+    allowed: Sequence[AllowRequest] = ()
+    min_run_hours: int | None = None
+    max_starts_per_day: int | None = None
+    max_children: int | None = None
 
 
 class BuiltinDriver(Protocol):
@@ -251,6 +290,7 @@ class AgentService:
         clock: Callable[[], int],
         live: LiveControl | None = None,
         sleep: Callable[[float], Awaitable[object]] = asyncio.sleep,
+        supervisor: SupervisorPort | None = None,
     ) -> None:
         self._paper = paper
         self._store = store
@@ -258,7 +298,11 @@ class AgentService:
         self._clock = clock
         self._live = live
         self._sleep = sleep
+        self._supervisor = supervisor
+        if live is not None:
+            live.attach_parent(self)
         self._runs: dict[str, AgentRun] = {}
+        self._price_seen: dict[tuple[str, str], int] = {}  # last 1 m candle per session and symbol
         self._feeds: dict[str, list[_SymbolFeed]] = {}
         self._pollers: dict[tuple[str, str], CandlePoller] = {}
         self._poll_tasks: dict[tuple[str, str], asyncio.Task[None]] = {}
@@ -270,6 +314,9 @@ class AgentService:
 
     def attach_driver(self, driver: BuiltinDriver) -> None:
         self._driver = driver
+
+    def attach_supervisor(self, supervisor: SupervisorPort) -> None:
+        self._supervisor = supervisor
 
     def live_run(self, agent_id: str) -> AgentRun | None:
         return self._runs.get(agent_id)
@@ -313,8 +360,11 @@ class AgentService:
 
     async def start(self, req: StartRequest) -> AgentView:
         await self._ready()
+        kind = check_kind(req.kind)
+        default = SUPERVISE_TIMEFRAME if kind == KIND_SUPERVISE else DEFAULT_TIMEFRAME
         symbols = check_symbols(req.symbols)
-        timeframe = check_timeframe(req.timeframe)
+        # The kind gives the default (4 h for supervisors); a requested timeframe is used as given.
+        timeframe = check_timeframe(req.timeframe or default)
         if req.quote <= 0:
             raise shape_error("quote", "quote must be greater than 0")
         instructions = check_instructions(req.instructions)
@@ -322,6 +372,7 @@ class AgentService:
         _check_stops(req, symbols)
         quote_asset = self._quote_asset(symbols)
         driver, wake_timeout_s, call_cap, token_cap = self._driver_settings(req)
+        allowed, sup_limits = await self._supervision(req, kind, symbols)
         self._check_caps()
         step = TIMEFRAME_MS[timeframe]
         now = self._clock()
@@ -359,6 +410,9 @@ class AgentService:
             wake_timeout_s=wake_timeout_s,
             call_cap=call_cap,
             token_cap=token_cap,
+            kind=kind,
+            allowed=allowed,
+            supervisor=sup_limits,
         )
         starting = _initial_state(now, last, req.quote, prices)
         self._store.create(config, AgentChange(agent_id, starting, [], [], [], [], []))
@@ -425,6 +479,85 @@ class AgentService:
         names = ", ".join(sorted(changes)) or "none"
         await run.set_limits(updated, by, self._clock(), f"changed {names}")
         return await self.view(agent_id)
+
+    async def _supervision(
+        self, req: StartRequest, kind: str, symbols: tuple[str, ...]
+    ) -> tuple[tuple[Allowed, ...], SupervisorLimits]:
+        """The allowed strategies (qualified now) and the child limits of a supervisor. A trade
+        session takes none of them."""
+        if kind != KIND_SUPERVISE:
+            if req.allowed or any(
+                v is not None for v in (req.min_run_hours, req.max_starts_per_day, req.max_children)
+            ):
+                raise shape_error("kind", "strategies and child limits need kind=supervise")
+            return (), SupervisorLimits()
+        if self._supervisor is None:
+            raise shape_error("kind", "supervisor sessions are not available in this build")
+        check_allowed_list(req.allowed)
+        limits = supervisor_limits(req.min_run_hours, req.max_starts_per_day, req.max_children)
+        allowed = await self._supervisor.qualify(req.allowed, symbols)
+        return allowed, limits
+
+    async def children(self, agent_id: str) -> list[RunView]:
+        if self._store.load(agent_id) is None:
+            raise _not_found(agent_id)
+        return [] if self._live is None else await self._live.children(agent_id)
+
+    async def set_allowed(self, agent_id: str, entries: Sequence[AllowRequest]) -> AgentView:
+        """The person's change of a supervisor's strategies: each is qualified again, and the
+        change is journaled like a loosened limit."""
+        await self._ready()
+        run = self._live_run(agent_id)
+        if run.config.kind != KIND_SUPERVISE or self._supervisor is None:
+            raise shape_error("kind", "only a supervisor session has allowed strategies")
+        check_allowed_list(entries)
+        allowed = await self._supervisor.qualify(entries, run.config.symbols)
+        names = ", ".join(entry.ref() for entry in allowed)
+        await run.set_allowed(allowed, PERSON, self._clock(), names)
+        return await self.view(agent_id)
+
+    def min_quote(self, symbol: str) -> Decimal:
+        """The symbol's minimum order value (0 when the exchange sets none)."""
+        info = self._paper.symbols.get(symbol)
+        return info.notional.min_notional if info is not None and info.notional else Decimal(0)
+
+    def free_quote(self, agent_id: str) -> Decimal:
+        """The free quote of the session's sub-wallet: what its children may be funded from."""
+        run = self._live_run(agent_id)
+        return run.wallet.balance(run.config.quote_asset).free
+
+    async def refuse(self, agent_id: str, refusal: Refusal) -> None:
+        """Journal a refused supervisor action (see AgentRun._refuse)."""
+        run = self._live_run(agent_id)
+        await run.refuse(refusal, self._clock())
+
+    def kind_of(self, agent_id: str) -> str:
+        run = self._runs.get(agent_id)
+        if run is not None:
+            return run.config.kind
+        record = self._store.load(agent_id)
+        if record is None:
+            raise _not_found(agent_id)
+        return record.config.kind
+
+    def child_changed(self, agent_id: str, kind: str, detail: str) -> None:
+        """Called by the live runs (ParentPort): a child of this session started or stopped."""
+        run = self._runs.get(agent_id)
+        if run is None:
+            raise _not_live(agent_id, "not running")
+        run.child_changed(kind, detail)
+
+    def reload(self, agent_id: str) -> None:
+        run = self._runs.get(agent_id)
+        if run is not None:
+            run.reload_after_failed_save()
+
+    def _children_value(self, agent_id: str, prices: Mapping[str, Decimal]) -> Decimal | None:
+        return _ZERO if self._live is None else self._live.children_value(agent_id, prices)
+
+    async def _stop_children(self, agent_id: str, close: bool) -> None:
+        if self._live is not None:
+            await self._live.stop_children(agent_id, close)
 
     def _driver_settings(self, req: StartRequest) -> tuple[str, int, int, int]:
         """The driver and its limits. The LLM may lower the caps and never raise them."""
@@ -531,9 +664,10 @@ class AgentService:
         model: str | None,
         tokens_in: int | None,
         tokens_out: int | None,
+        kind: str = KIND_TRADE,
     ) -> DecisionInput:
         return check_decision(
-            action, reasoning, confidence, next_check, model, tokens_in, tokens_out
+            action, reasoning, confidence, next_check, model, tokens_in, tokens_out, kind
         )
 
     async def decisions(self, agent_id: str, limit: int, offset: int) -> list[DecisionRecord]:
@@ -561,6 +695,9 @@ class AgentService:
         wallet = _balances(record, run)
         prices = _prices(record, run, self._paper)
         equity = _equity(config, wallet, prices)
+        if equity is not None and config.kind == KIND_SUPERVISE:
+            children = self._children_value(agent_id, prices)
+            equity = None if children is None else equity + children
         orders_left = max(
             0,
             config.limits.orders_per_hour
@@ -597,6 +734,11 @@ class AgentService:
         record = view.record
         state = record.state
         since = state.prev_wake or 0
+        supervisor: tuple[str, ...] = ()
+        if record.config.kind == KIND_SUPERVISE and self._live is not None:
+            children = await self._live.children(agent_id)
+            starts = self._live.starts_since(agent_id, self._clock() - DAY_MS)
+            supervisor = _supervisor_lines(record, children, starts, self._clock())
         lines = [
             f"{_clock(e.time)} {e.kind} {e.detail}"
             for e in self._store.events(record.config.agent_id)
@@ -630,6 +772,7 @@ class AgentService:
             since_wake=tuple(lines[-_SINCE_LINES:]),
             decisions=tuple(DecisionLine(d.time, d.action, d.reasoning) for d in view.decisions),
             pause_reason=state.pause_reason,
+            supervisor_lines=supervisor,
         )
 
     def _balances_of(self, record: AgentRecord) -> dict[str, tuple[Decimal, Decimal]]:
@@ -739,6 +882,8 @@ class AgentService:
             hold=self._paper.hold,
             on_finish=self._finished,
             wakeup=self._wakeup,
+            children_value=self._children_value,
+            stop_children=self._stop_children,
         )
 
     async def _watch(self, run: AgentRun) -> None:
@@ -835,6 +980,28 @@ class AgentService:
     async def poll_all(self) -> None:
         for poller in list(self._pollers.values()):
             await poller.poll()
+        await self._supervisor_prices()
+
+    async def _supervisor_prices(self) -> None:
+        """A supervisor's loss limits follow the market every minute, not only at its 4 h wake
+        candles: each closed one-minute candle of its symbols updates its prices and samples its
+        equity. Wake-ups stay on the 4 h candle closes."""
+        now = self._clock()
+        step = TIMEFRAME_MS["1m"]
+        for agent_id, run in list(self._runs.items()):
+            if not run.live or run.config.kind != KIND_SUPERVISE:
+                continue
+            for symbol in run.config.symbols:
+                found = await self._source.fetch_candles(symbol, "1m", now - 2 * step, now)
+                closed = [c for c in found if c.t + step <= now]
+                if not closed:
+                    continue
+                newest = max(closed, key=lambda c: c.t)
+                key = (agent_id, symbol)
+                if newest.t <= self._price_seen.get(key, -1):
+                    continue
+                self._price_seen[key] = newest.t
+                await run.on_price_candle(symbol, newest, now)
 
     async def close(self) -> None:
         pending: list[asyncio.Task[object]] = [*self._poll_tasks.values(), *self._tasks]
@@ -888,6 +1055,64 @@ def _initial_state(
         account=_empty_account(),
         matcher=MatcherState(frozenset(), {}, {}),
     )
+
+
+def _supervisor_lines(
+    record: AgentRecord, children: Sequence[RunView], starts: int, now: int
+) -> tuple[str, ...]:
+    """The supervisor part of the session briefing: the allowed strategies with their backtest,
+    and each child with its age, when it can be stopped, its P&L and its drawdown."""
+    config = record.config
+    limits = config.supervisor
+    lines = ["Allowed strategies:"]
+    for entry in config.allowed:
+        ranges = ", ".join(f"{k} {r.describe()}" for k, r in entry.ranges.items())
+        s = entry.summary
+        lines.append(
+            f"  {entry.ref()} ranges {ranges or 'saved defaults'}; backtest "
+            f"{s.get('return_pct', '-')}% return, max drawdown {s.get('max_drawdown_pct', '-')}%, "
+            f"sharpe {s.get('sharpe', '-')}, {s.get('round_trips', '-')} trades, "
+            f"{s.get('period', '-')}"
+        )
+    lines.append(
+        f"Child runs: {sum(c.record.state.ended is None for c in children)} running of at most "
+        f"{limits.max_children}; starts in the "
+        f"last 24 h {starts} of {limits.max_starts_per_day}; min run {limits.min_run_hours} h"
+    )
+    # Only running children are listed as running. AC8 run 4: stopped children were listed too,
+    # so the model "stopped" the same child again at later wakes.
+    stopped = [c for c in children if c.record.state.ended is not None]
+    children = [c for c in children if c.record.state.ended is None]
+    if not children:
+        lines.append("  none")
+    min_run = limits.min_run_hours * _HOUR_MS
+    for view in children:
+        child = view.record.config
+        perf = view.performance
+        age = (now - child.created) / _HOUR_MS
+        drawdown = "n/a" if perf.max_drawdown_pct is None else f"{perf.max_drawdown_pct:.2f}%"
+        pnl = "n/a" if perf.return_pct is None else f"{perf.return_pct:.2f}%"
+        # A bare clock time reads as today: after midnight a model took "after 08:00" (yesterday)
+        # as still ahead. Say "now", or how long is left.
+        left = (child.created + min_run - now) / _HOUR_MS
+        stop = "can stop now" if left <= 0 else f"can stop in {left:.1f} h"
+        lines.append(
+            f"  {child.run_id} {child.label} params {dict(child.params) or 'defaults'} "
+            f"age {age:.1f} h, {stop}, "
+            f"P&L {pnl}, drawdown {drawdown}, "
+            f"fills {perf.fills}"
+        )
+    if stopped:
+        lines.append(f"Stopped children (no action needed): {len(stopped)}")
+        for view in stopped[-3:]:
+            child = view.record.config
+            pnl = view.performance.return_pct
+            lines.append(
+                f"  {child.run_id} {child.label} stopped {_clock(view.record.state.ended or now)} "
+                f"({view.record.state.stop_reason or 'stopped'}), "
+                f"P&L {'n/a' if pnl is None else f'{pnl:.2f}%'}"
+            )
+    return tuple(lines)
 
 
 def _amounts(amounts: Mapping[str, Decimal]) -> str:

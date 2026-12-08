@@ -326,6 +326,12 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
         "ALTER TABLE agent_decisions ADD COLUMN model_calls INTEGER NOT NULL DEFAULT 0",
         "ALTER TABLE agent_decisions ADD COLUMN tool_calls TEXT",
     ),
+    (
+        "ALTER TABLE live_runs ADD COLUMN parent_agent_id TEXT",
+        "CREATE INDEX live_runs_parent ON live_runs(parent_agent_id, created)",
+        "ALTER TABLE agent_sessions ADD COLUMN kind TEXT NOT NULL DEFAULT 'trade'",
+        "ALTER TABLE agent_decisions ADD COLUMN children TEXT NOT NULL DEFAULT '[]'",
+    ),
 )
 SCHEMA_VERSION = len(MIGRATIONS)
 

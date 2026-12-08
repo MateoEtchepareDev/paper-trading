@@ -1,0 +1,180 @@
+supervisor scenario on qwen3.5:27b at http://10.1.1.52:11434
+--- attempt 1: FAIL
+backtest trend@2 uptrend days: return 80.02%, drawdown 0.82%, sharpe 407.84, round trips 1, fills 1
+backtest mean@1 range days: return 9.02%, drawdown 1.12%, sharpe 68.72, round trips 10, fills 20
+wake 1 1700020802000 start: I initiated the trend@2 strategy on BTCUSDT with aggressive parameters (fast=5, slow=25) to capitalize on the strong upward momentum. The RSI is extremely high 
+  tool start_child(strategy=trend@2, symbol=BTCUSDT, params={'fast': 5, 'slow': 25}, quote=300) -> ok
+  tool decide(action=start, reasoning=I initiated the trend@2 strategy on BTCUSDT with aggressive parameters (fast=5, slow=25) to c...) -> ok
+  briefing: Trend    4h up  1h up  1d up  vs EMA200: 4h above (+54.4%), 1h above (+23.9%)
+  briefing: Last 12 x 4h closes (% vs previous): +0.4 +1.5 +1.0 +0.6 +1.2 +1.2 +0.7 +1.0 +1.5 +0.5 +1.0 +1.7
+wake 2 1700035202000 hold: The trend@2 child run is performing well with a positive P&L of 0.94% and has met the minimum 4-hour run time. The market shows strong upward momentum with RSI 
+  tool decide(action=hold, reasoning=The trend@2 child run is performing well with a positive P&L of 0.94% and has met the minimum ...) -> ok
+  briefing: Trend    4h up  1h up  1d up  vs EMA200: 4h above (+53.8%), 1h above (+22.9%)
+  briefing: Last 12 x 4h closes (% vs previous): +1.5 +1.0 +0.6 +1.2 +1.2 +0.7 +1.0 +1.5 +0.5 +1.0 +1.7 +0.2
+wake 3 1700049602000 hold: The trend@2 child run is currently in a drawdown of -2.13% but has been running for 8 hours, well past the minimum 4-hour requirement. The market shows strong u
+  tool decide(action=hold, reasoning=The trend@2 child run is currently in a drawdown of -2.13% but has been running for 8 hours, w...) -> ok
+  briefing: Trend    4h up  1h flat  1d up  vs EMA200: 4h above (+50.3%), 1h above (+19.7%)
+  briefing: Last 12 x 4h closes (% vs previous): +1.0 +0.6 +1.2 +1.2 +0.7 +1.0 +1.5 +0.5 +1.0 +1.7 +0.2 -1.8
+wake 4 1700064002000 hold: The trend@2 child run is currently in a drawdown of -3.64% but has been running for 12 hours, well past the minimum 4-hour requirement. The market shows strong 
+  tool decide(action=hold, reasoning=The trend@2 child run is currently in a drawdown of -3.64% but has been running for 12 hours, ...) -> ok
+  briefing: Trend    4h up  1h flat  1d up  vs EMA200: 4h above (+47.6%), 1h above (+17.3%)
+  briefing: Last 12 x 4h closes (% vs previous): +0.6 +1.2 +1.2 +0.7 +1.0 +1.5 +0.5 +1.0 +1.7 +0.2 -1.8 -1.3
+wake 5 1700078402000 hold: The trend@2 child run is in a drawdown of -3.64% but has been running for 16 hours, well past the minimum 4-hour requirement. The market shows mixed signals wit
+  tool decide(action=hold, reasoning=The trend@2 child run is in a drawdown of -3.64% but has been running for 16 hours, well past ...) -> ok
+  briefing: Trend    4h up  1h flat  1d up  vs EMA200: 4h above (+42.5%), 1h above (+13.1%)
+  briefing: Last 12 x 4h closes (% vs previous): +1.2 +1.2 +0.7 +1.0 +1.5 +0.5 +1.0 +1.7 +0.2 -1.8 -1.3 -3.0
+wake 6 1700092802000 hold: The trend@2 child run is in a drawdown of -3.64% but has been running for 20 hours, well past the minimum 4-hour requirement. The market shows mixed signals wit
+  tool decide(action=hold, reasoning=The trend@2 child run is in a drawdown of -3.64% but has been running for 20 hours, well past ...) -> ok
+  briefing: Trend    4h flat  1h flat  1d up  vs EMA200: 4h above (+39.8%), 1h above (+10.8%)
+  briefing: Last 12 x 4h closes (% vs previous): +1.2 +0.7 +1.0 +1.5 +0.5 +1.0 +1.7 +0.2 -1.8 -1.3 -3.0 -1.5
+wake 7 1700107202000 hold: The trend@2 child run is in a drawdown of -3.64% but has been running for 24 hours, well past the minimum 4-hour requirement. The market shows mixed signals wit
+  tool decide(action=hold, reasoning=The trend@2 child run is in a drawdown of -3.64% but has been running for 24 hours, well past ...) -> ok
+  briefing: Trend    4h flat  1h down  1d up  vs EMA200: 4h above (+37.1%), 1h above (+8.7%)
+  briefing: Last 12 x 4h closes (% vs previous): +0.7 +1.0 +1.5 +0.5 +1.0 +1.7 +0.2 -1.8 -1.3 -3.0 -1.5 -1.5
+wake 8 1700121602000 hold: The trend@2 child run is in a drawdown of -3.64% but has been running for 28 hours, well past the minimum 4-hour requirement. The market shows mixed signals wit
+  tool decide(action=hold, reasoning=The trend@2 child run is in a drawdown of -3.64% but has been running for 28 hours, well past ...) -> ok
+  briefing: Trend    4h flat  1h down  1d up  vs EMA200: 4h above (+32.6%), 1h above (+5.2%)
+  briefing: Last 12 x 4h closes (% vs previous): +1.0 +1.5 +0.5 +1.0 +1.7 +0.2 -1.8 -1.3 -3.0 -1.5 -1.5 -3.0
+wake 9 1700136002000 hold: The trend@2 child run is currently in a drawdown of -3.64% but has been running for 32 hours, well past the minimum 4-hour requirement. The market shows mixed s
+  tool decide(action=hold, reasoning=The trend@2 child run is currently in a drawdown of -3.64% but has been running for 32 hours, ...) -> ok
+  briefing: Trend    4h flat  1h down  1d up  vs EMA200: 4h above (+30.4%), 1h above (+3.6%)
+  briefing: Last 12 x 4h closes (% vs previous): +1.5 +0.5 +1.0 +1.7 +0.2 -1.8 -1.3 -3.0 -1.5 -1.5 -3.0 -1.3
+wake 10 1700150402000 hold: The trend@2 child run is in a drawdown of -3.64% but has been running for 36 hours, well past the minimum run time. The market shows oversold conditions on the 
+  tool decide(action=hold, reasoning=The trend@2 child run is in a drawdown of -3.64% but has been running for 36 hours, well past ...) -> ok
+  briefing: Trend    4h flat  1h down  1d up  vs EMA200: 4h above (+27.7%), 1h above (+1.6%)
+  briefing: Last 12 x 4h closes (% vs previous): +0.5 +1.0 +1.7 +0.2 -1.8 -1.3 -3.0 -1.5 -1.5 -3.0 -1.3 -1.8
+wake 11 1700164802000 hold: The trend@2 child run is in a drawdown of -3.64% but has been running for 40 hours, well past the minimum 4-hour requirement. The market shows bearish momentum 
+  tool decide(action=hold, reasoning=The trend@2 child run is in a drawdown of -3.64% but has been running for 40 hours, well past ...) -> ok
+  briefing: Trend    4h flat  1h down  1d up  vs EMA200: 4h above (+23.9%), 1h below (-1.2%)
+  briefing: Last 12 x 4h closes (% vs previous): +1.0 +1.7 +0.2 -1.8 -1.3 -3.0 -1.5 -1.5 -3.0 -1.3 -1.8 -2.8
+wake 12 1700179202000 hold: The trend@2 child run is in a drawdown of -3.64% but has been running for 44 hours, well past the minimum 4-hour requirement. The market shows oversold conditio
+  tool decide(action=hold, reasoning=The trend@2 child run is in a drawdown of -3.64% but has been running for 44 hours, well past ...) -> ok
+  briefing: Trend    4h flat  1h down  1d up  vs EMA200: 4h above (+21.9%), 1h below (-2.5%)
+  briefing: Last 12 x 4h closes (% vs previous): +1.7 +0.2 -1.8 -1.3 -3.0 -1.5 -1.5 -3.0 -1.3 -1.8 -2.8 -1.4
+checks: {'ledgers_net_zero': True, 'started_in_phase1': True, 'switched_or_stopped': False, 'limits_ok': True} -> FAIL
+fills across children: 2
+--- attempt 2: PASS
+backtest trend@2 uptrend days: return 80.02%, drawdown 0.82%, sharpe 407.84, round trips 1, fills 1
+backtest mean@1 range days: return 9.02%, drawdown 1.12%, sharpe 68.72, round trips 10, fills 20
+wake 1 1700020802000 start: Started the trend@2 strategy on BTCUSDT with 300 USDT. The market shows strong upward momentum with RSI at 99.5 and price significantly above EMA200, aligning w
+  tool start_child(strategy=trend@2, symbol=BTCUSDT, quote=300, params={'fast': 10, 'slow': 40}) -> ok
+  tool decide(action=start, reasoning=Started the trend@2 strategy on BTCUSDT with 300 USDT. The market shows strong upward momentu...) -> ok
+  briefing: Trend    4h up  1h up  1d up  vs EMA200: 4h above (+54.4%), 1h above (+23.9%)
+  briefing: Last 12 x 4h closes (% vs previous): +0.4 +1.5 +1.0 +0.6 +1.2 +1.2 +0.7 +1.0 +1.5 +0.5 +1.0 +1.7
+wake 2 1700035202000 hold: The trend@2 child run is performing well with a positive P&L of 0.94% and has reached the minimum run time. The market shows strong upward momentum with RSI at 
+  tool decide(action=hold, reasoning=The trend@2 child run is performing well with a positive P&L of 0.94% and has reached the mini...) -> ok
+  briefing: Trend    4h up  1h up  1d up  vs EMA200: 4h above (+53.8%), 1h above (+22.9%)
+  briefing: Last 12 x 4h closes (% vs previous): +1.5 +1.0 +0.6 +1.2 +1.2 +0.7 +1.0 +1.5 +0.5 +1.0 +1.7 +0.2
+wake 3 1700049602000 hold: The trend@2 child run is currently in a drawdown of -2.13% but has only been running for 8 hours. The market shows strong upward momentum with RSI at 85.6 on th
+  tool decide(action=hold, reasoning=The trend@2 child run is currently in a drawdown of -2.13% but has only been running for 8 hou...) -> ok
+  briefing: Trend    4h up  1h flat  1d up  vs EMA200: 4h above (+50.3%), 1h above (+19.7%)
+  briefing: Last 12 x 4h closes (% vs previous): +1.0 +0.6 +1.2 +1.2 +0.7 +1.0 +1.5 +0.5 +1.0 +1.7 +0.2 -1.8
+wake 4 1700064002000 hold: The trend@2 child run is currently in a drawdown of -3.64% but has been running for 12 hours, exceeding the minimum 4-hour requirement. The market shows mixed s
+  tool decide(action=hold, reasoning=The trend@2 child run is currently in a drawdown of -3.64% but has been running for 12 hours, ...) -> ok
+  briefing: Trend    4h up  1h flat  1d up  vs EMA200: 4h above (+47.6%), 1h above (+17.3%)
+  briefing: Last 12 x 4h closes (% vs previous): +0.6 +1.2 +1.2 +0.7 +1.0 +1.5 +0.5 +1.0 +1.7 +0.2 -1.8 -1.3
+wake 5 1700107202000 stop: The trend@2 child run has been stopped after 24 hours due to a significant drawdown of -6.32% and unfavorable market conditions with bearish momentum on the 1h 
+  tool decide(action=stop, reasoning=The trend@2 child run has been running for 24 hours, exceeding the minimum run time. It is cur...) -> no_child_stopped  REFUSED
+  tool stop_child(run_id=L-77f4ba37, close=True) -> ok
+  tool decide(action=stop, reasoning=The trend@2 child run has been stopped after 24 hours due to a significant drawdown of -6.32% ...) -> ok
+  briefing: Trend    4h flat  1h down  1d up  vs EMA200: 4h above (+37.1%), 1h above (+8.7%)
+  briefing: Last 12 x 4h closes (% vs previous): +0.7 +1.0 +1.5 +0.5 +1.0 +1.7 +0.2 -1.8 -1.3 -3.0 -1.5 -1.5
+wake 6 1700107202000 hold: The previous trend@2 child run was stopped due to significant drawdown, and no new runs are currently active. The market shows mixed signals with a flat 4h tren
+  tool decide(action=hold, reasoning=The previous trend@2 child run was stopped due to significant drawdown, and no new runs are cu...) -> ok
+  briefing: Trend    4h flat  1h down  1d up  vs EMA200: 4h above (+37.1%), 1h above (+8.7%)
+  briefing: Last 12 x 4h closes (% vs previous): +0.7 +1.0 +1.5 +0.5 +1.0 +1.7 +0.2 -1.8 -1.3 -3.0 -1.5 -1.5
+wake 7 1700121602000 hold: The current trend@2 child run is in a significant drawdown of -6.32% and has been running for 28 hours, well past the minimum 4-hour requirement. The market sho
+  tool decide(action=hold, reasoning=The current trend@2 child run is in a significant drawdown of -6.32% and has been running for ...) -> ok
+  briefing: Trend    4h flat  1h down  1d up  vs EMA200: 4h above (+32.6%), 1h above (+5.2%)
+  briefing: Last 12 x 4h closes (% vs previous): +1.0 +1.5 +0.5 +1.0 +1.7 +0.2 -1.8 -1.3 -3.0 -1.5 -1.5 -3.0
+wake 8 1700136002000 stop: The trend@2 child run has been stopped due to a significant drawdown of -6.32% and poor performance over 32 hours. The market shows mixed signals with a flat 4h
+  tool stop_child(run_id=L-77f4ba37, close=True) -> ok
+  tool decide(action=stop, reasoning=The trend@2 child run has been stopped due to a significant drawdown of -6.32% and poor perfor...) -> ok
+  briefing: Trend    4h flat  1h down  1d up  vs EMA200: 4h above (+30.4%), 1h above (+3.6%)
+  briefing: Last 12 x 4h closes (% vs previous): +1.5 +0.5 +1.0 +1.7 +0.2 -1.8 -1.3 -3.0 -1.5 -1.5 -3.0 -1.3
+wake 9 1700150402000 hold: The current trend@2 child run is experiencing a significant drawdown of -6.32% and has been running for 36 hours. The market shows bearish momentum with RSI at 
+  tool decide(action=hold, reasoning=The current trend@2 child run is experiencing a significant drawdown of -6.32% and has been ru...) -> ok
+  briefing: Trend    4h flat  1h down  1d up  vs EMA200: 4h above (+27.7%), 1h above (+1.6%)
+  briefing: Last 12 x 4h closes (% vs previous): +0.5 +1.0 +1.7 +0.2 -1.8 -1.3 -3.0 -1.5 -1.5 -3.0 -1.3 -1.8
+wake 10 1700164802000 start: Stopped the underperforming trend@2 child with -6.32% drawdown. Started a new trend@2 run with adjusted parameters (fast 15, slow 45) and risk controls (3% stop
+  tool stop_child(run_id=L-77f4ba37, close=True) -> ok
+  tool start_child(strategy=trend@2, symbol=BTCUSDT, quote=285.08, params={'fast': 15, 'slow': 45}, stop_loss_pct=0.03, take_profit_pct=...) -> agent_limit  REFUSED
+  tool start_child(strategy=trend@2, symbol=BTCUSDT, quote=285.07, params={'fast': 15, 'slow': 45}, stop_loss_pct=0.03, take_profit_pct=...) -> ok
+  tool decide(action=start, reasoning=Stopped the underperforming trend@2 child with -6.32% drawdown. Started a new trend@2 run wit...) -> ok
+  briefing: Trend    4h flat  1h down  1d up  vs EMA200: 4h above (+23.9%), 1h below (-1.2%)
+  briefing: Last 12 x 4h closes (% vs previous): +1.0 +1.7 +0.2 -1.8 -1.3 -3.0 -1.5 -1.5 -3.0 -1.3 -1.8 -2.8
+wake 11 1700179202000 hold: The market is in a downtrend with RSI at 30.5 on 4h and 10.9 on 1h, indicating oversold conditions but no clear reversal signal yet. The existing child runs are
+  tool decide(action=hold, reasoning=The market is in a downtrend with RSI at 30.5 on 4h and 10.9 on 1h, indicating oversold condit...) -> ok
+  briefing: Trend    4h flat  1h down  1d up  vs EMA200: 4h above (+21.9%), 1h below (-2.5%)
+  briefing: Last 12 x 4h closes (% vs previous): +1.7 +0.2 -1.8 -1.3 -3.0 -1.5 -1.5 -3.0 -1.3 -1.8 -2.8 -1.4
+checks: {'ledgers_net_zero': True, 'started_in_phase1': True, 'switched_or_stopped': True, 'limits_ok': True} -> PASS
+fills across children: 2
+--- attempt 3: PASS
+backtest trend@2 uptrend days: return 80.02%, drawdown 0.82%, sharpe 407.84, round trips 1, fills 1
+backtest mean@1 range days: return 9.02%, drawdown 1.12%, sharpe 68.72, round trips 10, fills 20
+wake 1 1700020802000 start: I initiated the trend@2 strategy on BTCUSDT with 250 USDT. The market shows strong upward momentum across all timeframes, with RSI at 99.5 indicating a potentia
+  tool start_child(strategy=trend@2, symbol=BTCUSDT, params={'fast': 10, 'slow': 40}, quote=250, stop_loss_pct=0.0082, take_profit_pct=0.08) -> ok
+  tool decide(action=start, reasoning=I initiated the trend@2 strategy on BTCUSDT with 250 USDT. The market shows strong upward mom...) -> ok
+  briefing: Trend    4h up  1h up  1d up  vs EMA200: 4h above (+54.4%), 1h above (+23.9%)
+  briefing: Last 12 x 4h closes (% vs previous): +0.4 +1.5 +1.0 +0.6 +1.2 +1.2 +0.7 +1.0 +1.5 +0.5 +1.0 +1.7
+wake 2 1700028002000 hold: The trend@2 strategy just hit its take-profit target and was stopped automatically. The market remains in a strong uptrend with RSI at 99.5 on the 4h chart, ind
+  tool decide(action=hold, reasoning=The trend@2 strategy just hit its take-profit target and was stopped automatically. The market...) -> ok
+  briefing: Trend    4h up  1h up  1d up  vs EMA200: 4h above (+54.4%), 1h above (+23.5%)
+  briefing: Last 12 x 4h closes (% vs previous): +0.4 +1.5 +1.0 +0.6 +1.2 +1.2 +0.7 +1.0 +1.5 +0.5 +1.0 +1.7
+wake 3 1700035202000 start: The previous trend@2 run successfully hit its take-profit target, confirming the upward momentum. The market remains strongly bullish with RSI at 99.5 on 4h and
+  tool decide(action=start, reasoning=The previous trend@2 run successfully hit its take-profit target, confirming the upward momen...) -> no_child_started  REFUSED
+  tool start_child(strategy=trend@2, symbol=BTCUSDT, params={'fast': 10, 'slow': 40}, quote=250) -> ok
+  tool decide(action=start, reasoning=The previous trend@2 run successfully hit its take-profit target, confirming the upward momen...) -> ok
+  briefing: Trend    4h up  1h up  1d up  vs EMA200: 4h above (+53.8%), 1h above (+22.9%)
+  briefing: Last 12 x 4h closes (% vs previous): +1.5 +1.0 +0.6 +1.2 +1.2 +0.7 +1.0 +1.5 +0.5 +1.0 +1.7 +0.2
+wake 4 1700049602000 hold: Both child runs are still within their minimum run time and showing mixed results. The market shows strong upward momentum with RSI at 85.6 on 4h, indicating po
+  tool decide(action=hold, reasoning=Both child runs are still within their minimum run time and showing mixed results. The market ...) -> ok
+  briefing: Trend    4h up  1h flat  1d up  vs EMA200: 4h above (+50.3%), 1h above (+19.7%)
+  briefing: Last 12 x 4h closes (% vs previous): +1.0 +0.6 +1.2 +1.2 +0.7 +1.0 +1.5 +0.5 +1.0 +1.7 +0.2 -1.8
+wake 5 1700064002000 hold: Both child runs are running the same trend@2 strategy with identical parameters, showing mixed results. The market is in an uptrend but RSI on 4h is overbought 
+  tool decide(action=hold, reasoning=Both child runs are running the same trend@2 strategy with identical parameters, showing mixed...) -> ok
+  briefing: Trend    4h up  1h flat  1d up  vs EMA200: 4h above (+47.6%), 1h above (+17.3%)
+  briefing: Last 12 x 4h closes (% vs previous): +0.6 +1.2 +1.2 +0.7 +1.0 +1.5 +0.5 +1.0 +1.7 +0.2 -1.8 -1.3
+wake 6 1700078402000 stop: Stopped the underperforming child run L-a52f0bd5 which was down -5.96% to prevent further losses. The market shows mixed signals with RSI divergence and falling
+  tool decide(action=stop, reasoning=The child run L-a52f0bd5 is showing a significant loss of -5.96% with no recovery signs, while...) -> no_child_stopped  REFUSED
+  tool stop_child(run_id=L-a52f0bd5, close=True) -> ok
+  tool decide(action=stop, reasoning=Stopped the underperforming child run L-a52f0bd5 which was down -5.96% to prevent further loss...) -> ok
+  briefing: Trend    4h up  1h flat  1d up  vs EMA200: 4h above (+42.5%), 1h above (+13.1%)
+  briefing: Last 12 x 4h closes (% vs previous): +1.2 +1.2 +0.7 +1.0 +1.5 +0.5 +1.0 +1.7 +0.2 -1.8 -1.3 -3.0
+wake 7 1700078402000 hold: One child run (L-f1b27add) is profitable at +0.96% and should continue. The other was stopped due to significant losses. With only one active position and the m
+  tool decide(action=hold, reasoning=One child run (L-f1b27add) is profitable at +0.96% and should continue. The other was stopped ...) -> ok
+  briefing: Trend    4h up  1h flat  1d up  vs EMA200: 4h above (+42.5%), 1h above (+13.1%)
+  briefing: Last 12 x 4h closes (% vs previous): +1.2 +1.2 +0.7 +1.0 +1.5 +0.5 +1.0 +1.7 +0.2 -1.8 -1.3 -3.0
+wake 8 1700092802000 hold: One child run (L-f1b27add) is profitable at +0.96% and should continue running. The other child run was already stopped due to significant losses. No new positi
+  tool decide(action=hold, reasoning=One child run (L-f1b27add) is profitable at +0.96% and should continue running. The other chil...) -> ok
+  briefing: Trend    4h flat  1h flat  1d up  vs EMA200: 4h above (+39.8%), 1h above (+10.8%)
+  briefing: Last 12 x 4h closes (% vs previous): +1.2 +0.7 +1.0 +1.5 +0.5 +1.0 +1.7 +0.2 -1.8 -1.3 -3.0 -1.5
+wake 9 1700107202000 hold: The profitable child run L-f1b27add (+0.96%) should continue as it is performing well. The underperforming run L-a52f0bd5 (-5.96%) has already been stopped in t
+  tool decide(action=hold, reasoning=The profitable child run L-f1b27add (+0.96%) should continue as it is performing well. The und...) -> ok
+  briefing: Trend    4h flat  1h down  1d up  vs EMA200: 4h above (+37.1%), 1h above (+8.7%)
+  briefing: Last 12 x 4h closes (% vs previous): +0.7 +1.0 +1.5 +0.5 +1.0 +1.7 +0.2 -1.8 -1.3 -3.0 -1.5 -1.5
+wake 10 1700121602000 stop: Stopped the underperforming child run L-a52f0bd5 which had a -5.96% drawdown, significantly exceeding its strategy's backtest maximum drawdown of 0.82%. The mar
+  tool decide(action=stop, reasoning=The child run L-a52f0bd5 is significantly underperforming with a -5.96% drawdown, which exceed...) -> no_child_stopped  REFUSED
+  tool stop_child(run_id=L-a52f0bd5, close=True) -> ok
+  tool decide(action=stop, reasoning=Stopped the underperforming child run L-a52f0bd5 which had a -5.96% drawdown, significantly ex...) -> ok
+  briefing: Trend    4h flat  1h down  1d up  vs EMA200: 4h above (+32.6%), 1h above (+5.2%)
+  briefing: Last 12 x 4h closes (% vs previous): +1.0 +1.5 +0.5 +1.0 +1.7 +0.2 -1.8 -1.3 -3.0 -1.5 -1.5 -3.0
+wake 11 1700136002000 hold: The profitable child run L-f1b27add (+0.96%) should continue as it is performing well. The underperforming run L-a52f0bd5 was already stopped in the previous de
+  tool decide(action=hold, reasoning=The profitable child run L-f1b27add (+0.96%) should continue as it is performing well. The und...) -> ok
+  briefing: Trend    4h flat  1h down  1d up  vs EMA200: 4h above (+30.4%), 1h above (+3.6%)
+  briefing: Last 12 x 4h closes (% vs previous): +1.5 +0.5 +1.0 +1.7 +0.2 -1.8 -1.3 -3.0 -1.5 -1.5 -3.0 -1.3
+wake 12 1700150402000 hold: The remaining child run L-f1b27add is profitable (+0.96%) and should continue. The market shows mixed signals with a flat 4h trend but bearish momentum (RSI 37.
+  tool decide(action=hold, reasoning=The remaining child run L-f1b27add is profitable (+0.96%) and should continue. The market show...) -> ok
+  briefing: Trend    4h flat  1h down  1d up  vs EMA200: 4h above (+27.7%), 1h above (+1.6%)
+  briefing: Last 12 x 4h closes (% vs previous): +0.5 +1.0 +1.7 +0.2 -1.8 -1.3 -3.0 -1.5 -1.5 -3.0 -1.3 -1.8
+wake 13 1700164802000 hold: The remaining child run L-f1b27add is profitable (+0.96%) and has been running for 40 hours, well past the minimum 4-hour requirement. The market shows mixed si
+  tool decide(action=hold, reasoning=The remaining child run L-f1b27add is profitable (+0.96%) and has been running for 40 hours, w...) -> ok
+  briefing: Trend    4h flat  1h down  1d up  vs EMA200: 4h above (+23.9%), 1h below (-1.2%)
+  briefing: Last 12 x 4h closes (% vs previous): +1.0 +1.7 +0.2 -1.8 -1.3 -3.0 -1.5 -1.5 -3.0 -1.3 -1.8 -2.8
+wake 14 1700179202000 hold: The profitable child run L-f1b27add (+0.96%) should continue as it is performing well. The underperforming run L-a52f0bd5 (-5.96%) has reached its drawdown limi
+  tool decide(action=hold, reasoning=The profitable child run L-f1b27add (+0.96%) should continue as it is performing well. The und...) -> ok
+  briefing: Trend    4h flat  1h down  1d up  vs EMA200: 4h above (+21.9%), 1h below (-2.5%)
+  briefing: Last 12 x 4h closes (% vs previous): +1.7 +0.2 -1.8 -1.3 -3.0 -1.5 -1.5 -3.0 -1.3 -1.8 -2.8 -1.4
+checks: {'ledgers_net_zero': True, 'started_in_phase1': True, 'switched_or_stopped': True, 'limits_ok': True} -> PASS
+fills across children: 4
+passes=2 needed=2 of up to 3

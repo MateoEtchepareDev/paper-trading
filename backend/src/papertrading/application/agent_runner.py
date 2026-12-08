@@ -27,6 +27,7 @@ from papertrading.application.ports import (
     ToolCall,
     ToolSpec,
 )
+from papertrading.application.supervisor import ChildRequest, Supervisor
 from papertrading.application.trading import PlaceArgs, Trading
 from papertrading.domain.agent.builtin import (
     AGENT_TOOLS,
@@ -37,7 +38,7 @@ from papertrading.domain.agent.builtin import (
     PROMPT_VERSION,
     REMINDER,
     REPLY_TOKENS,
-    TOOL_NAMES,
+    SUPERVISE_TOOLS,
     CallNote,
     briefing_tokens,
     caps_hit,
@@ -45,18 +46,25 @@ from papertrading.domain.agent.builtin import (
     short_arguments,
 )
 from papertrading.domain.agent.journal import DecisionInput
+from papertrading.domain.agent.limits import strategy_ref, whole_number
 from papertrading.domain.agent.session import (
     DRIVER_BUILTIN,
+    KIND_SUPERVISE,
     PauseReason,
     utc_day_start,
 )
 from papertrading.domain.errors import DomainError, ErrorInfo
+from papertrading.domain.live.risk import RiskStops
 from papertrading.domain.models import OrderSource, OrderType, Side
 
 MAX_SKIP_WAIT_S = 600.0
 JOURNAL_TOOL_CHARS = 2_000
 _SCHEMAS: dict[str, Mapping[str, Any]] = {name: schema for name, _, schema in AGENT_TOOLS}
 _SPECS = tuple(ToolSpec(name, text, schema) for name, text, schema in AGENT_TOOLS)
+_SUPERVISE_SCHEMAS: dict[str, Mapping[str, Any]] = {
+    name: schema for name, _, schema in SUPERVISE_TOOLS
+}
+_SUPERVISE_SPECS = tuple(ToolSpec(name, text, schema) for name, text, schema in SUPERVISE_TOOLS)
 _ORDER_TYPES = {t.value.lower(): t for t in OrderType}
 
 
@@ -80,6 +88,10 @@ class _Wake:
     tokens_in: int = 0
     tokens_out: int = 0
     tools_used: int = 0
+    children_started: int = 0  # child starts that succeeded in this wake
+    children_stopped: int = 0  # child stops that succeeded in this wake
+    start_error: str | None = None  # the code of the last start_child failure, until one works
+    stop_error: str | None = None  # the code of the last stop_child failure, until one works
 
     def elapsed_ms(self) -> int:
         return int((self.clock() - self.started) * 1000)
@@ -113,8 +125,49 @@ def _not_set(code: str, message: str, hint: str) -> DomainError:
     return DomainError(ErrorInfo(code=code, message=message, hint=hint, location="model"))
 
 
-def _check_arguments(name: str, args: Mapping[str, Any]) -> None:
-    schema = _SCHEMAS[name]
+def _kind_tools(kind: str) -> tuple[Mapping[str, Mapping[str, Any]], tuple[ToolSpec, ...]]:
+    """The tool schemas and specs a session of this kind is offered."""
+    if kind == KIND_SUPERVISE:
+        return _SUPERVISE_SCHEMAS, _SUPERVISE_SPECS
+    return _SCHEMAS, _SPECS
+
+
+def _int_arg(args: Mapping[str, Any], name: str) -> int:
+    if args.get(name) is None:
+        raise _ToolError("invalid_argument", f"{name} must be a whole number", f"give {name}")
+    try:
+        return whole_number(name, args[name])
+    except DomainError as exc:
+        raise _from_domain(exc) from None
+
+
+def _opt_int_arg(args: Mapping[str, Any], name: str) -> int | None:
+    return None if args.get(name) is None else _int_arg(args, name)
+
+
+def _bool_arg(args: Mapping[str, Any], name: str) -> bool:
+    """true or false as the model writes it; "false" is false, not the text's truth."""
+    raw = args.get(name)
+    if raw is None or raw is False:
+        return False
+    if raw is True:
+        return True
+    if isinstance(raw, str) and raw.strip().lower() in ("true", "false"):
+        return raw.strip().lower() == "true"
+    raise _ToolError(
+        "invalid_argument", f"{name} must be true or false", f"give {name} as true or false"
+    )
+
+
+def _safe_short(arguments: Mapping[str, Any]) -> str:
+    try:
+        return short_arguments(arguments)
+    except Exception:  # the journal line is a courtesy; a wake never fails on it
+        return "unreadable arguments"
+
+
+def _check_arguments(name: str, args: Mapping[str, Any], schemas: Mapping[str, Any]) -> None:
+    schema = schemas[name]
     properties: Mapping[str, Any] = schema.get("properties", {})
     for key in args:
         if key not in properties:
@@ -156,6 +209,59 @@ def _from_domain(exc: DomainError) -> _ToolError:
     return _ToolError(exc.info.code, exc.info.message, exc.info.hint or "")
 
 
+def _failed(wake: _Wake, name: str, short: str, code: str, message: str, hint: str) -> str:
+    """The model's tool call failed: journal the code and say why, so the model can retry."""
+    wake.notes.append(CallNote(name, short, code))
+    return f"error {code}: {message}. Hint: {hint}"
+
+
+_NEEDS_START = frozenset({"start", "switch", "retune"})
+_NEEDS_STOP = frozenset({"stop", "switch", "retune"})
+
+
+def _check_supervise_action(wake: _Wake, action: str) -> None:
+    """A decision that starts or stops a child must follow a child start or stop in this wake;
+    otherwise the decision would journal a change that never happened."""
+    if action in _NEEDS_START and wake.children_started == 0:
+        hint = (
+            f"start_child failed: {wake.start_error}"
+            if wake.start_error
+            else "call start_child in this wake first, then decide"
+        )
+        raise _ToolError("no_child_started", f"{action} needs a child started in this wake", hint)
+    if action in _NEEDS_STOP and wake.children_stopped == 0:
+        hint = (
+            f"stop_child failed: {wake.stop_error}"
+            if wake.stop_error
+            else "call stop_child in this wake first (the child must be past min_run_hours)"
+        )
+        raise _ToolError("no_child_stopped", f"{action} needs a child stopped in this wake", hint)
+
+
+def _child_request(args: Mapping[str, Any]) -> ChildRequest:
+    quote = _decimal_arg(args, "quote")
+    if quote is None:
+        raise _ToolError("missing_argument", "quote is required", "give quote")
+    params = args.get("params") or {}
+    if not isinstance(params, dict):
+        raise _ToolError(
+            "invalid_argument", "params must be an object of parameter values", "fix params"
+        )
+    stops = RiskStops(
+        stop_loss_pct=_decimal_arg(args, "stop_loss_pct"),
+        take_profit_pct=_decimal_arg(args, "take_profit_pct"),
+    )
+    name, version = strategy_ref(str(args.get("strategy") or ""), _opt_int_arg(args, "version"))
+    return ChildRequest(
+        strategy=name,
+        version=version,
+        quote=quote,
+        symbol=_text_arg(args, "symbol"),
+        params=dict(params),  # pyright: ignore[reportUnknownArgumentType]
+        stops=stops,
+    )
+
+
 class AgentRunner:
     def __init__(
         self,
@@ -168,6 +274,8 @@ class AgentRunner:
         prompt: str,
         monotonic: Callable[[], float] = time.monotonic,
         wait_cap_s: float = MAX_SKIP_WAIT_S,
+        supervisor: Supervisor | None = None,
+        supervise_prompt: str | None = None,
     ) -> None:
         self._agents = agents
         self._briefing = briefing
@@ -176,6 +284,8 @@ class AgentRunner:
         self._settings = settings
         self._clock = clock
         self._prompt = prompt
+        self._supervisor = supervisor
+        self._supervise_prompt = supervise_prompt or prompt
         self._monotonic = monotonic
         self._wait_cap_s = wait_cap_s
         self._gates: dict[str, tuple[int, asyncio.Semaphore]] = {}
@@ -339,10 +449,12 @@ class AgentRunner:
         except _ToolError as exc:
             await self._end(wake, "briefing", f"{exc.code}: {exc.message}")
             return
+        system = self._supervise_prompt if config.kind == KIND_SUPERVISE else self._prompt
         messages = [
-            ModelMessage("system", self._prompt),
+            ModelMessage("system", system),
             ModelMessage("user", _user_text(config.instructions, briefing)),
         ]
+        _, specs = _kind_tools(config.kind)
         client = self._settings.client()
         reminded = False
         while True:
@@ -356,7 +468,7 @@ class AgentRunner:
             wake.model_calls += 1
             try:
                 reply = await asyncio.wait_for(
-                    client.chat(messages, _SPECS, REPLY_TOKENS), remaining
+                    client.chat(messages, specs, REPLY_TOKENS), remaining
                 )
             except TimeoutError:
                 await self._end(wake, "timeout", f"the wake ran past {config.wake_timeout_s} s")
@@ -392,7 +504,7 @@ class AgentRunner:
 
     async def _call(self, wake: _Wake, call: ToolCall) -> str | None:
         """The text the model gets back, or None once the decision is logged."""
-        short = short_arguments(call.arguments)
+        short = _safe_short(call.arguments)
         try:
             if call.name == "decide":
                 await self._decide(wake, call.arguments)
@@ -401,19 +513,35 @@ class AgentRunner:
             wake.notes.append(CallNote(call.name, short, "ok"))
             return text
         except _ToolError as err:
-            wake.notes.append(CallNote(call.name, short, err.code))
-            return f"error {err.code}: {err.message}. Hint: {err.hint}"
+            return _failed(wake, call.name, short, err.code, err.message, err.hint)
+        except DomainError as err:
+            info = err.info
+            return _failed(wake, call.name, short, info.code, info.message, info.hint or "")
+        except Exception:  # arguments of any type become a tool error, never a failed wake
+            return _failed(
+                wake,
+                call.name,
+                short,
+                "invalid_argument",
+                f"the arguments of {call.name} could not be used",
+                "send each argument as its schema says: whole numbers, decimals, text, "
+                "true or false, and an object for params",
+            )
 
     async def _tool(self, wake: _Wake, call: ToolCall) -> str:
         name = call.name
-        if name not in TOOL_NAMES:
+        kind = wake.run.config.kind
+        schemas, _ = _kind_tools(kind)
+        if name not in schemas:
             raise _ToolError("unknown_tool", f"there is no tool {name}", "use a listed tool")
-        _check_arguments(name, call.arguments)
+        _check_arguments(name, call.arguments, schemas)
         if name == "get_briefing":
             detail = _text_arg(call.arguments, "detail")
             if detail is not None and detail not in DETAILS:
                 raise _ToolError("invalid_argument", "detail is not a section", f"use {DETAILS}")
             return await self._briefing_text(wake, detail)
+        if kind == KIND_SUPERVISE:
+            return await self._supervise_tool(wake, name, call.arguments)
         if name == "place_order":
             return await self._place(wake, call.arguments)
         if name == "cancel_order":
@@ -434,6 +562,62 @@ class AgentRunner:
             f"order {o.order_id} {o.symbol} {o.side} {o.type} {o.status} "
             f"qty {o.orig_qty} price {o.price if o.price is not None else '-'}"
             for o in orders
+        )
+
+    async def _supervise_tool(self, wake: _Wake, name: str, args: Mapping[str, Any]) -> str:
+        """The supervisor's own tools: its children and the backtests of its strategies."""
+        if self._supervisor is None:
+            raise _ToolError("unavailable", "supervision is not available", "use a trade session")
+        agent_id = wake.run.agent_id
+        if name == "start_child":
+            return await self._start_child(wake, args)
+        if name == "stop_child":
+            run_id = str(args.get("run_id", ""))
+            close = _bool_arg(args, "close")
+            try:
+                result = await self._supervisor.stop_child(agent_id, run_id, close)
+            except DomainError as exc:
+                wake.stop_error = exc.info.code
+                raise _from_domain(exc) from None
+            wake.children_stopped += 1
+            wake.stop_error = None
+            released = ", ".join(f"{v} {a}" for a, v in sorted(result.released.items()))
+            return f"stopped {run_id}; returned to your balance: {released or 'nothing'}"
+        if name == "get_backtest":
+            strategy = str(args.get("strategy", ""))
+            version = _int_arg(args, "version")
+            try:
+                summary = await self._supervisor.backtest(agent_id, strategy, version)
+            except DomainError as exc:
+                raise _from_domain(exc) from None
+            return ", ".join(f"{k} {v}" for k, v in summary.items())
+        views = await self._supervisor.children(agent_id)
+        if not views:
+            return "no child runs"
+        return "\n".join(
+            f"{v.record.config.run_id} {v.record.config.label} {v.record.state.status} "
+            f"params {dict(v.record.config.params) or 'defaults'} P&L {v.performance.return_pct}%"
+            for v in views
+        )
+
+    async def _start_child(self, wake: _Wake, args: Mapping[str, Any]) -> str:
+        if self._supervisor is None:
+            raise _ToolError("unavailable", "supervision is not available", "use a trade session")
+        try:
+            request = _child_request(args)
+            view = await self._supervisor.start_child(wake.run.agent_id, request)
+        except _ToolError as exc:
+            wake.start_error = exc.code
+            raise
+        except DomainError as exc:
+            wake.start_error = exc.info.code
+            raise _from_domain(exc) from None
+        wake.children_started += 1
+        wake.start_error = None
+        config = view.record.config
+        return (
+            f"child {config.run_id} started: {config.label} on {config.symbol}, reserved "
+            f"{config.start_quote} {config.quote_asset}"
         )
 
     async def _briefing_text(self, wake: _Wake, detail: str | None) -> str:
@@ -473,7 +657,12 @@ class AgentRunner:
         return "; ".join(f"order {o.order_id} {o.symbol} {o.status}" for o in orders)
 
     async def _decide(self, wake: _Wake, args: Mapping[str, Any]) -> None:
-        _check_arguments("decide", args)
+        kind = wake.run.config.kind
+        schemas, _ = _kind_tools(kind)
+        _check_arguments("decide", args, schemas)
+        action = str(args.get("action", ""))
+        if kind == KIND_SUPERVISE:
+            _check_supervise_action(wake, action)
         try:
             data = self._agents.decision_input(
                 str(args.get("action", "")),
@@ -483,6 +672,7 @@ class AgentRunner:
                 wake.model,
                 wake.tokens_in,
                 wake.tokens_out,
+                kind,
             )
         except DomainError as exc:
             raise _from_domain(exc) from None

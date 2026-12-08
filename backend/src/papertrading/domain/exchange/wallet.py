@@ -1,4 +1,5 @@
 from collections.abc import Mapping
+from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
 
@@ -108,6 +109,27 @@ class WalletKind(StrEnum):
     FUTURES = "futures"
 
 
+Amounts = dict[str, tuple[Decimal, Decimal]]  # asset -> (free, locked)
+
+
+@dataclass(frozen=True, slots=True)
+class WalletsSnapshot:
+    spot: Amounts
+    futures: Amounts
+    reservations: dict[str, tuple["Wallet", Amounts]]
+
+
+def _amounts(wallet: "Wallet") -> Amounts:
+    return {b.asset: (b.free, b.locked) for b in wallet.balances()}
+
+
+def _set_amounts(wallet: "Wallet", amounts: Amounts) -> None:
+    wallet.restore(
+        {asset: free for asset, (free, _) in amounts.items()},
+        {asset: locked for asset, (_, locked) in amounts.items()},
+    )
+
+
 class Wallets:
     def __init__(self, balances: Mapping[str, Decimal] | None = None) -> None:
         self.spot: Wallet = Wallet(balances)
@@ -138,6 +160,29 @@ class Wallets:
         self._reservations[owner_id] = sub
         return sub
 
+    def reserve_from(self, owner_id: str, source: str, amounts: Mapping[str, Decimal]) -> Wallet:
+        """Reserve from another reservation, a supervisor session's sub-wallet, instead of spot."""
+        if owner_id in self._reservations:
+            raise reservation_exists_error(owner_id)
+        if not amounts:
+            raise shape_error("amounts", "reserve needs at least one asset")
+        origin = self.reserved(source)
+        for asset, amount in amounts.items():
+            _require_positive(amount, asset)
+            free = origin.balance(asset).free
+            if free < amount:
+                raise insufficient_balance_error(asset, amount, free)
+        sub = Wallet()
+        for asset, amount in amounts.items():
+            origin.debit_free(asset, amount)
+            sub.credit(asset, amount)
+        self._reservations[owner_id] = sub
+        return sub
+
+    def credit_reserved(self, owner_id: str, asset: str, amount: Decimal) -> None:
+        """Return funds to a reservation (a child run's release to its session's sub-wallet)."""
+        self.reserved(owner_id).credit(asset, amount)
+
     def adopt(self, owner_id: str, sub: Wallet) -> None:
         """Attach a reservation saved before a restart, so that release can find it again."""
         if owner_id in self._reservations:
@@ -165,6 +210,25 @@ class Wallets:
     def drop(self, owner_id: str) -> None:
         """Forget a reservation without moving funds (after its release is saved)."""
         self._reservations.pop(owner_id, None)
+
+    def snapshot(self) -> "WalletsSnapshot":
+        """Every wallet's amounts and every reservation, as they are now. Taken before a unit of
+        change so that a failed save can put the in-memory wallets back exactly."""
+        return WalletsSnapshot(
+            spot=_amounts(self.spot),
+            futures=_amounts(self.futures),
+            reservations={owner: (sub, _amounts(sub)) for owner, sub in self._reservations.items()},
+        )
+
+    def restore(self, snap: "WalletsSnapshot") -> None:
+        """Put back the amounts and the reservations of a snapshot. Reservations made after it
+        are forgotten; ones released after it come back."""
+        _set_amounts(self.spot, snap.spot)
+        _set_amounts(self.futures, snap.futures)
+        self._reservations = {}
+        for owner, (sub, amounts) in snap.reservations.items():
+            _set_amounts(sub, amounts)
+            self._reservations[owner] = sub
 
     def release(self, owner_id: str) -> dict[str, Decimal]:
         moved = self.release_plan(owner_id)

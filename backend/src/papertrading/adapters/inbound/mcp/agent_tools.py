@@ -15,8 +15,15 @@ from papertrading.adapters.inbound.mcp.tools import (
     tool_errors,
 )
 from papertrading.application.agent_runner import AgentRunner
-from papertrading.application.agents import AgentService, AgentView, StartRequest, StopResult
+from papertrading.application.agents import (
+    AgentService,
+    AgentView,
+    AllowRequest,
+    StartRequest,
+    StopResult,
+)
 from papertrading.application.briefing import DEFAULT_MAX_TOKENS, BriefingService
+from papertrading.domain.agent.limits import parse_range
 from papertrading.domain.agent.session import LLM
 from papertrading.domain.errors import fmt_decimal, shape_error
 
@@ -49,6 +56,36 @@ def _stops(
         {str(s).upper(): _decimal("stop_below", v) for s, v in below.items()},  # pyright: ignore[reportUnknownVariableType,reportUnknownArgumentType]
         {str(s).upper(): _decimal("stop_above", v) for s, v in above.items()},  # pyright: ignore[reportUnknownVariableType,reportUnknownArgumentType]
     )
+
+
+def _allowed(raw: list[dict[str, Any]] | None) -> list[AllowRequest]:
+    """Each strategy as {"strategy": "name@version", "ranges": {param: {min, max} or [choices]}}.
+    The version may also be given as its own key."""
+    out: list[AllowRequest] = []
+    for item in raw or []:
+        if not isinstance(item, dict):  # pyright: ignore[reportUnnecessaryIsInstance]
+            raise ToolFailure(
+                shape_error(
+                    "strategies", "each strategy is an object with strategy and ranges"
+                ).info
+            )
+        ref = str(item.get("strategy", "")).strip()
+        name, _, tail = ref.partition("@")
+        raw_version = tail if tail else item.get("version")
+        try:
+            version = int(str(raw_version))
+        except ValueError:
+            raise ToolFailure(
+                shape_error(
+                    "strategies", "give the version of each strategy as a whole number"
+                ).info
+            ) from None
+        ranges_raw = item.get("ranges") or {}
+        if not isinstance(ranges_raw, dict):  # pyright: ignore[reportUnnecessaryIsInstance]
+            raise ToolFailure(shape_error("ranges", "ranges maps a parameter to its range").info)
+        ranges = {str(k): parse_range(str(k), v) for k, v in ranges_raw.items()}  # pyright: ignore[reportUnknownArgumentType,reportUnknownVariableType]
+        out.append(AllowRequest(name=name, version=version, ranges=ranges))
+    return out
 
 
 def _position_line(view: AgentView) -> list[str]:
@@ -90,6 +127,13 @@ def _summary(view: AgentView) -> str:
         f"position used {fmt_decimal(view.position_used_pct.quantize(Decimal('0.1')))}% of "
         f"{fmt_decimal(config.limits.max_position_pct)}%, wakes {state.wakes}",
     ]
+    if config.kind == "supervise":
+        lines.insert(0, f"kind supervise, {len(config.allowed)} allowed strategies")
+        lines += [
+            f"  {entry.ref()}: {entry.summary.get('return_pct', '-')}% backtest return"
+            for entry in config.allowed
+        ]
+        return "\n".join(lines)
     lines += ["position:", *_position_line(view)]
     return "\n".join(lines)
 
@@ -119,6 +163,7 @@ def _structured(view: AgentView) -> dict[str, Any]:
     state = view.record.state
     return {
         "agent_id": config.agent_id,
+        "kind": config.kind,
         "driver": config.driver,
         "status": state.status,
         "pause_reason": state.pause_reason,
@@ -155,7 +200,12 @@ class AgentTools:
             "only when the person has set a model). For builtin, wake_timeout_s (30 to 600, "
             "default 180), call_cap and token_cap per UTC day may be lower than the defaults "
             "(100 calls, 1500000 tokens). Read get_briefing(agent_id) before each decision and "
-            "record it with log_decision.",
+            "record it with log_decision. kind: trade (default: you place the orders) or "
+            "supervise (you start and stop child runs of tested strategies, you place no orders): "
+            "then give strategies, 1 to 5 saved versions as {strategy: 'name@version', ranges: "
+            "{param: {min, max} or [choices]}}; they are qualified by their backtests when the "
+            "session starts. min_run_hours (default 4), max_starts_per_day (4) and max_children "
+            "(2) limit the children. A supervisor's timeframe defaults to 4h.",
         )
         server.add_tool(
             self.get_agent,
@@ -186,7 +236,7 @@ class AgentTools:
         self,
         symbols: list[str],
         quote: str,
-        timeframe: str = "15m",
+        timeframe: str | None = None,
         instructions: str | None = None,
         limits: dict[str, Any] | None = None,
         stops: dict[str, Any] | None = None,
@@ -195,6 +245,11 @@ class AgentTools:
         wake_timeout_s: int | None = None,
         call_cap: int | None = None,
         token_cap: int | None = None,
+        kind: str = "trade",
+        strategies: list[dict[str, Any]] | None = None,
+        min_run_hours: int | None = None,
+        max_starts_per_day: int | None = None,
+        max_children: int | None = None,
     ) -> CallToolResult:
         with tool_errors():
             take, below, above = _stops(stops)
@@ -213,6 +268,11 @@ class AgentTools:
                 wake_timeout_s=wake_timeout_s,
                 call_cap=call_cap,
                 token_cap=token_cap,
+                kind=kind,
+                allowed=_allowed(strategies),
+                min_run_hours=min_run_hours,
+                max_starts_per_day=max_starts_per_day,
+                max_children=max_children,
             )
             view = await self._agents.start(req)
         agent_id = view.record.config.agent_id
@@ -285,7 +345,14 @@ class AgentTools:
     ) -> CallToolResult:
         with tool_errors():
             data = self._agents.decision_input(
-                action, reasoning, confidence, next_check, model, tokens_in, tokens_out
+                action,
+                reasoning,
+                confidence,
+                next_check,
+                model,
+                tokens_in,
+                tokens_out,
+                self._agents.kind_of(agent_id),
             )
             record = await self._agents.log_decision(agent_id, data)
             view = await self._agents.view(agent_id)

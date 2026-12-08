@@ -22,7 +22,8 @@ from papertrading.application.ports import (
     DecisionRecord,
     LedgerRow,
 )
-from papertrading.domain.agent.limits import Limits
+from papertrading.domain.agent.limits import Allowed, Limits, ParamRange, SupervisorLimits
+from papertrading.domain.agent.session import KIND_TRADE
 from papertrading.domain.engine.step import EquityPoint
 from papertrading.domain.exchange.account import AccountState
 from papertrading.domain.exchange.book_matcher import MatcherState, TrailState
@@ -92,7 +93,53 @@ def _config_json(config: AgentConfig) -> str:
             "wake_timeout_s": config.wake_timeout_s,
             "call_cap": config.call_cap,
             "token_cap": config.token_cap,
+            "kind": config.kind,
+            "allowed": [_allowed_json(a) for a in config.allowed],
+            "supervisor": config.supervisor.describe(),
         }
+    )
+
+
+def _allowed_json(entry: Allowed) -> dict[str, Any]:
+    return {
+        "name": entry.name,
+        "version": entry.version,
+        "ranges": {
+            name: {
+                "low": _text(rng.low),
+                "high": _text(rng.high),
+                "choices": list(rng.choices),
+            }
+            for name, rng in entry.ranges.items()
+        },
+        "summary": dict(entry.summary),
+    }
+
+
+def _allowed_from(raw: Mapping[str, Any]) -> Allowed:
+    ranges = {
+        name: ParamRange(
+            low=_dec(rng["low"]),
+            high=_dec(rng["high"]),
+            choices=tuple(str(c) for c in rng["choices"]),
+        )
+        for name, rng in raw["ranges"].items()
+    }
+    return Allowed(
+        name=str(raw["name"]),
+        version=int(raw["version"]),
+        ranges=ranges,
+        summary={str(k): str(v) for k, v in raw["summary"].items()},
+    )
+
+
+def _supervisor_from(raw: Mapping[str, Any] | None) -> SupervisorLimits:
+    if raw is None:
+        return SupervisorLimits()
+    return SupervisorLimits(
+        min_run_hours=int(raw["min_run_hours"]),
+        max_starts_per_day=int(raw["max_starts_per_day"]),
+        max_children=int(raw["max_children"]),
     )
 
 
@@ -115,6 +162,9 @@ def _config_from(raw: Mapping[str, Any]) -> AgentConfig:
         wake_timeout_s=int(raw.get("wake_timeout_s", 180)),
         call_cap=int(raw.get("call_cap", 100)),
         token_cap=int(raw.get("token_cap", 1_500_000)),
+        kind=str(raw.get("kind", KIND_TRADE)),
+        allowed=tuple(_allowed_from(a) for a in raw.get("allowed", [])),
+        supervisor=_supervisor_from(raw.get("supervisor")),
     )
 
 
@@ -158,6 +208,7 @@ def _state_json(state: AgentState) -> str:
                 for i, levels in matcher.crossed.items()
             },
             "thinking": state.thinking,
+            "children": list(state.children),
         }
     )
 
@@ -209,6 +260,7 @@ def _state_from(raw: Mapping[str, Any], orders: list[Order], fills: list[Fill]) 
         account=account,
         matcher=matcher,
         thinking=raw.get("thinking"),
+        children=tuple(str(c) for c in raw.get("children", [])),
     )
 
 
@@ -233,6 +285,7 @@ def _decision_row(decision: DecisionRecord, agent_id: str) -> tuple[Any, ...]:
         decision.briefing_text,
         decision.model_calls,
         decision.tool_calls,
+        json.dumps(list(decision.children)),
     )
 
 
@@ -257,6 +310,7 @@ def _decision_from(row: Any) -> DecisionRecord:
         latency_ms=row["latency_ms"],
         model_calls=int(row["model_calls"]),
         tool_calls=row["tool_calls"],
+        children=tuple(str(c) for c in json.loads(row["children"])),
     )
 
 
@@ -281,14 +335,15 @@ class SqliteAgentStore:
     def create(self, config: AgentConfig, change: AgentChange) -> None:
         with self._db.transaction() as conn:
             conn.execute(
-                "INSERT INTO agent_sessions (agent_id, created, status, config, state) "
-                "VALUES (?, ?, ?, ?, ?)",
+                "INSERT INTO agent_sessions (agent_id, created, status, config, state, kind) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
                 (
                     config.agent_id,
                     config.created,
                     change.state.status,
                     _config_json(config),
                     _state_json(change.state),
+                    config.kind,
                 ),
             )
             self._write(conn, change)
@@ -446,8 +501,8 @@ class SqliteAgentStore:
         conn.executemany(
             "INSERT INTO agent_decisions (agent_id, time, trigger, action, reasoning, confidence, "
             "next_check, model, driver, orders_placed, orders_cancelled, refusals, tokens_in, "
-            "tokens_out, latency_ms, briefing_hash, briefing_text, model_calls, tool_calls) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "tokens_out, latency_ms, briefing_hash, briefing_text, model_calls, tool_calls, "
+            "children) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             [_decision_row(d, agent_id) for d in change.decisions],
         )
         insert_feed(conn, change.feed)

@@ -3,9 +3,11 @@
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 
+from papertrading.domain.agent.session import KIND_SUPERVISE, KIND_TRADE
 from papertrading.domain.errors import DomainError, ErrorInfo, shape_error
 
 ACTIONS = ("buy", "sell", "hold", "cancel", "adjust")
+SUPERVISE_ACTIONS = ("start", "stop", "switch", "retune", "hold")
 TRIGGERS = ("wake", "event", "manual")
 MAX_REASONING = 600
 MAX_NEXT_CHECK = 60
@@ -70,9 +72,11 @@ def check_decision(
     model: str | None,
     tokens_in: int | None,
     tokens_out: int | None,
+    kind: str = KIND_TRADE,
 ) -> DecisionInput:
-    if action not in ACTIONS:
-        raise shape_error("action", f"action must be one of {', '.join(ACTIONS)}")
+    allowed = SUPERVISE_ACTIONS if kind == KIND_SUPERVISE else ACTIONS
+    if action not in allowed:
+        raise shape_error("action", f"action must be one of {', '.join(allowed)}")
     text = _text("reasoning", reasoning, MAX_REASONING)
     if text is None:
         raise shape_error(

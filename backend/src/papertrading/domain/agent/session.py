@@ -15,6 +15,10 @@ SILENT_WARN = 3  # due wake-ups without a decision before the warning
 SILENT_PAUSE = 6  # due wake-ups without a decision before the pause
 PERSON = "person"
 LLM = "llm"
+KIND_TRADE = "trade"
+KIND_SUPERVISE = "supervise"
+KINDS = (KIND_TRADE, KIND_SUPERVISE)
+SUPERVISE_TIMEFRAME = "4h"
 
 
 class Status(StrEnum):
@@ -33,11 +37,18 @@ class PauseReason(StrEnum):
     DRIVER_SILENT = "driver_silent"
     CAPS = "caps"
     MODEL_FAILURES = "model_failures"
+    TOTAL_LOSS = "total_loss"
 
 
 DRIVER_EXTERNAL = "external"
 DRIVER_BUILTIN = "builtin"
 DRIVERS = (DRIVER_EXTERNAL, DRIVER_BUILTIN)
+
+
+def check_kind(kind: str) -> str:
+    if kind not in KINDS:
+        raise shape_error("kind", f"kind must be one of {', '.join(KINDS)}")
+    return kind
 
 
 def new_agent_id(token: str) -> str:

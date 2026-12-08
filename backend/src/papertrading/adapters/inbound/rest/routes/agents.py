@@ -5,14 +5,22 @@ from decimal import Decimal
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from papertrading.adapters.inbound.rest.context import ApiContext, ApiDep
 from papertrading.adapters.inbound.rest.paper import parse_decimal
+from papertrading.adapters.inbound.rest.routes.live import LiveRunOut, _run_out
 from papertrading.adapters.inbound.rest.schemas import Body
 from papertrading.adapters.inbound.rest.security import require_admin
-from papertrading.application.agents import AgentService, AgentView, StartRequest, StopResult
+from papertrading.application.agents import (
+    AgentService,
+    AgentView,
+    AllowRequest,
+    StartRequest,
+    StopResult,
+)
 from papertrading.domain.agent.journal import check_decision
+from papertrading.domain.agent.limits import parse_range
 from papertrading.domain.agent.session import PERSON
 from papertrading.domain.errors import DomainError, ErrorInfo, fmt_decimal, shape_error
 from papertrading.domain.models import Order
@@ -20,10 +28,20 @@ from papertrading.domain.models import Order
 router = APIRouter()
 
 
+class AllowIn(Body):
+    strategy: str
+    version: int
+    ranges: dict[str, Any] = Field(default_factory=dict)
+
+
+class StrategiesIn(Body):
+    strategies: list[AllowIn]
+
+
 class StartAgentIn(Body):
     symbols: list[str]
     quote: str
-    timeframe: str = "15m"
+    timeframe: str | None = None
     instructions: str | None = None
     limits: dict[str, Any] | None = None
     take_profit_pct: str | None = None
@@ -34,6 +52,11 @@ class StartAgentIn(Body):
     wake_timeout_s: int | None = None
     call_cap: int | None = None
     token_cap: int | None = None
+    kind: str = "trade"
+    strategies: list[AllowIn] | None = None
+    min_run_hours: int | None = None
+    max_starts_per_day: int | None = None
+    max_children: int | None = None
 
 
 class StopAgentIn(Body):
@@ -85,6 +108,8 @@ class AgentOut(BaseModel):
     positions: list[dict[str, str | None]]
     driver: str = "external"
     builtin: dict[str, Any] | None = None
+    kind: str = "trade"
+    allowed: list[dict[str, Any]] = []
 
 
 class DecisionOut(BaseModel):
@@ -161,6 +186,15 @@ def _agent_out(view: AgentView) -> AgentOut:
     pnl = None if view.equity is None else fmt_decimal(view.equity - config.start_value)
     return AgentOut(
         driver=config.driver,
+        kind=config.kind,
+        allowed=[
+            {
+                "strategy": entry.ref(),
+                "ranges": {name: rng.describe() for name, rng in entry.ranges.items()},
+                "summary": dict(entry.summary),
+            }
+            for entry in config.allowed
+        ],
         agent_id=config.agent_id,
         status=state.status,
         pause_reason=state.pause_reason,
@@ -263,6 +297,11 @@ async def start_agent(api: ApiDep, body: StartAgentIn) -> AgentOut:
         symbols=body.symbols,
         quote=quote,
         timeframe=body.timeframe,
+        kind=body.kind,
+        allowed=_allowed(body.strategies),
+        min_run_hours=body.min_run_hours,
+        max_starts_per_day=body.max_starts_per_day,
+        max_children=body.max_children,
         instructions=body.instructions,
         limits=body.limits,
         take_profit_pct=parse_decimal("take_profit_pct", body.take_profit_pct),
@@ -357,6 +396,40 @@ async def log_agent_decision(api: ApiDep, agent_id: str, body: DecisionIn) -> De
         body.tokens_out,
     )
     return _decision_out(await _agents(api).log_decision(agent_id, data))
+
+
+@router.get(
+    "/agents/{agent_id}/children",
+    response_model=list[LiveRunOut],
+    summary="A supervisor session's child runs",
+)
+async def agent_children(api: ApiDep, agent_id: str) -> list[LiveRunOut]:
+    views = await _agents(api).children(agent_id)
+    return [_run_out(view) for view in views]
+
+
+@router.put(
+    "/agents/{agent_id}/strategies",
+    response_model=AgentOut,
+    dependencies=[Depends(require_admin)],
+    summary="Change a supervisor's allowed strategies (admin, journaled)",
+)
+async def set_agent_strategies(api: ApiDep, agent_id: str, body: StrategiesIn) -> AgentOut:
+    view = await _agents(api).set_allowed(agent_id, _allowed(body.strategies))
+    out = _agent_out(view)
+    out.builtin = _builtin(api, agent_id)
+    return out
+
+
+def _allowed(entries: list[AllowIn] | None) -> list[AllowRequest]:
+    return [
+        AllowRequest(
+            name=entry.strategy.partition("@")[0],
+            version=entry.version,
+            ranges={name: parse_range(name, value) for name, value in entry.ranges.items()},
+        )
+        for entry in entries or []
+    ]
 
 
 @router.put(

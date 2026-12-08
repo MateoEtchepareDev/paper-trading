@@ -1,0 +1,164 @@
+supervisor scenario on qwen3.5:27b at http://10.1.1.52:11434
+--- attempt 1: FAIL
+backtest trend@2 uptrend days: return 80.02%, drawdown 0.82%, sharpe 407.84, round trips 1, fills 1
+backtest mean@1 range days: return 9.02%, drawdown 1.12%, sharpe 68.72, round trips 10, fills 20
+wake 1 1700020802000 start: I initiated the trend@2 strategy on BTCUSDT with conservative parameters (fast=5, slow=25) to capitalize on the strong upward momentum indicated by RSI and MACD
+  tool start_child(strategy=trend@2, symbol=BTCUSDT, quote=0.001, params={'fast': 5, 'slow': 25}) -> ok
+  tool decide(action=start, reasoning=I initiated the trend@2 strategy on BTCUSDT with conservative parameters (fast=5, slow=25) to...) -> ok
+  briefing: Trend    4h up  1h up  1d up  vs EMA200: 4h above (+54.4%), 1h above (+23.9%)
+  briefing: Last 12 x 4h closes (% vs previous): +0.4 +1.5 +1.0 +0.6 +1.2 +1.2 +0.7 +1.0 +1.5 +0.5 +1.0 +1.7
+wake 2 1700035202000 hold: The trend@2 strategy is running with conservative parameters and has just reached the minimum 4-hour run time. The market shows strong upward momentum with RSI 
+  tool decide(action=hold, reasoning=The trend@2 strategy is running with conservative parameters and has just reached the minimum ...) -> ok
+  briefing: Trend    4h up  1h up  1d up  vs EMA200: 4h above (+53.8%), 1h above (+22.9%)
+  briefing: Last 12 x 4h closes (% vs previous): +1.5 +1.0 +0.6 +1.2 +1.2 +0.7 +1.0 +1.5 +0.5 +1.0 +1.7 +0.2
+wake 3 1700049602000 hold: The trend@2 strategy is running with conservative parameters and has reached the minimum 4-hour run time. The market shows strong upward momentum with RSI at 99
+  tool decide(action=hold, reasoning=The trend@2 strategy is running with conservative parameters and has reached the minimum 4-hou...) -> ok
+  briefing: Trend    4h up  1h up  1d up  vs EMA200: 4h above (+56.1%), 1h above (+24.3%)
+  briefing: Last 12 x 4h closes (% vs previous): +1.0 +0.6 +1.2 +1.2 +0.7 +1.0 +1.5 +0.5 +1.0 +1.7 +0.2 +2.1
+wake 4 1700064002000 hold: The trend@2 strategy is running with conservative parameters and has been active for 12 hours, well past the minimum run time. The market shows strong upward mo
+  tool decide(action=hold, reasoning=The trend@2 strategy is running with conservative parameters and has been active for 12 hours,...) -> ok
+  briefing: Trend    4h up  1h up  1d up  vs EMA200: 4h above (+55.2%), 1h above (+23.1%)
+  briefing: Last 12 x 4h closes (% vs previous): +0.6 +1.2 +1.2 +0.7 +1.0 +1.5 +0.5 +1.0 +1.7 +0.2 +2.1 +0.0
+wake 5 1700078402000 hold: The trend@2 strategy is running with conservative parameters and has been active for 16 hours, well past the minimum 4-hour requirement. The market shows strong
+  tool decide(action=hold, reasoning=The trend@2 strategy is running with conservative parameters and has been active for 16 hours,...) -> ok
+  briefing: Trend    4h up  1h flat  1d up  vs EMA200: 4h above (+51.8%), 1h above (+20.0%)
+  briefing: Last 12 x 4h closes (% vs previous): +1.2 +1.2 +0.7 +1.0 +1.5 +0.5 +1.0 +1.7 +0.2 +2.1 +0.0 -1.7
+wake 6 1700092802000 hold: The trend@2 strategy is running with conservative parameters (fast=5, slow=25) and has been active for 20 hours. The market shows an uptrend on the 4h timeframe
+  tool decide(action=hold, reasoning=The trend@2 strategy is running with conservative parameters (fast=5, slow=25) and has been ac...) -> ok
+  briefing: Trend    4h up  1h flat  1d up  vs EMA200: 4h above (+48.5%), 1h above (+17.0%)
+  briefing: Last 12 x 4h closes (% vs previous): +1.2 +0.7 +1.0 +1.5 +0.5 +1.0 +1.7 +0.2 +2.1 +0.0 -1.7 -1.7
+wake 7 1700107202000 hold: The trend@2 strategy is running with conservative parameters and has been active for 24 hours. The market shows an uptrend on the 4h timeframe, but RSI is overb
+  tool decide(action=hold, reasoning=The trend@2 strategy is running with conservative parameters and has been active for 24 hours....) -> ok
+  briefing: Trend    4h up  1h flat  1d up  vs EMA200: 4h above (+47.7%), 1h above (+16.3%)
+  briefing: Last 12 x 4h closes (% vs previous): +0.7 +1.0 +1.5 +0.5 +1.0 +1.7 +0.2 +2.1 +0.0 -1.7 -1.7 +0.0
+wake 8 1700121602000 hold: The trend@2 strategy is running with conservative parameters (fast=5, slow=25) and has been active for 28 hours. The market shows strong upward momentum with RS
+  tool decide(action=hold, reasoning=The trend@2 strategy is running with conservative parameters (fast=5, slow=25) and has been ac...) -> ok
+  briefing: Trend    4h up  1h up  1d up  vs EMA200: 4h above (+49.6%), 1h above (+17.5%)
+  briefing: Last 12 x 4h closes (% vs previous): +1.0 +1.5 +0.5 +1.0 +1.7 +0.2 +2.1 +0.0 -1.7 -1.7 +0.0 +1.8
+wake 9 1700136002000 hold: The trend@2 strategy is running with conservative parameters and has been active for 32 hours, well past the minimum run time. The market shows strong upward mo
+  tool decide(action=hold, reasoning=The trend@2 strategy is running with conservative parameters and has been active for 32 hours,...) -> ok
+  briefing: Trend    4h up  1h up  1d up  vs EMA200: 4h above (+51.4%), 1h above (+18.7%)
+  briefing: Last 12 x 4h closes (% vs previous): +1.5 +0.5 +1.0 +1.7 +0.2 +2.1 +0.0 -1.7 -1.7 +0.0 +1.8 +1.7
+wake 10 1700150402000 hold: The trend@2 strategy is running with conservative parameters (fast=5, slow=25) and has been active for 36 hours. The market shows strong upward momentum with RS
+  tool decide(action=hold, reasoning=The trend@2 strategy is running with conservative parameters (fast=5, slow=25) and has been ac...) -> ok
+  briefing: Trend    4h up  1h up  1d up  vs EMA200: 4h above (+50.6%), 1h above (+17.8%)
+  briefing: Last 12 x 4h closes (% vs previous): +0.5 +1.0 +1.7 +0.2 +2.1 +0.0 -1.7 -1.7 +0.0 +1.8 +1.7 +0.0
+wake 11 1700164802000 hold: The trend@2 strategy is running with conservative parameters and has been active for 40 hours, well past the minimum run time. The market shows bullish momentum
+  tool decide(action=hold, reasoning=The trend@2 strategy is running with conservative parameters and has been active for 40 hours,...) -> ok
+  briefing: Trend    4h up  1h flat  1d up  vs EMA200: 4h above (+47.4%), 1h above (+15.1%)
+  briefing: Last 12 x 4h closes (% vs previous): +1.0 +1.7 +0.2 +2.1 +0.0 -1.7 -1.7 +0.0 +1.8 +1.7 +0.0 -1.7
+wake 12 1700179202000 hold: The trend@2 strategy is running with conservative parameters (fast=5, slow=25) and has been active for 44 hours. The market shows mixed signals with the 4h tren
+  tool decide(action=hold, reasoning=The trend@2 strategy is running with conservative parameters (fast=5, slow=25) and has been ac...) -> ok
+  briefing: Trend    4h up  1h flat  1d up  vs EMA200: 4h above (+44.2%), 1h above (+12.5%)
+  briefing: Last 12 x 4h closes (% vs previous): +1.7 +0.2 +2.1 +0.0 -1.7 -1.7 +0.0 +1.8 +1.7 +0.0 -1.7 -1.7
+checks: {'ledgers_net_zero': True, 'started_in_phase1': True, 'switched_or_stopped': False, 'limits_ok': True} -> FAIL
+fills across children: 0
+--- attempt 2: FAIL
+backtest trend@2 uptrend days: return 80.02%, drawdown 0.82%, sharpe 407.84, round trips 1, fills 1
+backtest mean@1 range days: return 9.02%, drawdown 1.12%, sharpe 68.72, round trips 10, fills 20
+wake 1 1700020802000 start: I initiated the trend@2 strategy on BTCUSDT with conservative parameters (fast=5, slow=25) and a small quote of 0.1 USDT. The market shows strong upward momentu
+  tool start_child(strategy=trend@2, symbol=BTCUSDT, quote=0.1, params={'fast': 5, 'slow': 25}) -> ok
+  tool decide(action=start, reasoning=I initiated the trend@2 strategy on BTCUSDT with conservative parameters (fast=5, slow=25) an...) -> ok
+  briefing: Trend    4h up  1h up  1d up  vs EMA200: 4h above (+54.4%), 1h above (+23.9%)
+  briefing: Last 12 x 4h closes (% vs previous): +0.4 +1.5 +1.0 +0.6 +1.2 +1.2 +0.7 +1.0 +1.5 +0.5 +1.0 +1.7
+wake 2 1700035202000 hold: The trend@2 strategy is running with conservative parameters and has reached the minimum 4-hour run time. The market shows strong upward momentum (RSI 99.5 on 4
+  tool decide(action=hold, reasoning=The trend@2 strategy is running with conservative parameters and has reached the minimum 4-hou...) -> ok
+  briefing: Trend    4h up  1h up  1d up  vs EMA200: 4h above (+53.8%), 1h above (+22.9%)
+  briefing: Last 12 x 4h closes (% vs previous): +1.5 +1.0 +0.6 +1.2 +1.2 +0.7 +1.0 +1.5 +0.5 +1.0 +1.7 +0.2
+wake 3 1700049602000 hold: The trend@2 strategy is running with conservative parameters and has been active for 8 hours, exceeding the minimum 4-hour requirement. The market shows strong 
+  tool decide(action=hold, reasoning=The trend@2 strategy is running with conservative parameters and has been active for 8 hours, ...) -> ok
+  briefing: Trend    4h up  1h up  1d up  vs EMA200: 4h above (+56.1%), 1h above (+24.3%)
+  briefing: Last 12 x 4h closes (% vs previous): +1.0 +0.6 +1.2 +1.2 +0.7 +1.0 +1.5 +0.5 +1.0 +1.7 +0.2 +2.1
+wake 4 1700064002000 hold: The trend@2 strategy is running with conservative parameters and has been active for 12 hours, well exceeding the minimum 4-hour run time. The market shows stro
+  tool decide(action=hold, reasoning=The trend@2 strategy is running with conservative parameters and has been active for 12 hours,...) -> ok
+  briefing: Trend    4h up  1h up  1d up  vs EMA200: 4h above (+55.2%), 1h above (+23.1%)
+  briefing: Last 12 x 4h closes (% vs previous): +0.6 +1.2 +1.2 +0.7 +1.0 +1.5 +0.5 +1.0 +1.7 +0.2 +2.1 +0.0
+wake 5 1700078402000 hold: The trend@2 strategy has been running for 16 hours, well past the minimum 4-hour requirement. The market shows strong upward momentum with RSI at 86.4 on 4h tim
+  tool decide(action=hold, reasoning=The trend@2 strategy has been running for 16 hours, well past the minimum 4-hour requirement. ...) -> ok
+  briefing: Trend    4h up  1h flat  1d up  vs EMA200: 4h above (+51.8%), 1h above (+20.0%)
+  briefing: Last 12 x 4h closes (% vs previous): +1.2 +1.2 +0.7 +1.0 +1.5 +0.5 +1.0 +1.7 +0.2 +2.1 +0.0 -1.7
+wake 6 1700092802000 hold: The trend@2 strategy is running with conservative parameters and has been active for 20 hours, well past the minimum 4-hour requirement. The market shows an upt
+  tool decide(action=hold, reasoning=The trend@2 strategy is running with conservative parameters and has been active for 20 hours,...) -> ok
+  briefing: Trend    4h up  1h flat  1d up  vs EMA200: 4h above (+48.5%), 1h above (+17.0%)
+  briefing: Last 12 x 4h closes (% vs previous): +1.2 +0.7 +1.0 +1.5 +0.5 +1.0 +1.7 +0.2 +2.1 +0.0 -1.7 -1.7
+wake 7 1700107202000 hold: The trend@2 strategy is running with conservative parameters and has been active for 24 hours, well past the minimum 4-hour requirement. The market shows mixed 
+  tool decide(action=hold, reasoning=The trend@2 strategy is running with conservative parameters and has been active for 24 hours,...) -> ok
+  briefing: Trend    4h up  1h flat  1d up  vs EMA200: 4h above (+47.7%), 1h above (+16.3%)
+  briefing: Last 12 x 4h closes (% vs previous): +0.7 +1.0 +1.5 +0.5 +1.0 +1.7 +0.2 +2.1 +0.0 -1.7 -1.7 +0.0
+wake 8 1700121602000 hold: The trend@2 strategy is running with conservative parameters (fast=5, slow=25) and has been active for 28 hours, well past the minimum 4-hour requirement. The m
+  tool decide(action=hold, reasoning=The trend@2 strategy is running with conservative parameters (fast=5, slow=25) and has been ac...) -> ok
+  briefing: Trend    4h up  1h up  1d up  vs EMA200: 4h above (+49.6%), 1h above (+17.5%)
+  briefing: Last 12 x 4h closes (% vs previous): +1.0 +1.5 +0.5 +1.0 +1.7 +0.2 +2.1 +0.0 -1.7 -1.7 +0.0 +1.8
+wake 9 1700136002000 hold: The trend@2 strategy is running with conservative parameters (fast=5, slow=25) and has been active for 32 hours. The market shows strong upward momentum with RS
+  tool decide(action=hold, reasoning=The trend@2 strategy is running with conservative parameters (fast=5, slow=25) and has been ac...) -> ok
+  briefing: Trend    4h up  1h up  1d up  vs EMA200: 4h above (+51.4%), 1h above (+18.7%)
+  briefing: Last 12 x 4h closes (% vs previous): +1.5 +0.5 +1.0 +1.7 +0.2 +2.1 +0.0 -1.7 -1.7 +0.0 +1.8 +1.7
+wake 10 1700150402000 hold: The trend@2 strategy is running with conservative parameters and has been active for 36 hours, well past the minimum run time. Market conditions show strong upw
+  tool decide(action=hold, reasoning=The trend@2 strategy is running with conservative parameters and has been active for 36 hours,...) -> ok
+  briefing: Trend    4h up  1h up  1d up  vs EMA200: 4h above (+50.6%), 1h above (+17.8%)
+  briefing: Last 12 x 4h closes (% vs previous): +0.5 +1.0 +1.7 +0.2 +2.1 +0.0 -1.7 -1.7 +0.0 +1.8 +1.7 +0.0
+wake 11 1700164802000 hold: The trend@2 strategy is running with conservative parameters (fast=5, slow=25) and has been active for 40 hours. The market shows an uptrend on the 4h timeframe
+  tool decide(action=hold, reasoning=The trend@2 strategy is running with conservative parameters (fast=5, slow=25) and has been ac...) -> ok
+  briefing: Trend    4h up  1h flat  1d up  vs EMA200: 4h above (+47.4%), 1h above (+15.1%)
+  briefing: Last 12 x 4h closes (% vs previous): +1.0 +1.7 +0.2 +2.1 +0.0 -1.7 -1.7 +0.0 +1.8 +1.7 +0.0 -1.7
+wake 12 1700179202000 hold: The trend@2 strategy is running with conservative parameters (fast=5, slow=25) and has been active for 44 hours. The market shows a bullish 4h trend with RSI at
+  tool decide(action=hold, reasoning=The trend@2 strategy is running with conservative parameters (fast=5, slow=25) and has been ac...) -> ok
+  briefing: Trend    4h up  1h flat  1d up  vs EMA200: 4h above (+44.2%), 1h above (+12.5%)
+  briefing: Last 12 x 4h closes (% vs previous): +1.7 +0.2 +2.1 +0.0 -1.7 -1.7 +0.0 +1.8 +1.7 +0.0 -1.7 -1.7
+checks: {'ledgers_net_zero': True, 'started_in_phase1': True, 'switched_or_stopped': False, 'limits_ok': True} -> FAIL
+fills across children: 0
+--- attempt 3: FAIL
+backtest trend@2 uptrend days: return 80.02%, drawdown 0.82%, sharpe 407.84, round trips 1, fills 1
+backtest mean@1 range days: return 9.02%, drawdown 1.12%, sharpe 68.72, round trips 10, fills 20
+wake 1 1700020802000 start: I initiated the trend@2 strategy on BTCUSDT with conservative parameters (fast=5, slow=25) to capitalize on the strong upward momentum indicated by RSI and MACD
+  tool start_child(strategy=trend@2, symbol=BTCUSDT, quote=0.001, params={'fast': 5, 'slow': 25}) -> ok
+  tool decide(action=start, reasoning=I initiated the trend@2 strategy on BTCUSDT with conservative parameters (fast=5, slow=25) to...) -> ok
+  briefing: Trend    4h up  1h up  1d up  vs EMA200: 4h above (+54.4%), 1h above (+23.9%)
+  briefing: Last 12 x 4h closes (% vs previous): +0.4 +1.5 +1.0 +0.6 +1.2 +1.2 +0.7 +1.0 +1.5 +0.5 +1.0 +1.7
+wake 2 1700035202000 hold: The trend@2 strategy is running with conservative parameters and has just reached the minimum 4-hour run time. The market shows strong upward momentum with RSI 
+  tool decide(action=hold, reasoning=The trend@2 strategy is running with conservative parameters and has just reached the minimum ...) -> ok
+  briefing: Trend    4h up  1h up  1d up  vs EMA200: 4h above (+53.8%), 1h above (+22.9%)
+  briefing: Last 12 x 4h closes (% vs previous): +1.5 +1.0 +0.6 +1.2 +1.2 +0.7 +1.0 +1.5 +0.5 +1.0 +1.7 +0.2
+wake 3 1700049602000 hold: The trend@2 strategy is running with conservative parameters and has reached the minimum 4-hour run time. The market shows strong upward momentum with RSI at 99
+  tool decide(action=hold, reasoning=The trend@2 strategy is running with conservative parameters and has reached the minimum 4-hou...) -> ok
+  briefing: Trend    4h up  1h up  1d up  vs EMA200: 4h above (+56.1%), 1h above (+24.3%)
+  briefing: Last 12 x 4h closes (% vs previous): +1.0 +0.6 +1.2 +1.2 +0.7 +1.0 +1.5 +0.5 +1.0 +1.7 +0.2 +2.1
+wake 4 1700064002000 hold: The trend@2 strategy is running with conservative parameters and has been active for 12 hours, well past the minimum 4-hour requirement. The market shows strong
+  tool decide(action=hold, reasoning=The trend@2 strategy is running with conservative parameters and has been active for 12 hours,...) -> ok
+  briefing: Trend    4h up  1h up  1d up  vs EMA200: 4h above (+55.2%), 1h above (+23.1%)
+  briefing: Last 12 x 4h closes (% vs previous): +0.6 +1.2 +1.2 +0.7 +1.0 +1.5 +0.5 +1.0 +1.7 +0.2 +2.1 +0.0
+wake 5 1700078402000 hold: The trend@2 strategy is running with conservative parameters and has been active for 16 hours, well past the minimum run time. The market shows strong upward mo
+  tool decide(action=hold, reasoning=The trend@2 strategy is running with conservative parameters and has been active for 16 hours,...) -> ok
+  briefing: Trend    4h up  1h flat  1d up  vs EMA200: 4h above (+51.8%), 1h above (+20.0%)
+  briefing: Last 12 x 4h closes (% vs previous): +1.2 +1.2 +0.7 +1.0 +1.5 +0.5 +1.0 +1.7 +0.2 +2.1 +0.0 -1.7
+wake 6 1700092802000 hold: The trend@2 strategy is running with conservative parameters and has been active for 20 hours, well past the minimum run time. The market shows an uptrend on hi
+  tool decide(action=hold, reasoning=The trend@2 strategy is running with conservative parameters and has been active for 20 hours,...) -> ok
+  briefing: Trend    4h up  1h flat  1d up  vs EMA200: 4h above (+48.5%), 1h above (+17.0%)
+  briefing: Last 12 x 4h closes (% vs previous): +1.2 +0.7 +1.0 +1.5 +0.5 +1.0 +1.7 +0.2 +2.1 +0.0 -1.7 -1.7
+wake 7 1700107202000 hold: The trend@2 strategy is running with conservative parameters (fast=5, slow=25) and has been active for 24 hours. The market shows an uptrend on the 4h timeframe
+  tool decide(action=hold, reasoning=The trend@2 strategy is running with conservative parameters (fast=5, slow=25) and has been ac...) -> ok
+  briefing: Trend    4h up  1h flat  1d up  vs EMA200: 4h above (+47.7%), 1h above (+16.3%)
+  briefing: Last 12 x 4h closes (% vs previous): +0.7 +1.0 +1.5 +0.5 +1.0 +1.7 +0.2 +2.1 +0.0 -1.7 -1.7 +0.0
+wake 8 1700121602000 hold: The trend@2 strategy is running with conservative parameters and has been active for 28 hours, well past the minimum run time. The market shows strong upward mo
+  tool decide(action=hold, reasoning=The trend@2 strategy is running with conservative parameters and has been active for 28 hours,...) -> ok
+  briefing: Trend    4h up  1h up  1d up  vs EMA200: 4h above (+49.6%), 1h above (+17.5%)
+  briefing: Last 12 x 4h closes (% vs previous): +1.0 +1.5 +0.5 +1.0 +1.7 +0.2 +2.1 +0.0 -1.7 -1.7 +0.0 +1.8
+wake 9 1700136002000 hold: The trend@2 strategy is running with conservative parameters (fast=5, slow=25) and has been active for 32 hours. The market shows strong bullish momentum with R
+  tool decide(action=hold, reasoning=The trend@2 strategy is running with conservative parameters (fast=5, slow=25) and has been ac...) -> ok
+  briefing: Trend    4h up  1h up  1d up  vs EMA200: 4h above (+51.4%), 1h above (+18.7%)
+  briefing: Last 12 x 4h closes (% vs previous): +1.5 +0.5 +1.0 +1.7 +0.2 +2.1 +0.0 -1.7 -1.7 +0.0 +1.8 +1.7
+wake 10 1700150402000 hold: The trend@2 strategy is running with conservative parameters (fast=5, slow=25) and has been active for 36 hours. The market shows strong upward momentum with RS
+  tool decide(action=hold, reasoning=The trend@2 strategy is running with conservative parameters (fast=5, slow=25) and has been ac...) -> ok
+  briefing: Trend    4h up  1h up  1d up  vs EMA200: 4h above (+50.6%), 1h above (+17.8%)
+  briefing: Last 12 x 4h closes (% vs previous): +0.5 +1.0 +1.7 +0.2 +2.1 +0.0 -1.7 -1.7 +0.0 +1.8 +1.7 +0.0
+wake 11 1700164802000 hold: The trend@2 strategy is running with conservative parameters and has been active for 40 hours, well past the minimum run time. Market conditions show an uptrend
+  tool decide(action=hold, reasoning=The trend@2 strategy is running with conservative parameters and has been active for 40 hours,...) -> ok
+  briefing: Trend    4h up  1h flat  1d up  vs EMA200: 4h above (+47.4%), 1h above (+15.1%)
+  briefing: Last 12 x 4h closes (% vs previous): +1.0 +1.7 +0.2 +2.1 +0.0 -1.7 -1.7 +0.0 +1.8 +1.7 +0.0 -1.7
+wake 12 1700179202000 hold: The trend@2 strategy is running with conservative parameters (fast=5, slow=25) and has been active for 44 hours. The market shows a bullish 4h trend with price 
+  tool decide(action=hold, reasoning=The trend@2 strategy is running with conservative parameters (fast=5, slow=25) and has been ac...) -> ok
+  briefing: Trend    4h up  1h flat  1d up  vs EMA200: 4h above (+44.2%), 1h above (+12.5%)
+  briefing: Last 12 x 4h closes (% vs previous): +1.7 +0.2 +2.1 +0.0 -1.7 -1.7 +0.0 +1.8 +1.7 +0.0 -1.7 -1.7
+checks: {'ledgers_net_zero': True, 'started_in_phase1': True, 'switched_or_stopped': False, 'limits_ok': True} -> FAIL
+fills across children: 0
+passes=0 needed=2 of up to 3

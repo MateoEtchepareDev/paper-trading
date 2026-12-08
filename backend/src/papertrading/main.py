@@ -71,10 +71,12 @@ from papertrading.application.ports import (
 from papertrading.application.run_backtest import RunBacktest
 from papertrading.application.runs import RunRegistry
 from papertrading.application.strategies import StrategyService, ValidateStrategy
+from papertrading.application.supervisor import Supervisor
 from papertrading.application.tickers import TickerService
 from papertrading.application.trading import Trading
 from papertrading.application.wallets import WalletService
 from papertrading.config import Settings, get_settings
+from papertrading.domain.agent.builtin import SUPERVISE_PROMPT_VERSION
 from papertrading.domain.live.events import stream_draft
 from papertrading.services import Services
 from pt_protocol.address import TcpAddress, parse_address
@@ -139,6 +141,8 @@ def build_services(settings: Settings) -> Services:
     model_settings = ModelSettingsService(
         SqliteSettingsStore(db), SecretsStore(settings.data_dir), _model_client
     )
+    supervisor = Supervisor(agents, live, strategies, registry, guard, clock)
+    agents.attach_supervisor(supervisor)
     runner = AgentRunner(
         agents,
         briefing,
@@ -147,6 +151,8 @@ def build_services(settings: Settings) -> Services:
         model_settings,
         clock,
         load_agent_prompt(),
+        supervisor=supervisor,
+        supervise_prompt=load_agent_prompt(SUPERVISE_PROMPT_VERSION),
     )
     agents.attach_driver(runner)
     return Services(
@@ -176,6 +182,7 @@ def build_services(settings: Settings) -> Services:
         agents=agents,
         runner=runner,
         model_settings=model_settings,
+        supervisor=supervisor,
     )
 
 
@@ -245,7 +252,7 @@ def build_trading_tools(services: Services) -> TradingTools | None:
 def build_live_tools(services: Services) -> LiveTools | None:
     if services.live is None:
         return None
-    return LiveTools(services.live)
+    return LiveTools(services.live, services.supervisor)
 
 
 def build_briefing_tools(services: Services) -> BriefingTools | None:
@@ -299,15 +306,18 @@ def create_app(services: Services | None = None, web_dist: Path | None = None) -
         await deps.registry.recover()
         if deps.paper is not None:
             await deps.paper.resume_if_open()
+        if deps.agents is not None:
+            # Sessions first: a child run that settles after a restart returns its funds to its
+            # session's sub-wallet, which must be back in place.
+            resumed = await deps.agents.recover()
+            if resumed:
+                logger.info("Recovered %d agent session(s)", len(resumed))
         if deps.live is not None:
             recovered = await deps.live.recover()
             if recovered:
                 logger.info("Recovered %d live run(s)", len(recovered))
             deps.live.start_background()
         if deps.agents is not None:
-            resumed = await deps.agents.recover()
-            if resumed:
-                logger.info("Recovered %d agent session(s)", len(resumed))
             deps.agents.set_poll_background()
         if deps.alerts is not None:
             await deps.alerts.start()

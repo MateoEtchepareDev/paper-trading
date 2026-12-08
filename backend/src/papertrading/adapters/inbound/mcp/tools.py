@@ -109,6 +109,7 @@ def _error_dict(info: ErrorInfo | None) -> dict[str, Any] | None:
         "message": info.message,
         "hint": info.hint,
         "line": info.details.get("line"),
+        "details": {str(key): str(value) for key, value in info.details.items()},
     }
 
 

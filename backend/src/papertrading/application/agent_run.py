@@ -8,7 +8,7 @@ session from the store, so memory and disk agree again.
 """
 
 import asyncio
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, replace
 from decimal import Decimal
@@ -28,6 +28,7 @@ from papertrading.application.ports import (
 )
 from papertrading.domain.agent.journal import NON_DECISIONS, DecisionInput
 from papertrading.domain.agent.limits import (
+    Allowed,
     Facts,
     Limits,
     OrderIntent,
@@ -40,6 +41,7 @@ from papertrading.domain.agent.limits import (
 )
 from papertrading.domain.agent.session import (
     DRIVER_BUILTIN,
+    KIND_SUPERVISE,
     PERSON,
     SILENT_PAUSE,
     SILENT_WARN,
@@ -103,6 +105,8 @@ class AgentEnv:
     hold: Callable[[], AbstractContextManager[None]]
     on_finish: Callable[["AgentRun"], None]
     wakeup: Callable[[str], None]
+    children_value: Callable[[str, Mapping[str, Decimal]], Decimal | None]  # None: unpriced
+    stop_children: Callable[[str, bool], Awaitable[None]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -227,6 +231,12 @@ class AgentRun:
             if price is None:
                 return None
             total += self._base_total(symbol) * price
+        if self.config.kind == KIND_SUPERVISE:
+            prices = {s: p for s in self.config.symbols if (p := self.price_of(s)) is not None}
+            children = self._env.children_value(self.agent_id, {**prices, **override})
+            if children is None:
+                return None
+            total += children
         return total
 
     def _base_total(self, symbol: str) -> Decimal:
@@ -259,6 +269,21 @@ class AgentRun:
                 self._daily_resume(now)
                 self._sample(now)
                 self._save("candle")
+            finally:
+                self._busy = False
+        await self.run_pending()
+
+    async def on_price_candle(self, symbol: str, candle: Candle, now: int) -> None:
+        """A supervisor's closed one-minute candle: its prices and its loss limits, between its
+        4 h wake-ups. It wakes nothing."""
+        if not self.live or self.config.kind != KIND_SUPERVISE:
+            return
+        async with self._lock:
+            self._busy = True
+            try:
+                self._prices_update(symbol, candle)
+                self._sample(now)
+                self._save("price")
             finally:
                 self._busy = False
         await self.run_pending()
@@ -386,8 +411,40 @@ class AgentRun:
             return
         if action.kind == "pause":
             await self.pause(PauseReason.DAILY_LOSS, self._env.clock(), action.detail)
+        elif self.config.kind == KIND_SUPERVISE and action.reason == "risk_stop:total_loss":
+            # A supervisor's total loss stops every child with close, then pauses the session.
+            await self.stop_children_for_loss()
+            await self.pause(PauseReason.TOTAL_LOSS, self._env.clock(), action.detail)
         else:
             await self.stop(close=action.close, reason=action.reason, detail=action.detail)
+
+    async def stop_children_for_loss(self) -> None:
+        await self._env.stop_children(self.agent_id, True)
+
+    def child_changed(self, kind: str, detail: str) -> None:
+        """A child run started or stopped: link it to the next decision, save the session in the
+        caller's transaction, and wake the session on a stop (a child's own risk stop included)."""
+        if not self.live:
+            return
+        now = self._env.clock()
+        run_id = detail.split(" ", 1)[0]
+        self._event(kind, detail)
+        if run_id not in self.state.children:
+            self.state = replace(self.state, children=(*self.state.children, run_id))
+        if kind == "child_stop":
+            self._wake("event", now)
+        self._save(kind)
+
+    def reload_after_failed_save(self) -> None:
+        self._reload()
+
+    async def refuse(self, refusal: Refusal, now: int) -> None:
+        async with self._lock:
+            self._busy = True
+            try:
+                self._refuse(refusal, now)
+            finally:
+                self._busy = False
 
     # Orders
 
@@ -432,6 +489,15 @@ class AgentRun:
                 self._busy = False
 
     def _gate(self, reqs: Sequence[OrderRequest], now: int) -> None:
+        if self.config.kind == KIND_SUPERVISE:
+            raise DomainError(
+                ErrorInfo(
+                    code="supervisor_no_orders",
+                    message=f"{self.agent_id} is a supervisor; it places no orders.",
+                    hint="start a child run with start_child instead",
+                    location="agent_id",
+                )
+            )
         if self.state.status != Status.RUNNING:
             paused = self.state.status == Status.PAUSED
             raise DomainError(
@@ -542,6 +608,7 @@ class AgentRun:
             latency_ms=data.latency_ms,
             model_calls=data.model_calls,
             tool_calls=data.tool_calls,
+            children=() if non_decision else state.children,
         )
         if non_decision:
             self.state = replace(
@@ -559,6 +626,7 @@ class AgentRun:
                 unanswered=0,
                 open_refusals=(),
                 cancelled=(),
+                children=(),
                 briefing=None,
                 decision_mark=self._account.state().next_order_id,
             )
@@ -648,6 +716,26 @@ class AgentRun:
             finally:
                 self._busy = False
 
+    async def set_allowed(self, allowed: Sequence[Allowed], by: str, now: int, detail: str) -> None:
+        async with self._lock:
+            self.config = replace(self.config, allowed=tuple(allowed))
+            self._config_changed = True
+            self._busy = True
+            try:
+                self._event("limits", f"strategies changed by {by}: {detail}")
+                self._decisions.append(
+                    DecisionRecord(
+                        time=now,
+                        trigger="manual",
+                        action="adjust",
+                        reasoning=f"strategies changed: {detail}",
+                        driver=by,
+                    )
+                )
+                self._save("limits")
+            finally:
+                self._busy = False
+
     async def decide(self, data: DecisionInput, now: int) -> DecisionRecord:
         async with self._lock:
             if self.state.status == Status.STOPPED or self.state.status == Status.FAILED:
@@ -691,6 +779,7 @@ class AgentRun:
 
     async def _stop_locked(self, close: bool, reason: str, detail: str) -> None:
         with self._env.hold():
+            await self._env.stop_children(self.agent_id, close)
             if close:
                 await self._cancel_open()
                 await self._sell_base()

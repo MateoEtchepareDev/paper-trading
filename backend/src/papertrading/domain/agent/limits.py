@@ -4,9 +4,10 @@ pause or stop. Percentages are in percent units (60 means 60%).
 
 The LLM can only tighten a limit; the person can loosen one (see `tighten` and `loosen`)."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
+from typing import cast
 
 from papertrading.domain.errors import DomainError, ErrorInfo, fmt_decimal, shape_error
 
@@ -318,3 +319,320 @@ def _types(raw: object) -> frozenset[str]:
     if not names or unknown:
         raise shape_error("order_types", f"unknown order types: {', '.join(unknown) or 'none'}")
     return frozenset(names)
+
+
+# Supervisor sessions (F33): the limits on child runs, the parameter ranges of the allowed
+# strategies, and the checks on a child start and stop. Order-level limits do not apply.
+
+MIN_RUN_HOURS_RANGE = (1, 24)
+MAX_STARTS_RANGE = (1, 24)
+MAX_CHILDREN_RANGE = (1, 5)
+DEFAULT_MIN_RUN_HOURS = 4
+DEFAULT_MAX_STARTS = 4
+DEFAULT_MAX_CHILDREN = 2
+MAX_ALLOWED = 5
+HOUR_MS_SUPERVISE = 3_600_000
+DAY_MS_SUPERVISE = 86_400_000
+
+
+@dataclass(frozen=True, slots=True)
+class SupervisorLimits:
+    min_run_hours: int = DEFAULT_MIN_RUN_HOURS
+    max_starts_per_day: int = DEFAULT_MAX_STARTS
+    max_children: int = DEFAULT_MAX_CHILDREN
+
+    def describe(self) -> dict[str, str]:
+        return {
+            "min_run_hours": str(self.min_run_hours),
+            "max_starts_per_day": str(self.max_starts_per_day),
+            "max_children": str(self.max_children),
+        }
+
+
+def _in_range(name: str, value: int, bounds: tuple[int, int]) -> int:
+    low, high = bounds
+    if not low <= value <= high:
+        raise shape_error(name, f"{name} must be from {low} to {high}")
+    return value
+
+
+def supervisor_limits(
+    min_run_hours: int | None = None,
+    max_starts_per_day: int | None = None,
+    max_children: int | None = None,
+) -> SupervisorLimits:
+    return SupervisorLimits(
+        min_run_hours=_in_range(
+            "min_run_hours",
+            DEFAULT_MIN_RUN_HOURS if min_run_hours is None else min_run_hours,
+            MIN_RUN_HOURS_RANGE,
+        ),
+        max_starts_per_day=_in_range(
+            "max_starts_per_day",
+            DEFAULT_MAX_STARTS if max_starts_per_day is None else max_starts_per_day,
+            MAX_STARTS_RANGE,
+        ),
+        max_children=_in_range(
+            "max_children",
+            DEFAULT_MAX_CHILDREN if max_children is None else max_children,
+            MAX_CHILDREN_RANGE,
+        ),
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class ParamRange:
+    """A parameter's allowed values: a number range (low to high) or a list of choices."""
+
+    low: Decimal | None = None
+    high: Decimal | None = None
+    choices: tuple[str, ...] = ()
+
+    def contains(self, value: object) -> bool:
+        if self.choices:
+            return str(value) in self.choices
+        try:
+            number = Decimal(str(value))
+        except (ArithmeticError, ValueError):
+            return False
+        if self.low is not None and number < self.low:
+            return False
+        return self.high is None or number <= self.high
+
+    def describe(self) -> str:
+        if self.choices:
+            return "[" + ", ".join(self.choices) + "]"
+        return f"{fmt_decimal(self.low or Decimal(0))} to {fmt_decimal(self.high or Decimal(0))}"
+
+
+@dataclass(frozen=True, slots=True)
+class Allowed:
+    """One strategy a supervisor may run: a saved version, its parameter ranges and the summary
+    of the backtest that qualified it."""
+
+    name: str
+    version: int
+    ranges: Mapping[str, ParamRange]
+    summary: Mapping[str, str]
+
+    def ref(self) -> str:
+        return f"{self.name}@{self.version}"
+
+
+@dataclass(frozen=True, slots=True)
+class ChildFacts:
+    """What a child start needs to be checked: the session, the request and its funds."""
+
+    session_symbols: tuple[str, ...]
+    symbol: str
+    base: Decimal | None
+    quote: Decimal
+    free: Decimal
+    running: int
+    starts_today: int
+    allowed: Allowed | None
+    name: str
+    version: int
+    params: Mapping[str, object]
+    min_quote: Decimal = Decimal(
+        0
+    )  # the symbol's minimum order value: a child below it never trades
+
+
+def check_child_start(limits: SupervisorLimits, facts: ChildFacts) -> Refusal | None:
+    """The first limit a child start breaks, or None. Strategy first, then parameters, symbol,
+    funding, the running count and the starts of the day."""
+    if facts.allowed is None:
+        return _refuse(
+            "strategy",
+            f"{facts.name}@{facts.version}",
+            "the session's allowed strategies",
+            f"{facts.name}@{facts.version} is not an allowed strategy of this session",
+            "start one of the allowed strategies listed in the session",
+        )
+    for name, value in facts.params.items():
+        rng = facts.allowed.ranges.get(name)
+        if rng is None or not rng.contains(value):
+            allowed_text = "saved defaults" if rng is None else rng.describe()
+            return _refuse(
+                "params",
+                f"{name}={value}",
+                allowed_text,
+                f"parameter {name}={value} is outside the allowed range",
+                "use a value inside the range listed in the session",
+            )
+    if facts.symbol not in facts.session_symbols:
+        return _refuse(
+            "symbols",
+            facts.symbol,
+            ",".join(facts.session_symbols),
+            f"{facts.symbol} is not a symbol of this session",
+            "run only the session's symbols",
+        )
+    if facts.base is not None and facts.base > 0:
+        return _refuse(
+            "base_funding",
+            fmt_decimal(facts.base),
+            "0",
+            "child runs take quote only from the session's free balance",
+            "give quote and no base",
+        )
+    if facts.quote < facts.min_quote:
+        return _refuse(
+            "min_quote",
+            fmt_decimal(facts.quote),
+            fmt_decimal(facts.min_quote),
+            f"quote {fmt_decimal(facts.quote)} is below {facts.symbol}'s minimum order value "
+            f"{fmt_decimal(facts.min_quote)}, so the child could never trade",
+            f"give a quote in the session's currency (USDT), between "
+            f"{fmt_decimal(facts.min_quote)} and the free balance {fmt_decimal(facts.free)}",
+        )
+    if facts.quote > facts.free:
+        return _refuse(
+            "free_balance",
+            fmt_decimal(facts.quote),
+            fmt_decimal(facts.free),
+            f"quote {fmt_decimal(facts.quote)} is more than the free balance "
+            f"{fmt_decimal(facts.free)}",
+            "give a smaller quote, or stop a child first",
+        )
+    if facts.running >= limits.max_children:
+        return _refuse(
+            "max_children",
+            str(facts.running),
+            str(limits.max_children),
+            f"{facts.running} child runs are running; the limit is {limits.max_children}",
+            "stop a child first (once it is past min_run_hours)",
+        )
+    if facts.starts_today >= limits.max_starts_per_day:
+        return _refuse(
+            "max_starts_per_day",
+            str(facts.starts_today),
+            str(limits.max_starts_per_day),
+            f"{facts.starts_today} child starts in the last 24 h; the limit is "
+            f"{limits.max_starts_per_day}",
+            "wait; the count is rolling over 24 hours",
+        )
+    return None
+
+
+def check_child_stop(
+    limits: SupervisorLimits, started: int, now: int, risk_stop: bool
+) -> Refusal | None:
+    """The supervisor may stop a child only after min_run_hours. A child's own risk stop and the
+    person's stop are not limited here."""
+    if risk_stop:
+        return None
+    age = now - started
+    floor = limits.min_run_hours * HOUR_MS_SUPERVISE
+    if age >= floor:
+        return None
+    return _refuse(
+        "min_run_hours",
+        f"{age / HOUR_MS_SUPERVISE:.2f} h",
+        f"{limits.min_run_hours} h",
+        f"the child ran {age / HOUR_MS_SUPERVISE:.2f} h; it cannot be stopped before "
+        f"{limits.min_run_hours} h",
+        "wait until the minimum run time has passed, or let its own risk stops act",
+    )
+
+
+def find_allowed(allowed: Sequence[Allowed], name: str, version: int) -> Allowed | None:
+    for entry in allowed:
+        if entry.name == name and entry.version == version:
+            return entry
+    return None
+
+
+def check_allowed_list(entries: Sequence[object]) -> None:
+    if not 1 <= len(entries) <= MAX_ALLOWED:
+        raise shape_error(
+            "strategies", f"give 1 to {MAX_ALLOWED} allowed strategies, saved versions only"
+        )
+
+
+def parse_range(name: str, raw: object) -> ParamRange:
+    """A parameter's range as the person or the LLM wrote it: {"min": a, "max": b} or a list of
+    choices. Anything else is refused with the parameter's name."""
+    if isinstance(raw, dict):
+        bounds = {str(k): v for k, v in cast(dict[object, object], raw).items()}
+        if set(bounds) != {"min", "max"}:
+            raise shape_error(name, f"{name} range needs exactly min and max")
+        try:
+            low, high = Decimal(str(bounds["min"])), Decimal(str(bounds["max"]))
+        except (ArithmeticError, ValueError):
+            raise shape_error(name, f"{name} min and max must be numbers") from None
+        if low > high:
+            raise shape_error(name, f"{name} min must not be above max")
+        return ParamRange(low=low, high=high)
+    if isinstance(raw, (list, tuple)):
+        items = cast(Sequence[object], raw)
+        choices = tuple(str(c) for c in items)
+        if not choices:
+            raise shape_error(name, f"{name} needs at least one choice")
+        return ParamRange(choices=choices)
+    raise shape_error(name, f"{name} must be a {{min, max}} range or a list of choices")
+
+
+def whole_number(name: str, raw: object) -> int:
+    """A whole number as a model or a person writes it: 50, 50.0, "50" or "50.0". Anything that
+    is not whole (2.5, "abc", null, a list) is refused with a shape error and a hint."""
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        return raw
+    try:
+        number = Decimal(str(raw).strip()) if not isinstance(raw, bool) else None
+    except (ArithmeticError, ValueError):
+        number = None
+    if number is None or not number.is_finite() or number != number.to_integral_value():
+        raise shape_error(name, f"{name} must be a whole number, for example 50")
+    return int(number)
+
+
+def strategy_ref(strategy: str, version: int | None) -> tuple[str, int | None]:
+    """The name and version of a strategy: "mean", "mean@1", or "mean" with version 1. Both
+    forms may be given only when they agree."""
+    name, sep, tail = strategy.partition("@")
+    name = name.strip()
+    if not name:
+        raise shape_error("strategy", "strategy needs a name, for example mean or mean@1")
+    if not sep:
+        return name, version
+    try:
+        written = whole_number("strategy", tail)
+    except DomainError:
+        raise shape_error(
+            "strategy", "the version after @ must be a whole number, for example mean@1"
+        ) from None
+    if version is not None and version != written:
+        raise shape_error(
+            "strategy",
+            f"strategy says {name}@{written} but version is {version}; send one of them, "
+            "or both with the same number",
+        )
+    return name, written
+
+
+def canonical_number(raw: object) -> object:
+    """A numeric parameter value as a number: "50.0" and 50.0 become 50, "0.5" becomes 0.5.
+    Anything that is not a number is returned unchanged for the range check to refuse."""
+    if isinstance(raw, bool) or not isinstance(raw, (int, float, str, Decimal)):
+        return raw
+    try:
+        number = Decimal(str(raw).strip())
+    except (ArithmeticError, ValueError):
+        return raw
+    if not number.is_finite():
+        return raw
+    if number == number.to_integral_value():
+        return int(number)
+    return float(number)
+
+
+def normalize_params(params: Mapping[str, object], allowed: Allowed) -> dict[str, object]:
+    """Numeric parameters with their numbers in the right type, so the strategy reads 50, not
+    "50.0". Choice parameters are left as written."""
+    out: dict[str, object] = {}
+    for key, value in params.items():
+        rng = allowed.ranges.get(key)
+        out[key] = value if rng is None or rng.choices else canonical_number(value)
+    return out

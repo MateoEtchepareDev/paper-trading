@@ -19,7 +19,9 @@ from papertrading.adapters.inbound.mcp.tools import (
 )
 from papertrading.application.live_control import LiveControl, RunView, StartRequest, StopResult
 from papertrading.application.ports import TIMEFRAME_MS, AccountEventRow
-from papertrading.domain.errors import fmt_decimal, shape_error
+from papertrading.application.supervisor import ChildRequest, Supervisor
+from papertrading.domain.agent.limits import strategy_ref
+from papertrading.domain.errors import DomainError, fmt_decimal, shape_error
 from papertrading.domain.live.risk import RiskStops
 from papertrading.domain.models import OrderStatus
 
@@ -130,6 +132,8 @@ def _detail_lines(view: RunView) -> list[str]:
     if perf.sharpe is not None:
         stats += f", sharpe {perf.sharpe:.2f}, sortino {perf.sortino or 0.0:.2f}"
     lines = [head, equity, stats, _stops_text(config.stops)]
+    if config.parent_agent_id is not None:
+        lines.insert(1, f"child run of {config.parent_agent_id}")
     lines += _order_lines(view)
     if view.fills:
         recent = view.fills[-_FILLS_SHOWN:]
@@ -171,6 +175,7 @@ def _view_dict(view: RunView) -> dict[str, Any]:
     return {
         "run_id": config.run_id,
         "status": state.status,
+        "parent_agent_id": config.parent_agent_id,
         "label": config.label,
         "symbol": config.symbol,
         "timeframe": config.timeframe,
@@ -192,8 +197,9 @@ def _view_dict(view: RunView) -> dict[str, Any]:
 
 
 class LiveTools:
-    def __init__(self, live: LiveControl) -> None:
+    def __init__(self, live: LiveControl, supervisor: Supervisor | None = None) -> None:
         self._live = live
+        self._supervisor = supervisor
 
     def register(self, server: FastMCP) -> None:
         server.add_tool(
@@ -235,28 +241,43 @@ class LiveTools:
         take_profit_pct: str | None = None,
         stop_below: str | None = None,
         stop_above: str | None = None,
+        agent_id: str | None = None,
     ) -> CallToolResult:
         with tool_errors():
             if (strategy is None) == (code is None):
                 raise ToolFailure(
                     shape_error("strategy", "give exactly one of strategy or code").info
                 )
-            req = StartRequest(
-                symbol=symbol.upper(),
-                timeframe=timeframe,
-                quote=_decimal("quote", quote) or _ZERO,
-                strategy=strategy,
-                code=code,
-                base=_decimal("base", base),
-                params=params,
-                stops=RiskStops(
-                    stop_loss_pct=_decimal("stop_loss_pct", stop_loss_pct),
-                    take_profit_pct=_decimal("take_profit_pct", take_profit_pct),
-                    stop_below=_decimal("stop_below", stop_below),
-                    stop_above=_decimal("stop_above", stop_above),
-                ),
+            stops = RiskStops(
+                stop_loss_pct=_decimal("stop_loss_pct", stop_loss_pct),
+                take_profit_pct=_decimal("take_profit_pct", take_profit_pct),
+                stop_below=_decimal("stop_below", stop_below),
+                stop_above=_decimal("stop_above", stop_above),
             )
-            view = await self._live.start(req)
+            quote_value = _decimal("quote", quote) or _ZERO
+            if agent_id is not None:
+                view = await self._start_child(
+                    agent_id,
+                    symbol,
+                    strategy,
+                    code,
+                    quote_value,
+                    params,
+                    stops,
+                    _decimal("base", base),
+                )
+            else:
+                req = StartRequest(
+                    symbol=symbol.upper(),
+                    timeframe=timeframe,
+                    quote=quote_value,
+                    strategy=strategy,
+                    code=code,
+                    base=_decimal("base", base),
+                    params=params,
+                    stops=stops,
+                )
+                view = await self._live.start(req)
         config = view.record.config
         step = TIMEFRAME_MS[config.timeframe]
         first_close = (view.record.state.last_candle or 0) + 2 * step
@@ -267,9 +288,62 @@ class LiveTools:
         )
         return _text(text, {"run": _view_dict(view)})
 
+    async def _start_child(
+        self,
+        agent_id: str,
+        symbol: str,
+        strategy: str | None,
+        code: str | None,
+        quote: Decimal,
+        params: dict[str, Any] | None,
+        stops: RiskStops,
+        base: Decimal | None = None,
+    ) -> RunView:
+        """A supervisor's child: a saved version (name@version) from its allowed strategies."""
+        if self._supervisor is None:
+            raise ToolFailure(shape_error("agent_id", "supervision is not available").info)
+        # Code and a base amount are refused by the supervisor itself, as agent_limit, and the
+        # refusal is journaled with the session.
+        name: str = ""
+        version: int | None = None
+        if code is None:
+            if not strategy:
+                raise ToolFailure(
+                    shape_error(
+                        "strategy", "a child run takes name or name@version of an allowed strategy"
+                    ).info
+                )
+            try:
+                name, version = strategy_ref(strategy, None)
+            except DomainError as exc:
+                raise ToolFailure(exc.info) from None
+        return await self._supervisor.start_child(
+            agent_id,
+            ChildRequest(
+                strategy=name,
+                version=version,
+                quote=quote,
+                symbol=symbol.upper(),
+                params=dict(params or {}),
+                stops=stops,
+                base=base,
+                code=code,
+            ),
+        )
+
     @reports_failures
-    async def get_live(self, run_id: str | None = None) -> CallToolResult:
+    async def get_live(
+        self, run_id: str | None = None, agent_id: str | None = None
+    ) -> CallToolResult:
         with tool_errors():
+            if run_id is None and agent_id is not None:
+                if self._supervisor is None:
+                    raise ToolFailure(shape_error("agent_id", "supervision is not available").info)
+                children = await self._supervisor.children(agent_id)
+                if not children:
+                    return _text(f"no child runs of {agent_id}", {"runs": []})
+                lines = [_line_for(v) for v in children]
+                return _text("\n".join(lines), {"runs": [_view_dict(v) for v in children]})
             if run_id is None:
                 views = await self._live.runs(_LIST_LIMIT)
                 if not views:
@@ -280,9 +354,16 @@ class LiveTools:
         return _text("\n".join(_detail_lines(view)), {"run": _view_dict(view)})
 
     @reports_failures
-    async def stop_live(self, run_id: str, close: bool = False) -> CallToolResult:
+    async def stop_live(
+        self, run_id: str, close: bool = False, agent_id: str | None = None
+    ) -> CallToolResult:
         with tool_errors():
-            result: StopResult = await self._live.stop(run_id, close)
+            if agent_id is not None:
+                if self._supervisor is None:
+                    raise ToolFailure(shape_error("agent_id", "supervision is not available").info)
+                result: StopResult = await self._supervisor.stop_child(agent_id, run_id, close)
+            else:
+                result = await self._live.stop(run_id, close)
         view = result.view
         perf = view.performance
         text = (

@@ -5,6 +5,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from papertrading.domain.agent.journal import SUPERVISE_ACTIONS
+
 PROMPT_VERSION = "v1"
 MAX_TOOL_CALLS = 6
 DEFAULT_WAKE_TIMEOUT_S = 180
@@ -130,3 +132,72 @@ class CallNote:
 def short_arguments(arguments: Mapping[str, Any], limit: int = 120) -> str:
     text = ", ".join(f"{k}={v}" for k, v in arguments.items())
     return text if len(text) <= limit else text[: limit - 3] + "..."
+
+
+SUPERVISE_PROMPT_VERSION = "supervise_v1"
+
+SUPERVISE_TOOLS: tuple[tuple[str, str, dict[str, Any]], ...] = (
+    (
+        "get_briefing",
+        "The session briefing: the allowed strategies with their backtests and ranges, your "
+        "child runs, the session limits and equity, what happened since the last wake, your "
+        "last decisions, then the market. detail returns one market section in full.",
+        _object({"detail": {"type": "string", "enum": list(DETAILS)}}, []),
+    ),
+    (
+        "get_children",
+        "Your child runs: run_id, strategy, parameters, age, P&L, drawdown and whether each can "
+        "be stopped yet.",
+        _object({}, []),
+    ),
+    (
+        "start_child",
+        "Start one allowed strategy as a child run on one of your symbols. strategy names an "
+        "allowed strategy, as name or name@version; version is optional when it is the only "
+        "version allowed. params holds values inside its ranges (others stay at the defaults); "
+        "quote is the amount of the quote currency (USDT) the child trades with, taken from your "
+        "free balance: at least the symbol's minimum order value, usually a large part of the "
+        "free balance. stop_loss_pct and take_profit_pct are optional percents (3 means 3%).",
+        _object(
+            {
+                "strategy": _TEXT,
+                "version": {"type": "integer"},
+                "symbol": _TEXT,
+                "params": {"type": "object"},
+                "quote": _NUMBER,
+                "stop_loss_pct": _NUMBER,
+                "take_profit_pct": _NUMBER,
+            },
+            ["strategy", "quote"],
+        ),
+    ),
+    (
+        "stop_child",
+        "Stop one of your child runs by run_id. close=true sells its base first. A child can be "
+        "stopped only after the minimum run time; its own risk stops are not limited.",
+        _object(
+            {"run_id": _TEXT, "close": {"type": "boolean"}},
+            ["run_id"],
+        ),
+    ),
+    (
+        "get_backtest",
+        "The qualifying backtest of one allowed strategy: return, drawdown, Sharpe, trades and "
+        "period.",
+        _object({"strategy": _TEXT, "version": {"type": "integer"}}, ["strategy", "version"]),
+    ),
+    (
+        "decide",
+        "Record the decision that ends this wake. Call it once, last.",
+        _object(
+            {
+                "action": {"type": "string", "enum": list(SUPERVISE_ACTIONS)},
+                "reasoning": {"type": "string", "description": "2 to 4 short sentences"},
+                "confidence": {"type": "string", "description": "a number from 0 to 1"},
+                "next_check": {"type": "string"},
+            },
+            ["action", "reasoning"],
+        ),
+    ),
+)
+SUPERVISE_TOOL_NAMES = frozenset(name for name, _, _ in SUPERVISE_TOOLS)

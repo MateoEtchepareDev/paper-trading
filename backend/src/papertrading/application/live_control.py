@@ -11,6 +11,7 @@ import uuid
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
+from typing import Protocol
 
 from papertrading.application.candle_poller import CandlePoller, closed_time
 from papertrading.application.live_runner import (
@@ -69,6 +70,18 @@ class StartRequest:
     params: dict[str, object] | None = None
     seed: int = 0
     stops: RiskStops = field(default_factory=RiskStops)
+    parent_agent_id: str | None = None  # a supervisor session's child: funded from its sub-wallet
+    label: str | None = None
+
+
+class ParentPort(Protocol):
+    """A supervisor session as the live runs see it. `child_changed` saves the session inside the
+    caller's transaction (its wallet and journal links); `reload` drops what a failed save left
+    in memory."""
+
+    def child_changed(self, agent_id: str, kind: str, detail: str) -> None: ...
+
+    def reload(self, agent_id: str) -> None: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -171,10 +184,45 @@ class LiveControl:
         self._tasks: set[asyncio.Task[object]] = set()
         self._hooked = False
         self._background = False
+        self._parent: ParentPort | None = None
 
     @property
     def running_ids(self) -> list[str]:
         return list(self._runs)
+
+    def attach_parent(self, parent: ParentPort) -> None:
+        """The supervisor sessions that own child runs. Set once, at start-up."""
+        self._parent = parent
+
+    def children_value(self, agent_id: str, prices: Mapping[str, Decimal]) -> Decimal | None:
+        """The current value of the session's running children, in quote units, or None while
+        a child has no price yet: an unpriced child must not read as a loss."""
+        total = _ZERO
+        for run in self._children_of(agent_id):
+            config = run.config
+            price = prices.get(config.symbol) or self._paper.live.last_price(config.symbol)
+            if price is None:
+                return None
+            total += _value(run, config.quote_asset, config.base_asset, price)
+        return total
+
+    async def stop_children(self, agent_id: str, close: bool) -> None:
+        """Stop every running child of a session (its own stop or a total-loss breach)."""
+        for run in self._children_of(agent_id):
+            await run.stop(sell=close, reason="stopped with the supervisor", kind="stopped")
+
+    async def children(self, agent_id: str) -> list[RunView]:
+        await self._ready()
+        return [await self.view(r.config.run_id) for r in self._store.of_parent(agent_id)]
+
+    def starts_since(self, agent_id: str, since: int) -> int:
+        return self._store.starts_since(agent_id, since)
+
+    def running_children(self, agent_id: str) -> int:
+        return len(self._children_of(agent_id))
+
+    def _children_of(self, agent_id: str) -> list[LiveRun]:
+        return [r for r in self._runs.values() if r.config.parent_agent_id == agent_id]
 
     def limit(self) -> int:
         stored = self._store.get_limit()
@@ -195,6 +243,8 @@ class LiveControl:
             raise shape_error("quote", "quote must be greater than 0")
         if req.base is not None and req.base < 0:
             raise shape_error("base", "base must not be negative")
+        if req.parent_agent_id is not None and req.base:
+            raise shape_error("base", "child runs take quote only from the session's free balance")
         validate_stops(req.stops)
         info = self._paper.symbols.get(req.symbol)
         if info is None:
@@ -228,7 +278,7 @@ class LiveControl:
         config = LiveRunConfig(
             run_id=run_id,
             created=now,
-            label=label,
+            label=req.label or label,
             code=code,
             params=params,
             seed=req.seed,
@@ -240,6 +290,7 @@ class LiveControl:
             start_base=start_base,
             start_value=req.quote + start_base * price,
             stops=req.stops,
+            parent_agent_id=req.parent_agent_id,
         )
         starting = LiveRunState(
             status="starting",
@@ -263,8 +314,14 @@ class LiveControl:
         runs: list[LiveRun] = []
         marks: list[tuple[LiveRunState, WalletSnapshot]] = []
 
+        parent = req.parent_agent_id
+
         def mutate() -> None:
-            reserved.append(self._paper.wallets.reserve(run_id, amounts))
+            if parent is None:
+                reserved.append(self._paper.wallets.reserve(run_id, amounts))
+            else:
+                source = _owner_of(parent)
+                reserved.append(self._paper.wallets.reserve_from(run_id, source, amounts))
             self._paper.note_ledger(_run_ledger(self._clock(), run_id, amounts, "reserve"))
 
         def running_row() -> LiveChange:
@@ -275,11 +332,18 @@ class LiveControl:
             marks.append((state, wallet))
             return change
 
+        def announce() -> None:
+            if parent is not None and self._parent is not None:
+                detail = f"{run_id} started: {config.label} on {info.symbol}"
+                self._parent.child_changed(parent, "child_start", detail)
+
         try:
-            self._unit("reserve", mutate, running_row)
+            self._unit("reserve", mutate, running_row, announce)
         except Exception:
             self._paper.wallets.drop(run_id)
             await session.close()
+            if parent is not None and self._parent is not None:
+                self._parent.reload(parent)
             self._settle_start(config, "start_failed")
             raise
         run = runs[0]
@@ -413,31 +477,68 @@ class LiveControl:
         )
 
     def _unit(
-        self, kind: str, mutate: Callable[[], None], change: Callable[[], LiveChange]
+        self,
+        kind: str,
+        mutate: Callable[[], None],
+        change: Callable[[], LiveChange],
+        after: Callable[[], None] | None = None,
     ) -> None:
-        """Apply a wallet change and save the run's row in one transaction. On failure nothing
-        is saved and the paper book reloads from disk."""
+        """Apply a wallet change and save the run's row in one transaction. `after` saves more in
+        the same transaction (a supervisor session's wallet and journal). On failure nothing is
+        saved and the paper book reloads from disk."""
+
+        def also() -> None:
+            self._store.commit(change())
+            if after is not None:
+                after()
+
         try:
             with self._store.unit():
-                self._paper.write(kind, mutate, also=lambda: self._store.commit(change()))
+                self._paper.write(kind, mutate, also=also)
         except Exception:
             self._paper.reload()
             raise
 
     def _finish(self, run_id: str, change: LiveChange) -> dict[str, Decimal]:
-        """Return the run's funds to spot and save its final state, in one transaction."""
+        """Return the run's funds (to spot, or to its session's sub-wallet for a child) and save
+        its final state, in one transaction."""
+        parent = self._parent_of(run_id)
         held = self._paper.wallets.release_plan(run_id)
         moved = dict(held)
 
         def go() -> None:
-            for asset, amount in held.items():
-                self._paper.wallets.top_up(asset, amount)
+            self._return(run_id, parent, held)
             self._paper.note_ledger(_run_ledger(self._clock(), run_id, held, "release"))
 
-        self._unit("release", go, lambda: change)
+        def after() -> None:
+            if parent is not None and self._parent is not None:
+                detail = f"{run_id} stopped: {change.state.stop_reason}"
+                self._parent.child_changed(parent, "child_stop", detail)
+
+        try:
+            self._unit("release", go, lambda: change, after)
+        except Exception:
+            if parent is not None and self._parent is not None:
+                self._parent.reload(parent)  # the session's in-memory state back to its saved one
+            raise
         self._paper.wallets.drop(run_id)
         self._released[run_id] = moved
         return moved
+
+    def _parent_of(self, run_id: str) -> str | None:
+        run = self._runs.get(run_id)
+        if run is not None:
+            return run.config.parent_agent_id
+        record = self._store.load(run_id)
+        return None if record is None else record.config.parent_agent_id
+
+    def _return(self, run_id: str, parent: str | None, held: Mapping[str, Decimal]) -> None:
+        """Move a run's free funds back: to spot, or to the session it was funded from."""
+        for asset, amount in held.items():
+            if parent is None:
+                self._paper.wallets.top_up(asset, amount)
+            else:
+                self._paper.wallets.credit_reserved(_owner_of(parent), asset, amount)
 
     def _held(self, run_id: str) -> dict[str, Decimal]:
         """The free funds the run's wallet rows still add up to. Empty when nothing is held."""
@@ -446,8 +547,15 @@ class LiveControl:
             net[row.asset] = net.get(row.asset, _ZERO) + row.free_delta
         return {a: v for a, v in net.items() if v > _ZERO}
 
-    def _settle(self, run_id: str, held: dict[str, Decimal], note: str, change: LiveChange) -> None:
-        """Return whatever is held to spot and save `change`, in one transaction."""
+    def _settle(
+        self,
+        run_id: str,
+        held: dict[str, Decimal],
+        note: str,
+        change: LiveChange,
+        parent: str | None = None,
+    ) -> None:
+        """Return whatever is held and save `change`, in one transaction."""
         if not held:
             self._store.commit(change)
             return
@@ -458,8 +566,7 @@ class LiveControl:
         ]
 
         def go() -> None:
-            for asset, amount in held.items():
-                self._paper.wallets.top_up(asset, amount)
+            self._return(run_id, parent, held)
             self._paper.note_ledger(rows)
 
         self._unit("release", go, lambda: change)
@@ -482,6 +589,7 @@ class LiveControl:
             held,
             ORPHAN_START_NOTE,
             LiveChange(run_id, state, [], [], [], [event], [], [failed]),
+            config.parent_agent_id,
         )
 
     def _end_recovered(self, record: LiveRunRecord) -> None:
@@ -501,7 +609,9 @@ class LiveControl:
         now = self._clock()
         event = AccountEventRow(now, "released", f"orphan reservation: {_amounts(held)} to spot")
         change = LiveChange(record.config.run_id, record.state, [], [], [], [event], [])
-        self._settle(record.config.run_id, held, ORPHAN_STOP_NOTE, change)
+        self._settle(
+            record.config.run_id, held, ORPHAN_STOP_NOTE, change, record.config.parent_agent_id
+        )
 
     def _register(self, run: LiveRun) -> None:
         config = run.config
@@ -575,6 +685,11 @@ class LiveControl:
 
 def _amounts(amounts: Mapping[str, Decimal]) -> str:
     return ", ".join(f"{fmt_decimal(v)} {a}" for a, v in sorted(amounts.items()))
+
+
+def _owner_of(agent_id: str) -> str:
+    """The owner of a supervisor session's sub-wallet (see agent_run.agent_key)."""
+    return f"agent:{agent_id}"
 
 
 def _check_price_stops(stops: RiskStops, price: Decimal) -> None:

@@ -8,6 +8,7 @@ Every `create` and `commit` is one transaction: all of it or nothing.
 import json
 from collections.abc import Mapping
 from contextlib import AbstractContextManager
+from dataclasses import replace
 from decimal import Decimal
 from typing import Any
 
@@ -226,7 +227,7 @@ class SqliteLiveStore:
         with self._db.transaction() as conn:
             conn.execute(
                 "INSERT INTO live_runs (run_id, created, status, label, symbol, timeframe, "
-                "config, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                "config, state, parent_agent_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     config.run_id,
                     config.created,
@@ -236,6 +237,7 @@ class SqliteLiveStore:
                     config.timeframe,
                     _config_json(config),
                     state_json(state),
+                    config.parent_agent_id,
                 ),
             )
             self._write(conn, change)
@@ -291,6 +293,20 @@ class SqliteLiveStore:
             for r in rows
         ]
 
+    def of_parent(self, agent_id: str) -> list[LiveRunRecord]:
+        rows = self._db.query(
+            "SELECT * FROM live_runs WHERE parent_agent_id = ? ORDER BY created, run_id",
+            (agent_id,),
+        )
+        return [self._record(r) for r in rows]
+
+    def starts_since(self, agent_id: str, since: int) -> int:
+        rows = self._db.query(
+            "SELECT COUNT(*) AS n FROM live_runs WHERE parent_agent_id = ? AND created > ?",
+            (agent_id, since),
+        )
+        return int(rows[0]["n"])
+
     def get_limit(self) -> int | None:
         rows = self._db.query("SELECT value FROM trading_meta WHERE key = ?", (LIMIT_KEY,))
         return int(rows[0]["value"]) if rows else None
@@ -317,7 +333,9 @@ class SqliteLiveStore:
                 "SELECT body FROM live_fills WHERE run_id = ? ORDER BY trade_id", (run_id,)
             )
         ]
-        config = _config_from(json.loads(row["config"]))
+        config = replace(
+            _config_from(json.loads(row["config"])), parent_agent_id=row["parent_agent_id"]
+        )
         state = state_from(json.loads(row["state"]), orders, fills)
         return LiveRunRecord(config, state)
 

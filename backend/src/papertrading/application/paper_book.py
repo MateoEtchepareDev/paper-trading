@@ -151,8 +151,15 @@ class PaperBook:
         """Apply a wallet change and save it as one ledger entry of `kind`. `also` writes more
         in the same transaction (see LiveControl). If it or the save fails, the caller reloads."""
         self._require_started()
-        mutate()
-        self._commit(kind, also)
+        before = self._wallets.snapshot()
+        try:
+            mutate()
+            self._commit(kind, also)
+        except Exception:
+            # Every wallet the unit touched, reservations included, goes back to its saved
+            # amounts; the caller then reloads the spot, futures and matcher from disk.
+            self._wallets.restore(before)
+            raise
 
     def reload(self) -> None:
         """Load the saved state again, dropping anything not saved."""

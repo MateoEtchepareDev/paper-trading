@@ -20,6 +20,7 @@ from papertrading.application.ports import SandboxPort
 from papertrading.application.run_backtest import RunBacktest
 from papertrading.application.runs import RunRegistry
 from papertrading.application.strategies import StrategyService, ValidateStrategy
+from papertrading.application.supervisor import Supervisor
 from papertrading.application.trading import Trading
 from papertrading.application.wallets import WalletService
 
@@ -50,5 +51,6 @@ class Services:
     briefing: BriefingService | None = None
     agents: AgentService | None = None
     runner: AgentRunner | None = None
+    supervisor: Supervisor | None = None
     model_settings: ModelSettingsService | None = None
     exchange_closers: tuple[Callable[[], Awaitable[None]], ...] = ()

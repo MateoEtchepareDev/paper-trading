@@ -5,7 +5,7 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Protocol
 
-from papertrading.domain.agent.limits import Limits
+from papertrading.domain.agent.limits import Allowed, Limits, SupervisorLimits
 from papertrading.domain.engine.step import EquityPoint, PortfolioView
 from papertrading.domain.errors import ErrorInfo
 from papertrading.domain.exchange.account import AccountState
@@ -416,6 +416,7 @@ class LiveRunConfig:
     start_base: Decimal
     start_value: Decimal
     stops: RiskStops
+    parent_agent_id: str | None = None  # a supervisor session's child run (F33): funded from it
 
 
 @dataclass(frozen=True, slots=True)
@@ -491,6 +492,14 @@ class LiveRunStore(Protocol):
     def get_limit(self) -> int | None: ...
 
     def set_limit(self, value: int) -> None: ...
+
+    def of_parent(self, agent_id: str) -> list[LiveRunRecord]:
+        """The child runs of a supervisor session, oldest first."""
+        ...
+
+    def starts_since(self, agent_id: str, since: int) -> int:
+        """Child runs of a session created at or after `since`."""
+        ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -607,6 +616,9 @@ class AgentConfig:
     wake_timeout_s: int = 180
     call_cap: int = 100
     token_cap: int = 1_500_000
+    kind: str = "trade"
+    allowed: tuple[Allowed, ...] = ()
+    supervisor: SupervisorLimits = field(default_factory=SupervisorLimits)
 
 
 @dataclass(frozen=True, slots=True)
@@ -636,6 +648,7 @@ class AgentState:
     account: AccountState
     matcher: MatcherState
     thinking: str | None = None  # the trigger of the wake being answered by the built-in driver
+    children: tuple[str, ...] = ()  # child runs started or stopped since the last decision
 
 
 @dataclass(frozen=True, slots=True)
@@ -667,6 +680,7 @@ class DecisionRecord:
     latency_ms: int | None = None
     model_calls: int = 0
     tool_calls: str | None = None
+    children: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

@@ -27,7 +27,7 @@ Updated by the lead at the end of each loop (see [development.md](development.md
 | F30 | Market briefing (`get_briefing`) | R24 | **done** | [F30](specs/F30-market-briefing.md) | 2026-12-08 |
 | F31 | Agent sessions, hard limits and decision journal (external drivers) | R23, R25, R26 | **done** | [F31](specs/F31-agent-sessions.md) | 2026-12-08 |
 | F32 | Built-in agent runner and model connection | R23, R28 | **done** | [F32](specs/F32-builtin-agent-runner.md) | 2026-12-08 |
-| F33 | Supervisor mode | R27 | in progress | [F33](specs/F33-supervisor-mode.md) | |
+| F33 | Supervisor mode | R27 | **done** | [F33](specs/F33-supervisor-mode.md) | 2026-12-08 |
 | F34 | Agent evaluation and comparing the three modes | R26 | todo | | |
 | F35 | Web: Agents | R14, R23, R26 | todo | | |
 | F36 | n8n integration (optional external driver) | R23 | todo | | |
@@ -67,3 +67,4 @@ Each entry: date, how to test it, how it was tested, known limits.
 - **F30 Market briefing** (2026-12-08): `uv run pytest -m llm -s backend/tests/llm/test_briefing_scenario.py`. `get_briefing` gives a compact, deterministic text within a token budget: trend on 4 timeframes, indicators checked against pandas on real candles, a book and trades summary, levels and the account. 23 MCP tools. [Details](specs/F30-market-briefing.md#result).
 - **F31 Agent sessions, hard limits and decision journal** (2026-12-08): `uv run pytest -m llm -s backend/tests/llm/test_agent_external_scenario.py`. An LLM trades by itself through MCP in a session with its own reserved budget, app-enforced limits (only the person loosens), a journal linking reasoning to orders, wake-up events for external drivers, and recovery without catch-up. 27 MCP tools. [Details](specs/F31-agent-sessions.md#result).
 - **F32 Built-in agent runner and model connection** (2026-12-08): `uv run pytest -m llm -s backend/tests/llm/test_agent_builtin_scenario.py`. The app drives an agent session by itself: the person sets the model (Ollama native, OpenAI-compatible or Anthropic; the key is stored locally and never shown), and each wake-up builds the briefing, runs a bounded tool loop scoped to the session and journals the decision. One model call at a time, failure pause, daily caps, crash recovery. [Details](specs/F32-builtin-agent-runner.md#result).
+- **F33 Supervisor mode** (2026-12-08): `uv run pytest -m llm -s backend/tests/llm/test_supervisor_scenario.py`. An agent session that picks which qualified strategy version runs live (child runs funded from its sub-wallet), with parameter ranges, minimum run life, rolling start caps and loss limits on the sum of its children. The real model passed 2 of 3 on an uptrend-then-downtrend scenario. [Details](specs/F33-supervisor-mode.md#result).

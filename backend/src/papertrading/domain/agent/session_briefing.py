@@ -48,6 +48,7 @@ class SessionFacts:
     since_wake: Sequence[str]
     decisions: Sequence[DecisionLine]
     pause_reason: str | None = None
+    supervisor_lines: Sequence[str] = ()  # the allowed strategies and the children (F33)
 
 
 def _money(value: Decimal) -> str:
@@ -101,6 +102,7 @@ def session_lines(
         f"loss left today {_money(facts.loss_left)} USDT, position used "
         f"{fmt_decimal(facts.position_used_pct)}% of {fmt_decimal(facts.max_position_pct)}%"
     )
+    lines += list(facts.supervisor_lines)
     if since:
         lines.append("Since last wake:")
         lines += [f"  {item}" for item in facts.since_wake] or ["  nothing"]

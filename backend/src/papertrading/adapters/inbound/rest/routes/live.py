@@ -54,6 +54,7 @@ class LiveRunOut(BaseModel):
     created: int
     ended: int | None
     start_value: str
+    parent_agent_id: str | None = None  # the supervisor session a child run belongs to (F33)
     stop_loss_pct: str | None
     take_profit_pct: str | None
     stop_below: str | None
@@ -137,6 +138,7 @@ def _run_out(view: RunView) -> LiveRunOut:
         timeframe=config.timeframe,
         created=config.created,
         ended=state.ended,
+        parent_agent_id=config.parent_agent_id,
         start_value=fmt_decimal(config.start_value),
         stop_loss_pct=_text(config.stops.stop_loss_pct),
         take_profit_pct=_text(config.stops.take_profit_pct),
