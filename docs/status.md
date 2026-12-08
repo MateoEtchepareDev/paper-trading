@@ -27,7 +27,7 @@ Updated by the lead at the end of each loop (see [development.md](development.md
 | F30 | Market briefing (`get_briefing`) | R24 | **done** | [F30](specs/F30-market-briefing.md) | 2026-12-08 |
 | F31 | Agent sessions, hard limits and decision journal (external drivers) | R23, R25, R26 | **done** | [F31](specs/F31-agent-sessions.md) | 2026-12-08 |
 | F32 | Built-in agent runner and model connection | R23, R28 | **done** | [F32](specs/F32-builtin-agent-runner.md) | 2026-12-08 |
-| F33 | Supervisor mode | R27 | todo | | |
+| F33 | Supervisor mode | R27 | in progress | [F33](specs/F33-supervisor-mode.md) | |
 | F34 | Agent evaluation and comparing the three modes | R26 | todo | | |
 | F35 | Web: Agents | R14, R23, R26 | todo | | |
 | F36 | n8n integration (optional external driver) | R23 | todo | | |
