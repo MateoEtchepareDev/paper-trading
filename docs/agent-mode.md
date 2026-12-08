@@ -138,13 +138,14 @@ Only the person can loosen a limit (admin). The LLM or the agent itself can tigh
 ## 9. Model connection (R28)
 
 - **Person-only settings:**
-  - provider: `openai_compatible` (Ollama, LM Studio, vLLM, OpenRouter and others) or `anthropic`;
+  - provider: `ollama` (native `/api/chat`, which can set the context size per request), `openai_compatible` (LM Studio, vLLM, OpenRouter and others) or `anthropic`;
   - base URL, model, API key, context size, temperature, timeout, and maximum concurrent calls (default 1);
   - daily call and token caps.
   - A test button sends a tiny prompt and shows the latency and whether tool calling works.
 - **The API key** is stored in `data_dir/secrets.json` with owner-only file permissions. It is never returned by REST or MCP (only `set`), never logged, and never sent anywhere except that endpoint.
 - **Privacy:** only the briefing, the instructions and the session's own account data go to the model. The web app warns that a cloud endpoint receives this data.
-- **Adapters:** two small httpx clients, for OpenAI-compatible chat completions with tools and for Anthropic messages with tools, behind one `ModelClient` port. Tests use a scripted fake model.
+- **Adapters:** three small httpx clients, for Ollama's native chat, OpenAI-compatible chat completions and Anthropic messages, all with tools, behind one `ModelClient` port. Tests use a scripted fake model.
+- **Why a native Ollama adapter:** Ollama's OpenAI-compatible endpoint ignores a per-request context size, so prompts can be silently cut to the server's default context. The native endpoint takes `options.num_ctx`. A shared server's settings are not ours to change.
 
 ## 10. External drivers and n8n (F31, F36)
 
