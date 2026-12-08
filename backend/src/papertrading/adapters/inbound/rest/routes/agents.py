@@ -12,6 +12,7 @@ from papertrading.adapters.inbound.rest.paper import parse_decimal
 from papertrading.adapters.inbound.rest.routes.live import LiveRunOut, _run_out
 from papertrading.adapters.inbound.rest.schemas import Body
 from papertrading.adapters.inbound.rest.security import require_admin
+from papertrading.application.agent_reports import AgentReports
 from papertrading.application.agents import (
     AgentService,
     AgentView,
@@ -173,6 +174,19 @@ def _agents(api: ApiContext) -> AgentService:
             )
         )
     return agents
+
+
+def _reports(api: ApiContext) -> AgentReports:
+    reports = api.reports
+    if reports is None:
+        raise DomainError(
+            ErrorInfo(
+                code="agents_unavailable",
+                message="Agent reports are not configured.",
+                hint="start the app with its database",
+            )
+        )
+    return reports
 
 
 def _builtin(api: ApiContext, agent_id: str) -> dict[str, Any] | None:
@@ -339,6 +353,18 @@ async def agent_journal(
 ) -> list[DecisionOut]:
     rows = await _agents(api).decisions(agent_id, limit, offset)
     return [_decision_out(r) for r in rows]
+
+
+@router.get(
+    "/agents/{agent_id}/report",
+    summary="Evaluation of one session: metrics, decisions, baselines, cost, warnings",
+)
+async def agent_report(
+    api: ApiDep,
+    agent_id: str,
+    baseline_strategy: str | None = Query(None, max_length=120),
+) -> dict[str, Any]:
+    return await _reports(api).report(agent_id, baseline_strategy)
 
 
 @router.get("/agents/{agent_id}/equity", response_model=list[EquityOut], summary="Equity points")

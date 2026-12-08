@@ -47,6 +47,7 @@ from papertrading.adapters.outbound.storage.settings_store import SqliteSettings
 from papertrading.adapters.outbound.storage.strategy_store import SqliteStrategyStore
 from papertrading.adapters.outbound.storage.symbol_store import JsonSymbolInfoStore
 from papertrading.adapters.outbound.storage.trading_store import SqliteTradingStore
+from papertrading.application.agent_reports import AgentReports
 from papertrading.application.agent_runner import AgentRunner
 from papertrading.application.agents import AgentService
 from papertrading.application.alerts import AlertService, WebhookSender
@@ -136,6 +137,11 @@ def build_services(settings: Settings) -> Services:
     agent_store = SqliteAgentStore(db)
     agents = AgentService(paper, agent_store, source, clock, live)
     alerts.add_on_fire(agents.on_price_alert)
+    backtests = RunBacktest(market, sandbox, registry, clock, guard)
+    reports = AgentReports(
+        agent_store, market, source, live, backtests, strategies, registry, clock
+    )
+    agents.add_poll_hook(reports.fill_all)
     trading = Trading(paper, TickerService(ticker, clock, source), agents)
     briefing = BriefingService(trading, WalletService(paper), clock)
     model_settings = ModelSettingsService(
@@ -168,7 +174,7 @@ def build_services(settings: Settings) -> Services:
         jobs=JobRunner(),
         guide=GetGuide(load_guide(), load_examples(), market, guard),
         validate=ValidateStrategy(market, sandbox, clock, guard),
-        backtests=RunBacktest(market, sandbox, registry, clock, guard),
+        backtests=backtests,
         strategies=strategies,
         max_wait_s=float(settings.backtest_max_wait_s),
         guard=guard,
@@ -183,6 +189,7 @@ def build_services(settings: Settings) -> Services:
         runner=runner,
         model_settings=model_settings,
         supervisor=supervisor,
+        reports=reports,
     )
 
 
@@ -264,7 +271,7 @@ def build_briefing_tools(services: Services) -> BriefingTools | None:
 def build_agent_tools(services: Services) -> AgentTools | None:
     if services.agents is None:
         return None
-    return AgentTools(services.agents, services.runner)
+    return AgentTools(services.agents, services.runner, services.reports)
 
 
 def build_event_tools(services: Services) -> EventTools | None:

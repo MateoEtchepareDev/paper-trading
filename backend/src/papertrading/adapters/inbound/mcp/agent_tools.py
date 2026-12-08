@@ -14,6 +14,7 @@ from papertrading.adapters.inbound.mcp.tools import (
     reports_failures,
     tool_errors,
 )
+from papertrading.application.agent_reports import AgentReports
 from papertrading.application.agent_runner import AgentRunner
 from papertrading.application.agents import (
     AgentService,
@@ -25,7 +26,7 @@ from papertrading.application.agents import (
 from papertrading.application.briefing import DEFAULT_MAX_TOKENS, BriefingService
 from papertrading.domain.agent.limits import parse_range
 from papertrading.domain.agent.session import LLM
-from papertrading.domain.errors import fmt_decimal, shape_error
+from papertrading.domain.errors import DomainError, ErrorInfo, fmt_decimal, shape_error
 
 LIST_LIMIT = 20
 
@@ -179,9 +180,15 @@ def _structured(view: AgentView) -> dict[str, Any]:
 
 
 class AgentTools:
-    def __init__(self, agents: AgentService, runner: AgentRunner | None = None) -> None:
+    def __init__(
+        self,
+        agents: AgentService,
+        runner: AgentRunner | None = None,
+        reports: AgentReports | None = None,
+    ) -> None:
         self._agents = agents
         self._runner = runner
+        self._reports = reports
 
     def register(self, server: FastMCP) -> None:
         server.add_tool(
@@ -229,6 +236,30 @@ class AgentTools:
             "refused), confidence (0 to 1), next_check, model, and tokens_in / tokens_out. The "
             "orders placed or cancelled since the last decision are linked automatically. Call it "
             "after every wake-up.",
+        )
+        if self._reports is not None:
+            self._register_reports(server)
+
+    def _register_reports(self, server: FastMCP) -> None:
+        server.add_tool(
+            self.get_agent_report,
+            name="get_agent_report",
+            description="The evaluation of one session: forward return, drawdown, Sharpe, Sortino, "
+            "Calmar, win rate, profit factor and exposure; decisions by action with the hit rate "
+            "at 1 h and 4 h and its calibration by confidence; buy-and-hold over the same period "
+            "and budget; a sign test and the excess over buy-and-hold against its noise; model "
+            "calls, tokens and thinking time; and warnings with their numbers. baseline_strategy "
+            "(name or name@version) adds a backtest of that saved strategy over the same period "
+            "and budget. Read-only.",
+        )
+        server.add_tool(
+            self.compare_modes,
+            name="compare_modes",
+            description="Compare strategy runs, trade sessions and supervisor sessions on one "
+            "symbol whose periods overlap [start, end) (ms since the epoch, UTC). One row each: "
+            "kind, id, label, period, return, drawdown, Sharpe, decisions, hit rate at 4 h, the "
+            "excess over buy-and-hold on its own period, and its warnings. include_backtests "
+            "adds saved backtests, marked as history.",
         )
 
     @reports_failures
@@ -368,6 +399,84 @@ class AgentTools:
         return _text(
             text, {"decision_id": record.decision_id, "orders_placed": list(record.orders_placed)}
         )
+
+    @reports_failures
+    async def get_agent_report(
+        self, agent_id: str, baseline_strategy: str | None = None
+    ) -> CallToolResult:
+        with tool_errors():
+            report = await self._reporter().report(agent_id, baseline_strategy)
+        return _text(_report_text(report), report)
+
+    @reports_failures
+    async def compare_modes(
+        self, symbol: str, start: int, end: int, include_backtests: bool = False
+    ) -> CallToolResult:
+        with tool_errors():
+            result = await self._reporter().compare(symbol, start, end, include_backtests)
+        return _text(_compare_text(result), result)
+
+    def _reporter(self) -> AgentReports:
+        if self._reports is None:
+            raise DomainError(
+                ErrorInfo(
+                    code="agents_unavailable",
+                    message="Agent reports are not configured.",
+                    hint="start the app with its database",
+                )
+            )
+        return self._reports
+
+
+def _pct(value: Any) -> str:
+    return "-" if value is None else f"{value:.2f}%"
+
+
+def _report_text(report: dict[str, Any]) -> str:
+    fwd = report["forward"]
+    dec = report["decisions"]
+    sig = report["significance"]
+    lines = [
+        f"{report['agent_id']} {report['kind']} {report['status']} over "
+        f"{report['period']['days']:.1f} days: return {_pct(fwd['return_pct'])}, "
+        f"max drawdown {_pct(fwd['max_drawdown_pct'])}, Sharpe {_num(fwd['sharpe'])}",
+        f"decisions {dec['count']}: hit rate 1 h {_rate_text(dec['hit_rate_1h'])}, "
+        f"4 h {_rate_text(dec['hit_rate_4h'])}; buy-and-hold "
+        f"{_pct(_bh_return(report))}; excess {_pct(sig['excess_pct'])}, "
+        f"noise {_pct(sig['noise_pct'])}",
+    ]
+    if report["baselines"]["strategy"] is not None:
+        strat = report["baselines"]["strategy"]
+        metrics = strat["metrics"]
+        lines.append(
+            f"strategy {strat['ref']}: "
+            + ("no result" if metrics is None else f"return {_pct(metrics['total_return_pct'])}")
+        )
+    lines.extend(f"warning: {text}" for text in report["warnings"])
+    return "\n".join(lines)
+
+
+def _compare_text(result: dict[str, Any]) -> str:
+    lines = [f"{result['symbol']}: {len(result['rows'])} row(s)"]
+    for row in result["rows"]:
+        lines.append(
+            f"{row['kind']} {row['id']} ({row['label']}): return {_pct(row['return_pct'])}, "
+            f"max drawdown {_pct(row['max_drawdown_pct'])}, excess {_pct(row['excess_pct'])}"
+        )
+    return "\n".join(lines)
+
+
+def _bh_return(report: dict[str, Any]) -> float | None:
+    bh = report["baselines"]["buy_and_hold"]
+    return None if bh is None else bh["return_pct"]
+
+
+def _num(value: Any) -> str:
+    return "-" if value is None else f"{value:.2f}"
+
+
+def _rate_text(rate: dict[str, Any]) -> str:
+    return f"{_pct(rate['pct'])} of {rate['count']}"
 
 
 def _stopped(result: StopResult) -> str:

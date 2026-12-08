@@ -18,6 +18,7 @@ from papertrading.adapters.inbound.rest.errors import (
 from papertrading.adapters.inbound.rest.routes import (
     agents,
     briefing,
+    compare,
     data,
     events,
     guide,
@@ -62,6 +63,7 @@ def build_api_context(services: Services) -> ApiContext:
         list_runs=ListRuns(services.registry),
         compare=CompareRuns(services.registry),
         holdout=ValidateOnHoldout(services.market, services.backtests, services.registry, guard),
+        reports=services.reports,
     )
 
 
@@ -84,6 +86,7 @@ def install_api(app: FastAPI, services: Services) -> None:
         events,
         briefing,
         agents,
+        compare,
     ):
         app.include_router(module.router, prefix=API_PREFIX)
 

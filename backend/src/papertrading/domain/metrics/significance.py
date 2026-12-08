@@ -149,3 +149,15 @@ def _percentile(sorted_values: Sequence[float], percent: float) -> float:
     high = math.ceil(position)
     fraction = position - low
     return sorted_values[low] + (sorted_values[high] - sorted_values[low]) * fraction
+
+
+def sign_test_p_value(hits: int, trials: int) -> float | None:
+    """Two-sided exact binomial (sign) test of `hits` out of `trials` against a 50% chance.
+
+    Returns a p-value from 0 to 1, or None without trials.
+    """
+    if trials <= 0:
+        return None
+    low = min(hits, trials - hits)
+    tail = sum(math.comb(trials, k) for k in range(low + 1))
+    return min(1.0, 2.0 * tail / 2.0**trials)

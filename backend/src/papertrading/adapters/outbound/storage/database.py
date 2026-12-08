@@ -332,6 +332,17 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
         "ALTER TABLE agent_sessions ADD COLUMN kind TEXT NOT NULL DEFAULT 'trade'",
         "ALTER TABLE agent_decisions ADD COLUMN children TEXT NOT NULL DEFAULT '[]'",
     ),
+    (
+        "ALTER TABLE agent_decisions ADD COLUMN pnl TEXT",
+        "ALTER TABLE agent_decisions ADD COLUMN move_1h TEXT",
+        "ALTER TABLE agent_decisions ADD COLUMN move_4h TEXT",
+        "ALTER TABLE agent_decisions ADD COLUMN direction INTEGER",
+        "ALTER TABLE agent_decisions ADD COLUMN hit_1h INTEGER",
+        "ALTER TABLE agent_decisions ADD COLUMN hit_4h INTEGER",
+        "ALTER TABLE agent_decisions ADD COLUMN outcome_final INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE agent_decisions ADD COLUMN outcome_missing INTEGER NOT NULL DEFAULT 0",
+        "CREATE INDEX agent_decisions_final ON agent_decisions(outcome_final, agent_id)",
+    ),
 )
 SCHEMA_VERSION = len(MIGRATIONS)
 

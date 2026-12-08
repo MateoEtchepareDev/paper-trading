@@ -257,3 +257,20 @@ log_decision(agent_id=id, action=action, reasoning=why, confidence="0.6")
 The limits (`get_agent` shows them) refuse an order past its boundary with code `agent_limit`
 and a hint. Five refusals in an hour pause the session. The LLM can only tighten limits; the
 person loosens them. A daily loss pauses until 00:00 UTC; a total loss stops and sells.
+
+## Judging an agent
+
+`get_agent_report(agent_id)` grades a session on the same numbers as a backtest: forward return,
+drawdown, Sharpe, Sortino, Calmar, win rate, profit factor and exposure. It also shows each
+decision's outcome: the hit rate 1 hour and 4 hours after it, the calibration by confidence, the
+P&L of its orders, and buy-and-hold over the same period and budget. Pass `baseline_strategy` to
+backtest a saved strategy over that period and compare it.
+
+A hit is a call that the market followed: a buy or start is right when the price rose, a sell or
+stop when it fell. A hold is right when the move stays inside 0.5%. Outcomes that are not due yet
+are null, and so are outcomes whose candles are missing.
+
+Read the warnings before the numbers. Fewer than 30 scored decisions, fewer than 3 days, or an
+excess return inside one standard error of the daily noise mean the result is not yet evidence of
+skill. `compare_modes(symbol, start, end)` puts strategy runs, trade sessions and supervisor
+sessions on one symbol side by side for the same period.

@@ -4,7 +4,7 @@ save made inside an open transaction joins it (so a start reserves funds and wri
 together)."""
 
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from contextlib import AbstractContextManager
 from decimal import Decimal
 from typing import Any
@@ -22,6 +22,8 @@ from papertrading.application.ports import (
     DecisionRecord,
     LedgerRow,
 )
+from papertrading.domain.agent.evaluation import MISSING_BITS, Outcome
+from papertrading.domain.agent.journal import NON_DECISIONS
 from papertrading.domain.agent.limits import Allowed, Limits, ParamRange, SupervisorLimits
 from papertrading.domain.agent.session import KIND_TRADE
 from papertrading.domain.engine.step import EquityPoint
@@ -41,6 +43,22 @@ def _dec(value: str | None) -> Decimal | None:
 
 def _text(value: Decimal | None) -> str | None:
     return None if value is None else str(value)
+
+
+def _flag(value: bool | None) -> int | None:
+    return None if value is None else int(value)
+
+
+def _missing_bits(names: frozenset[str]) -> int:
+    return sum(MISSING_BITS[name] for name in names)
+
+
+def _missing_names(bits: int) -> frozenset[str]:
+    return frozenset(name for name, bit in MISSING_BITS.items() if bits & bit)
+
+
+def _is_flag(value: int | None) -> bool | None:
+    return None if value is None else bool(value)
 
 
 def _limits_json(limits: Limits) -> dict[str, Any]:
@@ -286,6 +304,7 @@ def _decision_row(decision: DecisionRecord, agent_id: str) -> tuple[Any, ...]:
         decision.model_calls,
         decision.tool_calls,
         json.dumps(list(decision.children)),
+        int(decision.action in NON_DECISIONS),
     )
 
 
@@ -311,6 +330,16 @@ def _decision_from(row: Any) -> DecisionRecord:
         model_calls=int(row["model_calls"]),
         tool_calls=row["tool_calls"],
         children=tuple(str(c) for c in json.loads(row["children"])),
+        outcome=Outcome(
+            pnl=_dec(row["pnl"]),
+            move_1h=_dec(row["move_1h"]),
+            move_4h=_dec(row["move_4h"]),
+            direction=row["direction"],
+            hit_1h=_is_flag(row["hit_1h"]),
+            hit_4h=_is_flag(row["hit_4h"]),
+            final=bool(row["outcome_final"]),
+            missing=_missing_names(int(row["outcome_missing"])),
+        ),
     )
 
 
@@ -422,6 +451,43 @@ class SqliteAgentStore:
         )
         return [_decision_from(r) for r in rows]
 
+    def all_decisions(self, agent_id: str) -> list[DecisionRecord]:
+        rows = self._db.query(
+            "SELECT * FROM agent_decisions WHERE agent_id = ? ORDER BY decision_id", (agent_id,)
+        )
+        return [_decision_from(r) for r in rows]
+
+    def pending_outcomes(self) -> list[str]:
+        rows = self._db.query(
+            "SELECT d.agent_id AS agent_id FROM agent_decisions d "
+            "JOIN agent_sessions s ON s.agent_id = d.agent_id "
+            "WHERE d.outcome_final = 0 GROUP BY d.agent_id ORDER BY MIN(s.created), d.agent_id"
+        )
+        return [str(r["agent_id"]) for r in rows]
+
+    def set_outcomes(self, agent_id: str, outcomes: Sequence[tuple[int, Outcome]]) -> None:
+        with self._db.transaction() as conn:
+            conn.executemany(
+                "UPDATE agent_decisions SET pnl = ?, move_1h = ?, move_4h = ?, direction = ?, "
+                "hit_1h = ?, hit_4h = ?, outcome_final = ?, outcome_missing = ? "
+                "WHERE agent_id = ? AND decision_id = ?",
+                [
+                    (
+                        _text(o.pnl),
+                        _text(o.move_1h),
+                        _text(o.move_4h),
+                        o.direction,
+                        _flag(o.hit_1h),
+                        _flag(o.hit_4h),
+                        int(o.final),
+                        _missing_bits(o.missing),
+                        agent_id,
+                        decision_id,
+                    )
+                    for decision_id, o in outcomes
+                ],
+            )
+
     def builtin_usage(self, since: int, agent_id: str | None) -> tuple[int, int]:
         sql = (
             "SELECT COALESCE(SUM(model_calls), 0) AS calls, "
@@ -502,7 +568,8 @@ class SqliteAgentStore:
             "INSERT INTO agent_decisions (agent_id, time, trigger, action, reasoning, confidence, "
             "next_check, model, driver, orders_placed, orders_cancelled, refusals, tokens_in, "
             "tokens_out, latency_ms, briefing_hash, briefing_text, model_calls, tool_calls, "
-            "children) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "children, outcome_final) VALUES "
+            "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             [_decision_row(d, agent_id) for d in change.decisions],
         )
         insert_feed(conn, change.feed)

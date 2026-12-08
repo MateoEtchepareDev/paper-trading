@@ -155,7 +155,7 @@ def compute_metrics(inp: MetricsInput) -> Metrics:
         trades_all=trade_stats(closed),
         trades_long=trade_stats([trip for trip in closed if trip.direction == "long"]),
         trades_short=trade_stats([trip for trip in closed if trip.direction == "short"]),
-        time_in_market_pct=_time_in_market(inp.fills, candle_times, assets, inp.dust_qty),
+        time_in_market_pct=time_in_market(inp.fills, candle_times, assets, inp.dust_qty),
         max_position_qty=max_qty,
         max_position_value=max_value,
         outlier_trades=conc.outlier_trades,
@@ -206,7 +206,7 @@ def _max_position(fills: Sequence[Fill], assets: Assets) -> tuple[float, float]:
     return max_qty, max_value
 
 
-def _time_in_market(
+def time_in_market(
     fills: Sequence[Fill], candle_times: Sequence[int], assets: Assets, dust: float = 0.0
 ) -> float | None:
     """Share of candle closes with a non-zero position (fills at or before the close count)."""

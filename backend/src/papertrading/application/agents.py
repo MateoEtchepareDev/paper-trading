@@ -311,6 +311,7 @@ class AgentService:
         self._hooked = False
         self._background = False
         self._driver: BuiltinDriver | None = None
+        self._poll_hooks: list[Callable[[], Awaitable[None]]] = []
 
     def attach_driver(self, driver: BuiltinDriver) -> None:
         self._driver = driver
@@ -972,6 +973,10 @@ class AgentService:
 
         self._unit("release", go, lambda: change)
 
+    def add_poll_hook(self, hook: Callable[[], Awaitable[None]]) -> None:
+        """Run after every poll of the sessions' candles (F34 fills outcomes this way)."""
+        self._poll_hooks.append(hook)
+
     def set_poll_background(self) -> None:
         self._background = True
         for key, poller in self._pollers.items():
@@ -981,6 +986,8 @@ class AgentService:
         for poller in list(self._pollers.values()):
             await poller.poll()
         await self._supervisor_prices()
+        for hook in self._poll_hooks:
+            await hook()
 
     async def _supervisor_prices(self) -> None:
         """A supervisor's loss limits follow the market every minute, not only at its 4 h wake

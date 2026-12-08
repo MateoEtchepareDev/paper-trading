@@ -1,6 +1,6 @@
 # F34 Agent evaluation and comparing the three modes
 
-Status: in progress. Requirement: R26 ([agent-mode.md](../agent-mode.md) section 7). Depends on F07, F11, F12 and F31 to F33.
+Status: **done** (2026-12-08). Requirement: R26 ([agent-mode.md](../agent-mode.md) section 7). Depends on F07, F11, F12 and F31 to F33.
 
 ## Goal
 
@@ -69,7 +69,56 @@ backend/tests/... test_f34_*
 ## Progress
 
 - 2026-12-08: spec written.
+- 2026-12-08: built. 1,559 tests pass; migration 10; ruff and pyright are clean. Accepted deviations:
+  - `agent_equity` already existed (migration 9), so migration 10 adds only the outcome columns;
+  - `switch` counts as direction +1 and `retune` as 0;
+  - the strategy baseline runs on the first symbol only;
+  - the noise is one standard error of daily equity returns;
+  - baseline backtests are not saved and are not F12 attempts;
+  - the report label has no prompt version, which each decision stores.
+  Tester started.
+- Tester: 10 tests, **no bugs**. Every number was hand-computed:
+  - fills with fees (buy pnl 1.938, partial sell 0.495);
+  - holds inside and outside the flat band;
+  - null outcomes when not yet due or a candle is missing (`move_1h` is still filled when due);
+  - restart refills exactly once;
+  - calibration buckets at 0.49, 0.5, 0.75 and 0.76;
+  - sign test p = 0.625;
+  - two-symbol buy-and-hold 199.42047;
+  - every warning at its threshold;
+  - compare periods are half-open (a session ending exactly at the window start is excluded);
+  - report and compare write nothing beyond the allowed outcome fill.
+  Noted: `_close` checks closure against the app clock rather than the filler's `now`; equivalent in production, kept.
+- Gates: 1,569 tests pass; ruff and pyright are clean. Done.
 
 ## Result
 
-_Not finished._
+**Finished:** 2026-12-08.
+
+**How to test it:**
+
+```
+uv run pytest backend/tests/domain/agent/test_f34_evaluation.py backend/tests/application/test_f34_outcomes.py backend/tests/application/test_f34_report.py backend/tests/application/test_f34_modes.py backend/tests/application/test_f34_tester_eval.py backend/tests/adapters/test_f34_tester.py
+```
+
+Manual check: after a session has run for some hours, call `get_agent_report(agent_id)` (MCP) or `GET /api/agents/{id}/report`, and `compare_modes(symbol, start, end)` or `GET /api/compare/modes`.
+
+**How it was tested:**
+
+- Outcomes against hand arithmetic, with fees, partial fills, cancels and holds.
+- Null when not due or when data is missing, and filled once after a restart.
+- Report metrics equal F07's functions.
+- Calibration and sign test checked by hand.
+- Buy-and-hold by hand; the strategy baseline equal to a separate F10 backtest, and never saved or counted as an attempt.
+- Warnings at their thresholds.
+- Compare overlap, symbol and kind filters, with history rows labelled.
+- MCP and REST give identical results.
+- No model calls: everything is deterministic.
+
+**Known limits and notes:**
+
+- The strategy baseline uses the first symbol only.
+- The report label has no prompt version (each decision has it).
+- Overlap is half-open: [start, end).
+- Outcome prices use 1m closes.
+

@@ -5,6 +5,7 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Protocol
 
+from papertrading.domain.agent.evaluation import Outcome
 from papertrading.domain.agent.limits import Allowed, Limits, SupervisorLimits
 from papertrading.domain.engine.step import EquityPoint, PortfolioView
 from papertrading.domain.errors import ErrorInfo
@@ -681,6 +682,7 @@ class DecisionRecord:
     model_calls: int = 0
     tool_calls: str | None = None
     children: tuple[str, ...] = ()
+    outcome: Outcome | None = None  # filled in later by F34 (None while not stored)
 
 
 @dataclass(frozen=True, slots=True)
@@ -736,6 +738,18 @@ class AgentStore(Protocol):
 
     def decisions(self, agent_id: str, limit: int, offset: int) -> list[DecisionRecord]:
         """The newest decisions first."""
+        ...
+
+    def all_decisions(self, agent_id: str) -> list[DecisionRecord]:
+        """Every journal row of a session, oldest first."""
+        ...
+
+    def pending_outcomes(self) -> list[str]:
+        """Sessions with a decision whose outcome is not final, oldest session first."""
+        ...
+
+    def set_outcomes(self, agent_id: str, outcomes: Sequence[tuple[int, Outcome]]) -> None:
+        """Store the outcome of each (decision_id, outcome) of one session, in one transaction."""
         ...
 
     def builtin_usage(self, since: int, agent_id: str | None) -> tuple[int, int]:

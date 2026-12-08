@@ -5,6 +5,7 @@ from typing import Annotated
 
 from fastapi import Depends, Request
 
+from papertrading.application.agent_reports import AgentReports
 from papertrading.application.guard import GuardService
 from papertrading.application.runs import CompareRuns, ListRuns
 from papertrading.application.validate_holdout import ValidateOnHoldout
@@ -18,6 +19,7 @@ class ApiContext:
     list_runs: ListRuns
     compare: CompareRuns
     holdout: ValidateOnHoldout
+    reports: AgentReports | None = None
 
 
 def get_api(request: Request) -> ApiContext:

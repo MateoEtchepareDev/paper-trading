@@ -3,6 +3,7 @@
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 from decimal import Decimal
+from secrets import token_hex
 
 from papertrading.application.guard import KIND_BACKTEST, KIND_HOLDOUT, GuardService
 from papertrading.application.market_data import MarketDataService
@@ -27,6 +28,7 @@ from papertrading.domain.metrics.significance import deflated_sharpe
 from papertrading.domain.models import Candle
 
 WARMUP_CANDLES = 500
+KIND_BASELINE = "baseline"  # an agent report's comparison: not in the history, not an attempt
 DAYS_PER_YEAR = 365.0
 DAY_MS = 86_400_000
 MAX_LOG_LINES = 1000
@@ -104,6 +106,21 @@ class RunBacktest:
 
     async def execute(self, req: BacktestRequest) -> RunRecord:
         return await self.run(await self.start(req))
+
+    async def baseline(self, req: BacktestRequest) -> RunRecord:
+        """Backtest a strategy for an agent's report (F34). The same engine and metrics as `run`,
+        but the run is not saved, not listed in the history and not counted as an attempt."""
+        check_request(req)
+        await self._market.symbol_info(req.symbol)
+        record = RunRecord(run_id=f"baseline-{token_hex(4)}", request=req, kind=KIND_BASELINE)
+        record.status = RunStatus.RUNNING
+        try:
+            await self._execute(record)
+            record.status = RunStatus.DONE
+        except DomainError as exc:
+            record.status = RunStatus.FAILED
+            record.error = exc.info
+        return record
 
     async def run(self, record: RunRecord) -> RunRecord:
         record.status = RunStatus.RUNNING
