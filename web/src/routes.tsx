@@ -4,6 +4,9 @@ import { Navigate } from "react-router";
 import { Shell } from "./components/Shell";
 import { ComparePage } from "./pages/ComparePage";
 import { DataPage } from "./pages/DataPage";
+import { AgentComparePage } from "./pages/AgentComparePage";
+import { AgentDetailPage } from "./pages/AgentDetailPage";
+import { AgentsPage } from "./pages/AgentsPage";
 import { AlertsPage } from "./pages/AlertsPage";
 import { LiveDetailPage } from "./pages/LiveDetailPage";
 import { LivePage } from "./pages/LivePage";
@@ -36,6 +39,9 @@ export const routes: RouteObject[] = [
       { path: "compare", element: <ComparePage /> },
       { path: "live", element: <LivePage /> },
       { path: "live/:id", element: <LiveDetailPage /> },
+      { path: "agents", element: <AgentsPage /> },
+      { path: "agents/compare", element: <AgentComparePage /> },
+      { path: "agents/:id", element: <AgentDetailPage /> },
       { path: "data", element: <DataPage /> },
       { path: "settings", element: <SettingsPage /> },
       { path: "*", element: <NotFoundPage /> },

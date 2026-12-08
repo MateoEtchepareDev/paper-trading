@@ -1,6 +1,8 @@
 """Agent sessions (F31): start, list, read, the journal, equity and orders; stop, pause and resume
 by the person; the person's loosening of limits and the max_agents setting (admin only)."""
 
+import json
+import time
 from decimal import Decimal
 from typing import Any
 
@@ -9,7 +11,7 @@ from pydantic import BaseModel, Field
 
 from papertrading.adapters.inbound.rest.context import ApiContext, ApiDep
 from papertrading.adapters.inbound.rest.paper import parse_decimal
-from papertrading.adapters.inbound.rest.routes.live import LiveRunOut, _run_out
+from papertrading.adapters.inbound.rest.routes.live import FillOut, LiveRunOut, _fill_out, _run_out
 from papertrading.adapters.inbound.rest.schemas import Body
 from papertrading.adapters.inbound.rest.security import require_admin
 from papertrading.application.agent_reports import AgentReports
@@ -22,7 +24,7 @@ from papertrading.application.agents import (
 )
 from papertrading.domain.agent.journal import check_decision
 from papertrading.domain.agent.limits import parse_range
-from papertrading.domain.agent.session import PERSON
+from papertrading.domain.agent.session import KIND_SUPERVISE, PERSON, utc_day_start
 from papertrading.domain.errors import DomainError, ErrorInfo, fmt_decimal, shape_error
 from papertrading.domain.models import Order
 
@@ -111,6 +113,9 @@ class AgentOut(BaseModel):
     builtin: dict[str, Any] | None = None
     kind: str = "trade"
     allowed: list[dict[str, Any]] = []
+    supervisor: dict[str, str] | None = None
+    decisions_today: int = 0
+    last_decision: int | None = None
 
 
 class DecisionOut(BaseModel):
@@ -129,8 +134,12 @@ class DecisionOut(BaseModel):
     tokens_in: int | None
     tokens_out: int | None
     briefing_hash: str | None
+    briefing_text: str | None = None
     latency_ms: int | None = None
     model_calls: int = 0
+    tool_calls: list[dict[str, str]] = []
+    children: list[str] = []
+    outcome: dict[str, str | bool | None] | None = None
 
 
 class EquityOut(BaseModel):
@@ -201,6 +210,7 @@ def _agent_out(view: AgentView) -> AgentOut:
     return AgentOut(
         driver=config.driver,
         kind=config.kind,
+        supervisor=config.supervisor.describe() if config.kind == KIND_SUPERVISE else None,
         allowed=[
             {
                 "strategy": entry.ref(),
@@ -281,9 +291,35 @@ def _decision_out(record: Any) -> DecisionOut:
         tokens_in=record.tokens_in,
         tokens_out=record.tokens_out,
         briefing_hash=record.briefing_hash,
+        briefing_text=record.briefing_text,
         latency_ms=record.latency_ms,
         model_calls=record.model_calls,
+        tool_calls=_tool_calls(record.tool_calls),
+        children=list(record.children),
+        outcome=_outcome_out(record.outcome),
     )
+
+
+def _tool_calls(raw: str | None) -> list[dict[str, str]]:
+    try:
+        rows: Any = json.loads(raw or "[]")
+    except ValueError:
+        return []
+    if not isinstance(rows, list):
+        return []
+    return [{k: str(v) for k, v in row.items()} for row in rows if isinstance(row, dict)]  # pyright: ignore[reportUnknownVariableType,reportUnknownMemberType,reportUnknownArgumentType]
+
+
+def _outcome_out(outcome: Any) -> dict[str, str | bool | None] | None:
+    if outcome is None:
+        return None
+    return {
+        "pnl": None if outcome.pnl is None else fmt_decimal(outcome.pnl),
+        "move_1h": None if outcome.move_1h is None else fmt_decimal(outcome.move_1h),
+        "move_4h": None if outcome.move_4h is None else fmt_decimal(outcome.move_4h),
+        "hit_1h": outcome.hit_1h,
+        "hit_4h": outcome.hit_4h,
+    }
 
 
 def _stop_levels(raw: dict[str, str] | None, name: str) -> dict[str, Decimal]:
@@ -296,10 +332,19 @@ def _stop_levels(raw: dict[str, str] | None, name: str) -> dict[str, Decimal]:
     return out
 
 
+async def _with_day(api: ApiContext, out: AgentOut) -> AgentOut:
+    """Decisions since 00:00 UTC and the time of the last decision, from the journal."""
+    rows = await _agents(api).decisions(out.agent_id, 200, 0)
+    day = utc_day_start(int(time.time() * 1000))
+    out.decisions_today = sum(1 for r in rows if r.time >= day)
+    out.last_decision = rows[0].time if rows else None
+    return out
+
+
 @router.get("/agents", response_model=list[AgentOut], summary="Agent sessions, newest first")
 async def list_agents(api: ApiDep, limit: int = Query(20, ge=1, le=100)) -> list[AgentOut]:
     views = await _agents(api).sessions(limit)
-    return [_agent_out(v) for v in views]
+    return [await _with_day(api, _agent_out(v)) for v in views]
 
 
 @router.post("/agents", response_model=AgentOut, summary="Start an agent session")
@@ -330,14 +375,86 @@ async def start_agent(api: ApiDep, body: StartAgentIn) -> AgentOut:
     )
     out = _agent_out(await _agents(api).start(request))
     out.builtin = _builtin(api, out.agent_id)
-    return out
+    return await _with_day(api, out)
+
+
+class PauseAllOut(BaseModel):
+    paused: int
+    agents: list[str]
+
+
+@router.post(
+    "/agents/pause-all",
+    response_model=PauseAllOut,
+    dependencies=[Depends(require_admin)],
+    summary="Pause every running agent session (admin, reason person)",
+)
+async def pause_all_agents(api: ApiDep) -> PauseAllOut:
+    service = _agents(api)
+    paused: list[str] = []
+    for view in await service.sessions(500):
+        if view.record.state.status != "running":
+            continue
+        try:
+            await service.pause(view.record.config.agent_id, PERSON)
+        except DomainError:
+            continue
+        paused.append(view.record.config.agent_id)
+    return PauseAllOut(paused=len(paused), agents=paused)
+
+
+class QualificationOut(BaseModel):
+    name: str
+    version: int
+    qualified: bool
+    cause: str  # "" when qualified; else no_backtest, warnings or holdout_unchecked
+    reason: str  # the start's hint for a version that does not qualify; "" when qualified
+    run_id: str | None
+
+
+@router.get(
+    "/agents/qualification",
+    response_model=list[QualificationOut],
+    summary="Saved strategy versions and whether a supervisor may start them on the symbols",
+)
+async def agent_qualification(
+    api: ApiDep, symbols: str = Query(..., min_length=1, max_length=200)
+) -> list[QualificationOut]:
+    supervisor = api.services.supervisor
+    if supervisor is None:
+        raise DomainError(
+            ErrorInfo(
+                code="agents_unavailable",
+                message="Supervisor sessions are not configured.",
+                hint="start the app with its database",
+            )
+        )
+    wanted = tuple(part.strip().upper() for part in symbols.split(",") if part.strip())
+    if not wanted:
+        raise shape_error("symbols", "symbols must name at least one symbol")
+    versions: list[tuple[str, int]] = []
+    for summary in await api.services.strategies.summaries():
+        for version in await api.services.strategies.versions(summary.name):
+            versions.append((summary.name, version.version))
+    rows = await supervisor.qualification(versions, wanted)
+    return [
+        QualificationOut(
+            name=r.name,
+            version=r.version,
+            qualified=r.qualified,
+            cause=r.cause,
+            reason=r.reason,
+            run_id=r.run_id,
+        )
+        for r in rows
+    ]
 
 
 @router.get("/agents/{agent_id}", response_model=AgentOut, summary="One agent session")
 async def get_agent(api: ApiDep, agent_id: str) -> AgentOut:
     out = _agent_out(await _agents(api).view(agent_id))
     out.builtin = _builtin(api, agent_id)
-    return out
+    return await _with_day(api, out)
 
 
 @router.get(
@@ -389,6 +506,21 @@ async def agent_orders(
 ) -> list[OrderOut]:
     orders = await _agents(api).orders(agent_id, status, None, limit, offset)
     return [_order_out(o) for o in orders]
+
+
+@router.get(
+    "/agents/{agent_id}/fills",
+    response_model=list[FillOut],
+    summary="Fills of the session's orders",
+)
+async def agent_fills(
+    api: ApiDep,
+    agent_id: str,
+    limit: int = Query(200, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+) -> list[FillOut]:
+    fills = await _agents(api).fills(agent_id, None, limit, offset)
+    return [_fill_out(f) for f in fills]
 
 
 @router.post("/agents/{agent_id}/stop", response_model=StopOut, summary="Stop a session")

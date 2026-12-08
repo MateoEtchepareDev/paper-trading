@@ -203,6 +203,7 @@ Manual check: save and backtest a strategy version with no guard warnings. Then 
 **Known limits and notes:**
 
 - "Holdout passed" means checked: F18 gives no verdict.
+- Fixed in F35: holdout notices are no longer counted as guard warnings (before that, no version qualified while the holdout was off).
 - The children's timeframe is the qualifying backtest's.
 - The model's switching judgment is imperfect (1 of 3 held a losing child): F34's forward evaluation measures this over time.
 - The last fixes (stopped children, percent units) are verified offline, not in a fifth real-model run.

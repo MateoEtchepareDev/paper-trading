@@ -29,7 +29,7 @@ Updated by the lead at the end of each loop (see [development.md](development.md
 | F32 | Built-in agent runner and model connection | R23, R28 | **done** | [F32](specs/F32-builtin-agent-runner.md) | 2026-12-08 |
 | F33 | Supervisor mode | R27 | **done** | [F33](specs/F33-supervisor-mode.md) | 2026-12-08 |
 | F34 | Agent evaluation and comparing the three modes | R26 | **done** | [F34](specs/F34-agent-evaluation.md) | 2026-12-08 |
-| F35 | Web: Agents | R14, R23, R26 | in progress | [F35](specs/F35-web-agents.md) | |
+| F35 | Web: Agents | R14, R23, R26 | **done** | [F35](specs/F35-web-agents.md) | 2026-12-08 |
 | F36 | n8n integration (optional external driver) | R23 | todo | | |
 | F21 | Bots: Spot Grid, DCA, Rebalancing | R22 | todo | | |
 | F22 | Parameter sweeps | R15 | todo | | |
@@ -69,3 +69,4 @@ Each entry: date, how to test it, how it was tested, known limits.
 - **F32 Built-in agent runner and model connection** (2026-12-08): `uv run pytest -m llm -s backend/tests/llm/test_agent_builtin_scenario.py`. The app drives an agent session by itself: the person sets the model (Ollama native, OpenAI-compatible or Anthropic; the key is stored locally and never shown), and each wake-up builds the briefing, runs a bounded tool loop scoped to the session and journals the decision. One model call at a time, failure pause, daily caps, crash recovery. [Details](specs/F32-builtin-agent-runner.md#result).
 - **F33 Supervisor mode** (2026-12-08): `uv run pytest -m llm -s backend/tests/llm/test_supervisor_scenario.py`. An agent session that picks which qualified strategy version runs live (child runs funded from its sub-wallet), with parameter ranges, minimum run life, rolling start caps and loss limits on the sum of its children. The real model passed 2 of 3 on an uptrend-then-downtrend scenario. [Details](specs/F33-supervisor-mode.md#result).
 - **F34 Agent evaluation** (2026-12-08): `uv run pytest backend/tests/application/test_f34_report.py`. Each decision gets its outcome (P&L of its orders or children, 1 h and 4 h moves, hit), and each session a report with F07 metrics, hit rates, calibration, buy-and-hold and strategy baselines on the same period, significance, cost and plain-word warnings. One table compares live runs, trade sessions and supervisors. [Details](specs/F34-agent-evaluation.md#result).
+- **F35 Web: Agents** (2026-12-08): `cd web; npx playwright test e2e/f35-agents.spec.ts`. Agents list with start form (qualification from the backend) and pause-all; session page with decision markers beside the chart, a live journal timeline, limits headroom, cost, report and children; compare modes; model settings with a test button and a write-only key. [Details](specs/F35-web-agents.md#result).

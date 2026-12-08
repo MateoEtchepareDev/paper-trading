@@ -45,6 +45,18 @@ class StrategyLookup(Protocol):
 
 
 @dataclass(frozen=True, slots=True)
+class Qualification:
+    """Whether one saved version may start in a supervisor session on the given symbols."""
+
+    name: str
+    version: int
+    qualified: bool
+    cause: str  # empty when qualified; else CAUSE_NO_BACKTEST, CAUSE_WARNINGS or CAUSE_HOLDOUT
+    reason: str  # the strategy_not_qualified hint when refused; empty when qualified
+    run_id: str | None  # the finished backtest that qualifies it
+
+
+@dataclass(frozen=True, slots=True)
 class ChildRequest:
     strategy: str
     version: int | None  # None: the allowed strategy's only version
@@ -56,14 +68,32 @@ class ChildRequest:
     code: str | None = None  # source code is refused: a supervisor starts saved versions only
 
 
-def _not_qualified(ref: str, symbols: Sequence[str], why: str) -> DomainError:
+# Why a version does not qualify: a stable code for the web, and the sentence for the refusal.
+CAUSE_NO_BACKTEST = "no_backtest"
+CAUSE_WARNINGS = "warnings"
+CAUSE_HOLDOUT = "holdout_unchecked"
+_CAUSE_TEXT = {
+    CAUSE_NO_BACKTEST: "no finished backtest on the session's symbols without guard warnings",
+    CAUSE_WARNINGS: "every finished backtest on one of the session's symbols has guard warnings",
+    CAUSE_HOLDOUT: "the holdout is on and this version has not been checked on it",
+}
+
+
+def _rule(symbols: Sequence[str]) -> str:
+    """What a version must have to start in a supervisor session: the reason for a refusal."""
+    return (
+        "the version needs a finished backtest on one of "
+        f"{', '.join(symbols)} with no guard warnings; with the holdout on, the holdout must "
+        "be checked too (validate_on_holdout)"
+    )
+
+
+def _not_qualified(ref: str, symbols: Sequence[str], cause: str) -> DomainError:
     return DomainError(
         ErrorInfo(
             code="strategy_not_qualified",
-            message=f"{ref} is not qualified for this session: {why}.",
-            hint="the version needs a finished backtest on one of "
-            f"{', '.join(symbols)} with no guard warnings; with the holdout on, the holdout must "
-            "be checked too (validate_on_holdout)",
+            message=f"{ref} is not qualified for this session: {_CAUSE_TEXT[cause]}.",
+            hint=_rule(symbols),
             location="strategies",
         )
     )
@@ -132,32 +162,67 @@ class Supervisor:
             out.append(await self._qualify_one(entry, symbols))
         return tuple(out)
 
-    async def _qualify_one(self, entry: AllowRequest, symbols: tuple[str, ...]) -> Allowed:
-        ref = f"{entry.name}@{entry.version}"
-        await self._strategies.resolve(ref)  # the version must be saved: code is never passed
+    async def _search(
+        self, name: str, version: int, symbols: Sequence[str]
+    ) -> tuple[RunRow | None, str]:
+        """The finished backtest that qualifies a version, or None with its cause code."""
         rows, _ = await self._registry.search(
-            RunQuery(strategy=entry.name, status="done", limit=_SEARCH_LIMIT)
+            RunQuery(strategy=name, status="done", limit=_SEARCH_LIMIT)
         )
         holdout = self._guard.holdout_pct() > 0
-        reason = "no finished backtest on one of the session's symbols without guard warnings"
+        cause = CAUSE_NO_BACKTEST
         for row in rows:
-            if row.strategy_version != entry.version or row.symbol not in symbols:
+            if row.strategy_version != version or row.symbol not in symbols:
                 continue
-            if row.warnings > 0 or row.total_return_pct is None:
+            if row.total_return_pct is None:
                 continue
             record = await self._registry.find(row.run_id)
             if record is None or record.kind != _KIND_BACKTEST:
                 continue
-            if holdout and self._guard.holdout_state(record) != "checked":
-                reason = "the holdout is on and this version has not been checked on it"
+            # The holdout notices (holdout_off, holdout_unchecked) are not guard warnings here: the
+            # holdout has its own rule below. Counting them made every version unqualified while
+            # the holdout is off (found by the F35 e2e).
+            if any(not n.code.startswith("holdout_") for n in record.notices):
+                if cause == CAUSE_NO_BACKTEST:
+                    cause = CAUSE_WARNINGS
                 continue
-            return Allowed(
-                name=entry.name,
-                version=entry.version,
-                ranges=dict(entry.ranges),
-                summary=_summary(row),
+            if holdout and self._guard.holdout_state(record) != "checked":
+                cause = CAUSE_HOLDOUT
+                continue
+            return row, ""
+        return None, cause
+
+    async def _qualify_one(self, entry: AllowRequest, symbols: tuple[str, ...]) -> Allowed:
+        ref = f"{entry.name}@{entry.version}"
+        await self._strategies.resolve(ref)  # the version must be saved: code is never passed
+        row, cause = await self._search(entry.name, entry.version, symbols)
+        if row is None:
+            raise _not_qualified(ref, symbols, cause)
+        return Allowed(
+            name=entry.name,
+            version=entry.version,
+            ranges=dict(entry.ranges),
+            summary=_summary(row),
+        )
+
+    async def qualification(
+        self, versions: Sequence[tuple[str, int]], symbols: tuple[str, ...]
+    ) -> list[Qualification]:
+        """Every given saved version with the same test a start applies (no admin needed)."""
+        out: list[Qualification] = []
+        for name, version in versions:
+            row, cause = await self._search(name, version, symbols)
+            out.append(
+                Qualification(
+                    name=name,
+                    version=version,
+                    qualified=row is not None,
+                    cause="" if row is not None else cause,
+                    reason="" if row is not None else _rule(symbols),
+                    run_id=None if row is None else row.run_id,
+                )
             )
-        raise _not_qualified(ref, symbols, reason)
+        return out
 
     # Children
 

@@ -18,9 +18,12 @@ function freePort(): string {
 
 const port = process.env.PT_E2E_PORT ?? freePort();
 const sandboxPort = process.env.PT_E2E_SANDBOX_PORT ?? freePort();
+// The scripted OpenAI-compatible model for built-in agent sessions (F35): no real model is called.
+const modelPort = process.env.PT_E2E_MODEL_PORT ?? freePort();
 const dataDir = process.env.PT_E2E_DATA ?? mkdtempSync(join(tmpdir(), "pt-e2e-"));
 process.env.PT_E2E_PORT = port;
 process.env.PT_E2E_SANDBOX_PORT = sandboxPort;
+process.env.PT_E2E_MODEL_PORT = modelPort;
 process.env.PT_E2E_DATA = dataDir;
 
 const baseURL = `http://127.0.0.1:${port}`;
@@ -39,6 +42,16 @@ export default defineConfig({
       command: `uv run python -m pt_sandbox --listen tcp:127.0.0.1:${sandboxPort}`,
       cwd: repo,
       port: Number(sandboxPort),
+      reuseExistingServer: false,
+      timeout: 120_000,
+      stdout: "ignore",
+      stderr: "pipe",
+    },
+    {
+      // The scripted model (web/e2e/support/fake-model.py): stopped with the run, like the sandbox.
+      command: `uv run python web/e2e/support/fake-model.py ${modelPort}`,
+      cwd: repo,
+      port: Number(modelPort),
       reuseExistingServer: false,
       timeout: 120_000,
       stdout: "ignore",

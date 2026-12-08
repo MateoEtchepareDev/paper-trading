@@ -48,6 +48,7 @@ from papertrading.application.supervisor import Supervisor
 from papertrading.application.trading import Trading
 from papertrading.application.wallets import WalletService
 from papertrading.domain.engine.step import PortfolioView
+from papertrading.domain.guard.warnings import Notice
 from papertrading.domain.models import Candle
 
 D = Decimal
@@ -103,6 +104,7 @@ class FakeRecord:
 
     kind: str = "backtest"
     hold: str = "checked"  # the holdout state of this run: checked, unchecked or off
+    notices: list[Notice] = field(default_factory=list[Notice])
 
 
 class FakeRegistry:
@@ -158,7 +160,11 @@ class FakeRegistry:
                 warnings=warnings,
             )
         )
-        self.records[run_id] = FakeRecord(kind=kind, hold=hold)
+        # As a real run: the guard's own notices, plus the holdout notice of its state.
+        notices = [Notice(f"guard_{n}", "a guard warning") for n in range(warnings)]
+        if hold in ("off", "unchecked"):
+            notices.append(Notice(f"holdout_{hold}", "the holdout notice"))
+        self.records[run_id] = FakeRecord(kind=kind, hold=hold, notices=notices)
 
 
 class FakeGuard:

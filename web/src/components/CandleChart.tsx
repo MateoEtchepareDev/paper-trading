@@ -20,6 +20,7 @@ import { useTranslation } from "react-i18next";
 
 import { useCandles } from "../api/trading";
 import type { Fill } from "../api/types";
+import { decisionAtBar, decisionBar, markStyle, type MarkTone } from "../agents/markers";
 import { useTheme } from "../theme/useTheme";
 import { Tabs } from "./Tabs";
 
@@ -59,6 +60,12 @@ function barTime(ms: number, timeframe: Timeframe): UTCTimestamp {
   return ((Math.floor(ms / step) * step) / 1000) as UTCTimestamp;
 }
 
+function toneColour(tone: MarkTone, palette: Palette): string {
+  if (tone === "up") return palette.up;
+  if (tone === "down") return palette.down;
+  return palette.text;
+}
+
 /* A horizontal line at a price (a stop level or an open order), drawn with the theme colours. */
 export interface ChartLevel {
   price: number;
@@ -75,26 +82,45 @@ export interface OpenOrder {
   stop_price: string | null;
 }
 
+/* A decision of an agent session on the chart: its id (shared with the timeline), its time, its
+   action and the text the marker shows. */
+export interface DecisionMark {
+  id: number;
+  time: number;
+  action: string;
+  label: string;
+}
+
 export function CandleChart({
   symbol,
   fills,
   openOrders,
   levels = [],
+  decisions = [],
+  selectedDecision = null,
+  onSelectDecision,
+  initialTimeframe = "1h",
 }: {
   symbol: string;
   fills: Fill[];
   openOrders: readonly OpenOrder[];
   levels?: readonly ChartLevel[];
+  decisions?: readonly DecisionMark[];
+  selectedDecision?: number | null;
+  onSelectDecision?: (id: number) => void;
+  initialTimeframe?: Timeframe;
 }) {
   const { t } = useTranslation();
   const { theme } = useTheme();
-  const [timeframe, setTimeframe] = useState<Timeframe>("1h");
+  const [timeframe, setTimeframe] = useState<Timeframe>(initialTimeframe);
   const candles = useCandles(symbol, timeframe);
   const container = useRef<HTMLDivElement | null>(null);
   const chart = useRef<IChartApi | null>(null);
   const candlesSeries = useRef<ISeriesApi<"Candlestick"> | null>(null);
   const volumeSeries = useRef<ISeriesApi<"Histogram"> | null>(null);
   const markers = useRef<ISeriesMarkersPluginApi<Time> | null>(null);
+  /* The decision markers drawn on the chart, by bar: a click on a bar selects the decision on it. */
+  const drawnDecisions = useRef<{ id: number; bar: number }[]>([]);
   const lines = useRef<IPriceLine[]>([]);
   const levelLines = useRef<IPriceLine[]>([]);
 
@@ -187,14 +213,13 @@ export function CandleChart({
       return latest === null || Number(bar) > Number(latest) ? bar : latest;
     }, null);
     const palette = readPalette();
-    const list: SeriesMarker<Time>[] = fills
+    const fillMarks: SeriesMarker<Time>[] = fills
       .filter((fill) => fill.symbol === symbol)
       .flatMap((fill) => {
         const bar = barTime(fill.time, timeframe);
         if (bars.has(bar)) return [{ time: bar, fill }];
         return newest !== null && Number(bar) > Number(newest) ? [{ time: newest, fill }] : [];
       })
-      .sort((a, b) => Number(a.time) - Number(b.time))
       .map(({ time, fill }) => ({
         time,
         position: fill.side === "BUY" ? "belowBar" : "aboveBar",
@@ -202,10 +227,54 @@ export function CandleChart({
         color: fill.side === "BUY" ? palette.up : palette.down,
         text: t("chart.fillMarker", { side: t(`side.${fill.side}`) }),
       }));
+    const drawn: { id: number; bar: number }[] = [];
+    const loadedBars = new Set(Array.from(bars, Number));
+    const decisionMarks: SeriesMarker<Time>[] = decisions.flatMap((mark) => {
+      /* A decision older than the loaded candles has no bar to sit on, so it is not drawn (the
+         timeline still lists it); one in the bar still forming goes on the newest closed bar. */
+      const at = decisionBar(
+        Number(barTime(mark.time, timeframe)),
+        loadedBars,
+        newest === null ? null : Number(newest),
+      );
+      if (at === null) return [];
+      drawn.push({ id: mark.id, bar: at });
+      const style = markStyle(mark.action);
+      return [
+        {
+          time: at as UTCTimestamp,
+          position: style.position,
+          shape: style.shape,
+          color: toneColour(style.tone, palette),
+          text: mark.label,
+          size: mark.id === selectedDecision ? 2 : 1,
+        },
+      ];
+    });
+    drawnDecisions.current = drawn;
+    const list = [...fillMarks, ...decisionMarks].sort((a, b) => Number(a.time) - Number(b.time));
     plugin.setMarkers(list);
-    /* Test hook: how many fill markers and open-order lines the chart shows. */
-    container.current?.setAttribute("data-markers", String(list.length));
-  }, [candles.data, fills, symbol, t, timeframe]);
+    /* Test hooks: how many fill and decision markers the chart shows. */
+    container.current?.setAttribute("data-markers", String(fillMarks.length));
+    container.current?.setAttribute("data-decision-markers", String(decisionMarks.length));
+    /* Test hooks: the decision on each drawn bar, and the selected one (the timeline entry's id). */
+    container.current?.setAttribute("data-decision-marks", JSON.stringify(drawn));
+    container.current?.setAttribute("data-selected-decision", selectedDecision === null ? "" : String(selectedDecision));
+  }, [candles.data, decisions, fills, selectedDecision, symbol, t, timeframe]);
+
+  useEffect(() => {
+    const api = chart.current;
+    if (api === null || onSelectDecision === undefined) {
+      return;
+    }
+    const handler = (param: { time?: Time }) => {
+      if (param.time === undefined) return;
+      const hit = decisionAtBar(drawnDecisions.current, Number(param.time));
+      if (hit !== undefined) onSelectDecision(hit);
+    };
+    api.subscribeClick(handler);
+    return () => api.unsubscribeClick(handler);
+  }, [onSelectDecision]);
 
   useEffect(() => {
     const series = candlesSeries.current;

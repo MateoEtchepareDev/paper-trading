@@ -8,6 +8,7 @@ export const SECTIONS = [
   "runs",
   "compare",
   "live",
+  "agents",
   "data",
   "settings",
 ] as const;

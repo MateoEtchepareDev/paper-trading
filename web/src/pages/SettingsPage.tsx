@@ -7,6 +7,7 @@ import { useSetFeeSetting, useSettingsData } from "../api/trading";
 import { deleteJson, postJson, putJson } from "../api/client";
 import type { Settings } from "../api/types";
 import { AdminButton } from "../components/AdminButton";
+import { ModelSettings } from "../components/agents/ModelSettings";
 import { ErrorNotice } from "../components/ErrorNotice";
 import { LANGUAGES, type Language } from "../i18n";
 import { useLanguage } from "../i18n/useLanguage";
@@ -201,6 +202,7 @@ export function SettingsPage() {
         </p>
         {personHint}
       </section>
+      <ModelSettings />
     </section>
   );
 }

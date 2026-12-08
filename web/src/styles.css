@@ -848,3 +848,128 @@ td.best {
   padding: 2px 0;
   border-bottom: 1px solid var(--line);
 }
+
+/* Agents (F35) */
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.page-head h1 {
+  margin-right: auto;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+.form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.facts.compact {
+  grid-template-columns: max-content 1fr;
+  font-size: 0.9em;
+}
+
+.pre-wrap {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 4px 0;
+}
+
+.link-button {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.notice-line {
+  margin: 8px 0;
+}
+
+.modal.wide {
+  max-width: 640px;
+}
+
+.briefing-text {
+  max-height: 60vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 0.9em;
+}
+
+.session-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0 12px;
+}
+
+.agent-grid .chart-card,
+.agent-grid .timeline {
+  min-width: 0;
+}
+
+.timeline-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 70vh;
+  overflow-y: auto;
+}
+
+.timeline-list .decision {
+  border-bottom: 1px solid var(--line);
+  padding: 8px 4px;
+}
+
+.timeline-list .decision.selected {
+  background: var(--surface-2, transparent);
+  outline: 2px solid var(--accent, currentColor);
+  outline-offset: -2px;
+}
+
+.decision-head {
+  display: block;
+  width: 100%;
+  text-align: start;
+  background: none;
+  border: 0;
+  color: inherit;
+  padding: 2px 0;
+  cursor: pointer;
+}
+
+.refusals,
+.tool-calls {
+  margin: 4px 0;
+  padding-left: 18px;
+}
+
+.report .card {
+  margin-bottom: 12px;
+}

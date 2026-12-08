@@ -752,9 +752,15 @@ class AgentRun:
             try:
                 record = self.log(data, now)
                 self._save("decision")
-                return record
+                return self._stored(record)
             finally:
                 self._busy = False
+
+    def _stored(self, record: DecisionRecord) -> DecisionRecord:
+        """The record with the id the store gave it on insert (0 until saved). The caller holds the
+        lock and has just saved it, so it is the newest journal row."""
+        newest = self._env.store.decisions(self.agent_id, 1, 0)
+        return replace(record, decision_id=newest[0].decision_id) if newest else record
 
     async def brief(self, text: str, digest: str, now: int) -> None:
         async with self._lock:
@@ -965,7 +971,7 @@ class AgentRun:
             try:
                 record = self.log(data, now)
                 self._save("decision")
-                return record
+                return self._stored(record)
             finally:
                 self._busy = False
 

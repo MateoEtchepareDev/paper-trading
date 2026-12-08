@@ -1,6 +1,7 @@
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
 
 import type { components } from "../api/schema";
+import { agentKeys } from "../api/agents";
 import { queryKeys } from "../api/queries";
 
 export type FeedEvent = components["schemas"]["EventsOut"]["events"][number];
@@ -21,6 +22,14 @@ export const EVENT_KINDS = [
   "stream_recovered",
   "price_alert",
   "webhook_failed",
+  "agent_started",
+  "agent_stopped",
+  "agent_paused",
+  "agent_resumed",
+  "agent_wake",
+  "agent_driver_silent",
+  "agent_limits",
+  "agent_decision",
 ] as const;
 
 export const RECENT_LIMIT = 100;
@@ -55,6 +64,9 @@ export function queriesFor(kind: string): QueryKey[] {
   }
   if (kind === "price_alert") {
     return [queryKeys.alerts];
+  }
+  if (kind.startsWith("agent_")) {
+    return [agentKeys.all];
   }
   return [];
 }

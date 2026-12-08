@@ -1,6 +1,6 @@
 # F35 Web: Agents
 
-Status: in progress. Requirements: R14, R23 to R28 (design U23 to U27). Depends on F19, F20 and F31 to F34.
+Status: **done** (2026-12-08). Requirements: R14, R23 to R28 (design U23 to U27). Depends on F19, F20 and F31 to F34.
 
 ## Goal
 
@@ -65,7 +65,79 @@ web/tests/*, web/e2e/f35-*.spec.ts           # with PT_FAKE_MARKET and a scripte
 ## Progress
 
 - 2026-12-08: spec written.
+- 2026-12-08: built.
+  - Gates: 194 web unit tests; 67 e2e (full suite, including F35 with a scripted fake model); 1,571 backend tests; lint, typecheck, ruff and pyright are clean; 226.75 KB of gzipped JS.
+  - New routes: `POST /api/agents/pause-all` (admin) and `GET /api/agents/{id}/fills` (the chart's fills); `AgentOut` gains supervisor, decisions today and the last decision; `DecisionOut` gains the briefing text, tool calls, children and outcome.
+  - Deviations:
+    - "Stop session" label;
+    - daily loss shows "left" only.
+  - Not accepted: strategy qualification was reimplemented in the web from `/api/runs`; it must come from the backend's qualification (one source). This goes to the fix round.
+  - The builder reported a "double-encoded" `Loading…` in en.json; the lead checked: it is the valid escape `…`, so no bug.
+  Tester started.
+- Tester: 22 tests (10 of 13 e2e, 9 of 9 unit).
+  - Passed:
+    - numbers equal the API, and timeline to marker is linked;
+    - briefing dialog;
+    - admin-only controls (non-admins get 401);
+    - Loosen is journaled;
+    - pause-all count;
+    - report and compare equal the API;
+    - the key is absent from the DOM, responses and storage;
+    - untrusted text stays inert (`window.__pwned` undefined) and is clamped;
+    - keyboard use; no English in Spanish (except "Driver").
+  - Bugs:
+    - **supervisors could never be started from the web**: the form asked `/api/runs` with limit 200 (max 100), got 400, and offered no version;
+    - a `symbol` field error showed only as a generic notice;
+    - axe found two landmarks named "Cost" on the session page;
+    - `POST /decisions` returned decision_id 0 instead of the stored id;
+    - a decision whose bar is not loaded was drawn on the newest bar;
+    - the web qualification ignored the holdout rule.
+  Fix round 1 sent: qualification moves to a backend route that uses the same code as start, with a parity test.
+- Fix round 1 done:
+  - `GET /api/agents/qualification` uses the Supervisor's own test, with a parity test, holdout off and on; the web copy was deleted;
+  - every start error location maps to its field (16 tested);
+  - "Model cost" and "Report cost" landmarks;
+  - `POST /decisions` returns the stored id;
+  - markers are never drawn at a wrong time;
+  - reverse-link DOM hooks;
+  - "Modo de control";
+  - long briefing text and tool arguments are clamped.
+- Fix 1b: an e2e starts a supervisor from the form with a qualified version, then checks the session page and the API.
+  - It found a **product bug in F33**: with the holdout off, every real run carries the `holdout_off` notice, which qualification counted as a guard warning, so **no version could ever qualify with the holdout off**. The F33 tests missed it because their fake registry had no notices.
+  - Lead fix: the holdout notices are not guard warnings in qualification (the holdout has its own rule).
+  - The fake registry now gives records real-like notices, and a behavioural test covers a clean run with the `holdout_off` notice.
+  - The builder also added an "Allowed strategies" card to the session page.
+- Gates after the last edit: 1,576 backend tests; 221 web unit tests; 81 e2e; lint, typecheck, ruff and pyright are clean; 226.90 KB of gzipped JS. Done.
 
 ## Result
 
-_Not finished._
+**Finished:** 2026-12-08.
+
+**How to test it:**
+
+```
+cd web; npm run build; npx playwright test e2e/f35-agents.spec.ts e2e/f35-tester.spec.ts e2e/f35-supervisor-start.spec.ts
+npx vitest run tests/agents.test.tsx tests/f35-tester.test.tsx tests/agents-start-form.test.tsx
+uv run pytest backend/tests/adapters/rest/test_f35_rest.py backend/tests/application/test_f35_qualification.py
+```
+
+Manual check: open `/agents`. Start a session (trade, or supervise with a qualified version), open it, and watch decisions arrive beside the chart. In Settings, set the model and use "Test connection".
+
+**How it was tested:**
+
+- e2e with the fake market and a scripted fake OpenAI-compatible model:
+  - a built-in session's decision appears in the timeline and on the chart within 3 s, with no reload;
+  - pause, resume, stop with and without close, and pause-all;
+  - a supervisor started from the form.
+- Every number equals `GET /api/agents/{id}`; the report and compare equal the F34 API.
+- Admin-only controls (non-admins get 401), and Loosen is journaled.
+- The API key never appears in the DOM, responses or storage.
+- Untrusted text (`<img onerror>`, markdown, long lines) renders inert and clamped.
+- axe finds 0 violations on all agent pages in both themes; keyboard use works; no English in Spanish.
+
+**Known limits and notes:**
+
+- A canvas click on a marker is covered by unit tests (`decisionAtBar`), not driven in the e2e.
+- Daily loss shows "left" only.
+- Qualification is the backend's (`GET /api/agents/qualification`).
+
