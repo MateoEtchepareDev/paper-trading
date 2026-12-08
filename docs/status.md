@@ -71,3 +71,13 @@ Each entry: date, how to test it, how it was tested, known limits.
 - **F34 Agent evaluation** (2026-12-08): `uv run pytest backend/tests/application/test_f34_report.py`. Each decision gets its outcome (P&L of its orders or children, 1 h and 4 h moves, hit), and each session a report with F07 metrics, hit rates, calibration, buy-and-hold and strategy baselines on the same period, significance, cost and plain-word warnings. One table compares live runs, trade sessions and supervisors. [Details](specs/F34-agent-evaluation.md#result).
 - **F35 Web: Agents** (2026-12-08): `cd web; npx playwright test e2e/f35-agents.spec.ts`. Agents list with start form (qualification from the backend) and pause-all; session page with decision markers beside the chart, a live journal timeline, limits headroom, cost, report and children; compare modes; model settings with a test button and a write-only key. [Details](specs/F35-web-agents.md#result).
 - **F21 Bots** (2026-12-08): `uv run pytest -q backend/tests -k f21`; the web page is at `/bots`. Spot Grid, Spot DCA and Rebalancing, with Binance's settings: preview, backtest (counted as attempts), live with reserved funds, restart recovery and bot numbers; MCP and REST. Rebalancing runs as an agent session with a deterministic driver. [Details](specs/F21-bots.md#result).
+
+## Resume here (2026-12-08, paused for a PC restart)
+
+- Last commit: F21 bots (`a343a91`). Nothing is running and no subagent is active.
+- **Owed:** one full web e2e run (`cd web; npm run build; npm run e2e`) after the lead's F21 fixes to `es.json` and `src/api/errors.ts`. The memory reaper stopped the last run. If memory is tight, run `npx playwright test e2e/f21-bots.spec.ts` first.
+- **F36 n8n:** blocked until Docker Desktop starts (the user is fixing it).
+  - Then check that `docker ps -a --filter name=pt-n8n` and `docker volume ls --filter name=pt-n8n` are empty (remove only those exact names), and run `uv run pytest -m n8n -q -s backend/tests/n8n`.
+  - The 405 fix for GET and DELETE `/mcp` is untested end to end. See the F36 Progress section.
+- **Next:** F22 parameter sweeps. The spec is written (`docs/specs/F22-parameter-sweeps.md`), but not committed or started; set its Status to "in progress", then the builder (backend, then web), the tester and the result.
+- Then F23 to F29, then the whole-project test.
