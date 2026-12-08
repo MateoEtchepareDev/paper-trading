@@ -32,7 +32,7 @@ Updated by the lead at the end of each loop (see [development.md](development.md
 | F35 | Web: Agents | R14, R23, R26 | **done** | [F35](specs/F35-web-agents.md) | 2026-12-08 |
 | F36 | n8n integration (optional external driver) | R23 | in progress (blocked: Docker down; e2e pending) | [F36](specs/F36-n8n-driver.md) | |
 | F21 | Bots: Spot Grid, DCA, Rebalancing | R22 | **done** | [F21](specs/F21-bots.md) | 2026-12-08 |
-| F22 | Parameter sweeps | R15 | todo | | |
+| F22 | Parameter sweeps | R15 | in progress | [F22](specs/F22-parameter-sweeps.md) | |
 | F23 | Bar magnifier | R3 | todo | | |
 | F24 | Traditional markets (yfinance) | R1 | todo | | |
 | F25 | USDⓈ-M futures | R21 | todo | | |
@@ -74,10 +74,10 @@ Each entry: date, how to test it, how it was tested, known limits.
 
 ## Resume here (2026-12-08, paused for a PC restart)
 
-- Last commit: F21 bots (`a343a91`). Nothing is running and no subagent is active.
-- **Owed:** one full web e2e run (`cd web; npm run build; npm run e2e`) after the lead's F21 fixes to `es.json` and `src/api/errors.ts`. The memory reaper stopped the last run. If memory is tight, run `npx playwright test e2e/f21-bots.spec.ts` first.
+- F21 is done (full e2e 85 passed after the restart). F22 is in progress.
 - **F36 n8n:** blocked until Docker Desktop starts (the user is fixing it).
   - Then check that `docker ps -a --filter name=pt-n8n` and `docker volume ls --filter name=pt-n8n` are empty (remove only those exact names), and run `uv run pytest -m n8n -q -s backend/tests/n8n`.
   - The 405 fix for GET and DELETE `/mcp` is untested end to end. See the F36 Progress section.
-- **Next:** F22 parameter sweeps. The spec is written (`docs/specs/F22-parameter-sweeps.md`), but not committed or started; set its Status to "in progress", then the builder (backend, then web), the tester and the result.
+- **Now:** F22 parameter sweeps, backend builder first, then web, tester, result.
+- Test policy: builders run only their feature's e2e; the lead runs the full e2e once at feature close, alone (memory).
 - Then F23 to F29, then the whole-project test.

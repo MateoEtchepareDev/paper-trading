@@ -155,7 +155,7 @@ backend/tests/... test_f21_* ; web/tests/*, web/e2e/f21-*.spec.ts
     2. The backend's English hint was shown in Spanish errors. Now it shows only in English; other languages show a translated `errorHints.<code>` or nothing.
     3. A numeric choice sent as a JSON float (threshold 10.0) was refused. Choices now match by value.
 - Gates after the lead's fixes: 1,740 backend tests; 253 web unit tests; 240.58 KB of gzipped JS; lint, typecheck, ruff and pyright clean.
-  - The full e2e passed (85) before those fixes. **Its rerun after them was stopped by the memory reaper and is still owed.** The fixes changed only `es.json` text and `errors.ts` hints.
+  - The full e2e passed (85) before those fixes. The reaper stopped its rerun after them; it was rerun after the PC restart: **85 passed**. The fixes changed only `es.json` text and `errors.ts` hints.
 
 ## Result
 

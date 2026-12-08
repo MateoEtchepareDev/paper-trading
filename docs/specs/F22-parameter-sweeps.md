@@ -1,6 +1,6 @@
 # F22 Parameter sweeps
 
-Status: todo. Requirements: R11, R15. Use case U14 ([design.md](../design.md) "Parameter sweep (U14)"). Depends on F10 (backtests), F11 (runs), F18 (guard and holdout).
+Status: in progress. Requirements: R11, R15. Use case U14 ([design.md](../design.md) "Parameter sweep (U14)"). Depends on F10 (backtests), F11 (runs), F18 (guard and holdout).
 
 ## Goal
 
