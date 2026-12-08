@@ -2,7 +2,7 @@
    and a selection of 2 to 10 runs that opens Compare. Same rules and rows as GET /api/runs. */
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate, useSearchParams } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 
 import { useRuns, type RunFilters, type RunRow } from "../api/research";
 import { ErrorNotice } from "../components/ErrorNotice";
@@ -94,6 +94,9 @@ export function RunsPage() {
     <section aria-labelledby="page-title">
       <h1 id="page-title">{t("nav.runs")}</h1>
       <div className="toolbar">
+        <Link className="ghost" to="/sweeps">
+          {t("sweeps.list.link")}
+        </Link>
         <button type="button" className="ghost" aria-expanded={formOpen} onClick={() => setFormOpen(!formOpen)}>
           {t("research.runs.newBacktest")}
         </button>

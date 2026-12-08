@@ -973,3 +973,80 @@ td.best {
 .report .card {
   margin-bottom: 12px;
 }
+
+/* Parameter sweeps (F22): the grid form and the heatmap. The heatmap is a plain table; its colours
+   come from the scale in sweeps/scale.ts, which is opaque, so the legend reads in both themes. */
+.sweep-param {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  margin: 8px 0;
+  padding: 8px 12px;
+}
+
+.sweep-param legend {
+  font-weight: 600;
+}
+
+.sweep-values {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+
+.sweep-values li {
+  margin: 4px 0;
+}
+
+.sweep-range {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.heat-legend {
+  align-items: center;
+  color: var(--text);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.heat-bar {
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  display: inline-block;
+  height: 14px;
+  width: 160px;
+}
+
+table.heatmap th,
+table.heatmap td {
+  text-align: center;
+}
+
+table.heatmap td {
+  min-width: 4.5em;
+  padding: 6px 8px;
+}
+
+table.heatmap td.heat-empty {
+  background: var(--panel);
+  color: var(--dim);
+}
+
+table.heatmap td:focus-visible,
+table.heatmap td a:focus-visible,
+table.heatmap td span:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+table.heatmap td a,
+table.heatmap td span {
+  color: inherit;
+}
+
+.sweep-warning {
+  margin: 8px 0;
+}

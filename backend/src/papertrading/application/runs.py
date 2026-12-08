@@ -103,6 +103,7 @@ class RunRecord:
     status: RunStatus = RunStatus.QUEUED
     kind: str = "backtest"  # "holdout" for the look made by validate_on_holdout
     source_run_id: str | None = None
+    sweep_id: str | None = None  # the sweep (F22) that made this run, if any
     quote_asset: str = ""
     fingerprint: str | None = None
     bars: int = 0

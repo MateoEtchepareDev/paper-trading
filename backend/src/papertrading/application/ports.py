@@ -149,6 +149,7 @@ class RunQuery:
     strategy: str | None = None
     status: str | None = None
     min_round_trips: int | None = None
+    sweep_id: str | None = None
     sort: str = "created"
     descending: bool = True
     limit: int = 20
@@ -179,6 +180,7 @@ class RunRow:
     warnings: int
     deflated_sharpe: float | None = None
     attempts: int | None = None
+    sweep_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -251,6 +253,45 @@ class GuardStore(Protocol):
     ) -> None: ...
 
     def looks(self, symbol: str, timeframe: str, cutoff: int) -> list[LookRow]: ...
+
+
+@dataclass(frozen=True, slots=True)
+class SweepRow:
+    """A parameter sweep as stored (F22). `grid` holds the expanded values of each swept name."""
+
+    sweep_id: str
+    strategy: str | None
+    strategy_version: int | None
+    code_hash: str
+    symbol: str
+    timeframe: str
+    start: int
+    end: int
+    settings: dict[str, str | int | None]
+    params: dict[str, object]
+    grid: dict[str, list[object]]
+    status: str
+    attempts: int
+    created: int
+    run_ids: list[str]
+    finished: int | None = None
+    error: ErrorInfo | None = None
+
+
+class SweepStore(Protocol):
+    """Persistence for sweeps. Calls are blocking; the application runs them in a thread."""
+
+    def save(self, row: SweepRow) -> None: ...
+
+    def get(self, sweep_id: str) -> SweepRow | None: ...
+
+    def recent(self, limit: int) -> list[SweepRow]: ...
+
+    def finish(
+        self, sweep_id: str, status: str, finished: int, error: ErrorInfo | None
+    ) -> None: ...
+
+    def mark_interrupted(self, finished: int) -> int: ...
 
 
 class RunStore(Protocol):

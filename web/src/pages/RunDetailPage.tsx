@@ -129,6 +129,15 @@ export function RunDetailPage() {
       <p>
         <Link to={repeat}>{t("research.runDetail.repeat")}</Link>
       </p>
+      {req.strategy ? (
+        <p>
+          <Link
+            to={`/sweeps/new?run=${encodeURIComponent(id)}&strategy=${encodeURIComponent(`${req.strategy}@${req.strategy_version ?? 1}`)}&symbol=${req.symbol}&timeframe=${req.timeframe}&start=${isoDay(req.start)}&end=${isoDay(req.end)}&params=${encodeURIComponent(JSON.stringify(req.params))}`}
+          >
+            {t("sweeps.open")}
+          </Link>
+        </p>
+      ) : null}
       {data.error ? <RunErrorNotice error={data.error} /> : null}
 
       <div className="research-grid">

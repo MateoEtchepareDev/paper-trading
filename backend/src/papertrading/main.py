@@ -17,6 +17,7 @@ from papertrading.adapters.inbound.mcp.bot_tools import BotTools
 from papertrading.adapters.inbound.mcp.event_tools import EventTools
 from papertrading.adapters.inbound.mcp.live_tools import LiveTools
 from papertrading.adapters.inbound.mcp.server import build_mcp_server
+from papertrading.adapters.inbound.mcp.sweep_tools import SweepTools
 from papertrading.adapters.inbound.mcp.tools import BacktestTools
 from papertrading.adapters.inbound.mcp.trading_tools import TradingTools
 from papertrading.adapters.inbound.rest.app import API_PREFIX, install_api
@@ -47,6 +48,7 @@ from papertrading.adapters.outbound.storage.run_store import SqliteRunStore
 from papertrading.adapters.outbound.storage.secrets_store import SecretsStore
 from papertrading.adapters.outbound.storage.settings_store import SqliteSettingsStore
 from papertrading.adapters.outbound.storage.strategy_store import SqliteStrategyStore
+from papertrading.adapters.outbound.storage.sweep_store import SqliteSweepStore
 from papertrading.adapters.outbound.storage.symbol_store import JsonSymbolInfoStore
 from papertrading.adapters.outbound.storage.trading_store import SqliteTradingStore
 from papertrading.application.agent_reports import AgentReports
@@ -76,6 +78,7 @@ from papertrading.application.run_backtest import RunBacktest
 from papertrading.application.runs import RunRegistry
 from papertrading.application.strategies import StrategyService, ValidateStrategy
 from papertrading.application.supervisor import Supervisor
+from papertrading.application.sweeps import SweepService
 from papertrading.application.tickers import TickerService
 from papertrading.application.trading import Trading
 from papertrading.application.wallets import WalletService
@@ -142,6 +145,7 @@ def build_services(settings: Settings) -> Services:
     agent_tokens = AgentTokens(agent_store, agent_store, clock)
     alerts.add_on_fire(agents.on_price_alert)
     backtests = RunBacktest(market, sandbox, registry, clock, guard)
+    sweeps = SweepService(SqliteSweepStore(db), backtests, registry, market, sandbox, guard, clock)
     reports = AgentReports(
         agent_store, market, source, live, backtests, strategies, registry, clock
     )
@@ -197,6 +201,7 @@ def build_services(settings: Settings) -> Services:
         supervisor=supervisor,
         reports=reports,
         agent_tokens=agent_tokens,
+        sweeps=sweeps,
     )
 
 
@@ -269,6 +274,12 @@ def build_live_tools(services: Services) -> LiveTools | None:
     return LiveTools(services.live, services.supervisor)
 
 
+def build_sweep_tools(services: Services) -> SweepTools | None:
+    if services.sweeps is None:
+        return None
+    return SweepTools(services.sweeps, services.strategies)
+
+
 def build_bot_tools(services: Services) -> BotTools:
     return BotTools(build_bot_service(services))
 
@@ -317,12 +328,15 @@ def create_app(services: Services | None = None, web_dist: Path | None = None) -
         build_briefing_tools(deps),
         build_agent_tools(deps),
         build_bot_tools(deps),
+        build_sweep_tools(deps),
     )
     mcp_app = mcp_server.streamable_http_app()
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         await deps.registry.recover()
+        if deps.sweeps is not None:
+            await deps.sweeps.recover()
         if deps.paper is not None:
             await deps.paper.resume_if_open()
         if deps.agents is not None:

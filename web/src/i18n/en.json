@@ -1344,5 +1344,141 @@
       "outside": "The price is outside the range: nothing is placed until it returns.",
       "other": "The bot reports a warning. Check the settings."
     }
+  },
+  "sweeps": {
+    "open": "Sweep parameters",
+    "newTitle": "New parameter sweep",
+    "chooseStrategy": "Choose a saved strategy version to sweep.",
+    "backToStrategy": "Back to the strategy version",
+    "title": "Parameter sweep",
+    "back": "All sweeps",
+    "newSweep": "New sweep from this strategy",
+    "metricLabel": "Rank and colour by",
+    "axisX": "Heatmap x axis",
+    "axisY": "Heatmap y axis",
+    "status": {
+      "running": "Running",
+      "done": "Done",
+      "cancelled": "Cancelled",
+      "failed": "Failed"
+    },
+    "facts": {
+      "status": "Status",
+      "strategy": "Strategy",
+      "market": "Market",
+      "attempts": "Attempts counted"
+    },
+    "progress": {
+      "title": "Progress",
+      "label": "Combinations finished",
+      "counts": "{{done}} done, {{running}} running, {{queued}} queued, {{failed}} failed, {{cancelled}} cancelled, of {{total}}",
+      "cancel": "Cancel sweep",
+      "cancelledNote": "Cancelled: runs that had not started did not run. Their attempts stay counted."
+    },
+    "best": {
+      "title": "Best result",
+      "none": "No run has a result yet.",
+      "deflated": "Deflated Sharpe of the best run: {{value}}, against {{attempts}} attempts counted."
+    },
+    "metric": {
+      "total_return": "Total return",
+      "sharpe": "Sharpe",
+      "sortino": "Sortino",
+      "calmar": "Calmar",
+      "max_drawdown": "Max drawdown (higher is better)",
+      "profit_factor": "Profit factor",
+      "win_rate": "Win rate",
+      "round_trips": "Round trips",
+      "deflated_sharpe": "Deflated Sharpe"
+    },
+    "heatmap": {
+      "title": "Heatmap: {{metric}}",
+      "caption": "{{metric}} for {{y}} by {{x}}. Each cell with a result links to its run.",
+      "legend": "Darker is higher. Empty cells have no result.",
+      "none": "no value",
+      "needTwo": "A heatmap needs a sweep over two parameters.",
+      "place1": "{{x}} {{xv}}",
+      "place2": "{{x}} {{xv}}, {{y}} {{yv}}",
+      "emptyCell": "{{place}}: no result (the run failed or did not finish)",
+      "valueCell": "{{place}}: {{value}}"
+    },
+    "warn": {
+      "isolated_peak": "The best result is an isolated peak, not a stable area: its neighbours score much less. Check it on the holdout before you trust it.",
+      "other": "The guard raised a warning for this sweep."
+    },
+    "table": {
+      "title": "Ranked results",
+      "caption": "Results ranked by {{metric}}",
+      "rank": "Rank",
+      "totalReturn": "Total return",
+      "warnings": "Warnings",
+      "run": "Run",
+      "empty": "No combination has a result yet.",
+      "none": "no value",
+      "status": {
+        "queued": "Queued",
+        "running": "Running",
+        "done": "Done",
+        "failed": "Failed"
+      }
+    },
+    "form": {
+      "intro": "Each combination is a backtest. Every combination counts as an attempt as soon as the sweep starts, whether or not it finishes.",
+      "fromRun": "Back to the run",
+      "market": "Market and period",
+      "symbol": "Symbol",
+      "timeframe": "Timeframe",
+      "start": "Start date",
+      "end": "End date",
+      "initialQuote": "Initial quote",
+      "grid": "Parameter grid",
+      "gridHint": "Tick the parameters to sweep. Give a list of values, or a range from, to and step (it starts at from; to is included when a step lands on it).",
+      "noParams": "This version declares no parameters that a sweep can vary.",
+      "sweep": "Sweep {{name}}",
+      "default": "default",
+      "mode": "How to sweep {{name}}",
+      "modeList": "List of values",
+      "modeRange": "Range",
+      "from": "From",
+      "to": "To",
+      "step": "Step",
+      "value": "Value {{n}} of {{name}}",
+      "remove": "Remove value {{n}} of {{name}}",
+      "addValue": "Add a value to {{name}}",
+      "count": "{{count}} combinations (the limit is {{limit}}). Each one counts as an attempt.",
+      "countUnknown": "Fix the highlighted values to see the combination count.",
+      "attempts": "Starting the sweep records every combination as an attempt before the first run starts.",
+      "submit": "Start sweep"
+    },
+    "kind": {
+      "number": "number",
+      "bool": "true or false",
+      "text": "text"
+    },
+    "err": {
+      "required": "This field is required.",
+      "no_values": "Give at least one value.",
+      "no_grid": "Tick at least one parameter to sweep.",
+      "invalid_value": "This value does not have the parameter's type.",
+      "invalid_range": "This range is not valid: from, to and step must be numbers, the step must be above 0, and to must not be below from.",
+      "bad_date": "Pick a date.",
+      "dates_reversed": "The start must be before the end.",
+      "too_many_combinations": "The grid has too many combinations. Narrow a range or drop a value.",
+      "too_few_combinations": "A sweep needs at least two combinations.",
+      "unknown_parameter": "This strategy has no such parameter.",
+      "invalid_grid": "This grid entry is neither a list nor a range.",
+      "invalid_request": "This setting is not valid.",
+      "invalid": "The sweep was not accepted. Check the highlighted fields."
+    },
+    "list": {
+      "title": "Parameter sweeps",
+      "caption": "Parameter sweeps, newest first",
+      "empty": "No sweeps yet. Open a strategy version and choose Sweep parameters.",
+      "link": "Sweeps",
+      "back": "Back to runs",
+      "id": "Sweep",
+      "combinations": "Combinations",
+      "created": "Started"
+    }
   }
 }

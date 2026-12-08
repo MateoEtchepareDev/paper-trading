@@ -32,11 +32,15 @@ class SqliteGuardStore:
         run_id: str,
         created: int,
     ) -> None:
+        # A repeat changes nothing except a Sharpe that a sweep recorded before its run finished.
         with self._db.transaction() as conn:
             conn.execute(
-                "INSERT OR IGNORE INTO attempts (epoch, code_hash, params, settings, symbol, "
+                "INSERT INTO attempts (epoch, code_hash, params, settings, symbol, "
                 "timeframe, period_start, period_end, sharpe, run_id, created) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT (epoch, code_hash, params, settings, symbol, timeframe, "
+                "period_start, period_end) DO UPDATE SET sharpe = COALESCE(attempts.sharpe, "
+                "excluded.sharpe)",
                 (
                     epoch,
                     key.code_hash,

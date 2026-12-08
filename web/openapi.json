@@ -5208,6 +5208,87 @@
         "title": "SubWalletOut",
         "type": "object"
       },
+      "SweepIn": {
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "end": {
+            "description": "ms since the epoch, UTC",
+            "minimum": 1.0,
+            "title": "End",
+            "type": "integer"
+          },
+          "grid": {
+            "additionalProperties": true,
+            "description": "name to a list of values or {from,to,step}",
+            "title": "Grid",
+            "type": "object"
+          },
+          "initial_quote": {
+            "default": 10000.0,
+            "title": "Initial Quote",
+            "type": "number"
+          },
+          "params": {
+            "additionalProperties": true,
+            "title": "Params",
+            "type": "object"
+          },
+          "seed": {
+            "default": 0,
+            "title": "Seed",
+            "type": "integer"
+          },
+          "start": {
+            "description": "ms since the epoch, UTC",
+            "minimum": 0.0,
+            "title": "Start",
+            "type": "integer"
+          },
+          "strategy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "name or name@version",
+            "title": "Strategy"
+          },
+          "symbol": {
+            "maxLength": 30,
+            "minLength": 1,
+            "title": "Symbol",
+            "type": "string"
+          },
+          "timeframe": {
+            "maxLength": 10,
+            "minLength": 1,
+            "title": "Timeframe",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "timeframe",
+          "start",
+          "end",
+          "grid"
+        ],
+        "title": "SweepIn",
+        "type": "object"
+      },
       "TickerOut": {
         "properties": {
           "change_pct": {
@@ -10109,6 +10190,218 @@
           }
         },
         "summary": "One saved version: its code and parameters"
+      }
+    },
+    "/api/sweeps": {
+      "get": {
+        "operationId": "list_sweeps_api_sweeps_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Sweeps Api Sweeps Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Recent sweeps, newest first"
+      },
+      "post": {
+        "operationId": "start_sweep_api_sweeps_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SweepIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Start Sweep Api Sweeps Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start a parameter sweep over a grid; returns its id at once"
+      }
+    },
+    "/api/sweeps/{sweep_id}": {
+      "get": {
+        "operationId": "get_sweep_api_sweeps__sweep_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sweep_id",
+            "required": true,
+            "schema": {
+              "title": "Sweep Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "parameter on the heatmap's x axis",
+            "in": "query",
+            "name": "x",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "parameter on the heatmap's x axis",
+              "title": "X"
+            }
+          },
+          {
+            "description": "parameter on the heatmap's y axis",
+            "in": "query",
+            "name": "y",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "parameter on the heatmap's y axis",
+              "title": "Y"
+            }
+          },
+          {
+            "description": "total_return, sharpe, sortino, calmar, max_drawdown, profit_factor, win_rate, round_trips, deflated_sharpe",
+            "in": "query",
+            "name": "metric",
+            "required": false,
+            "schema": {
+              "default": "total_return",
+              "description": "total_return, sharpe, sortino, calmar, max_drawdown, profit_factor, win_rate, round_trips, deflated_sharpe",
+              "title": "Metric",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Sweep Api Sweeps  Sweep Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "A sweep with its table, heatmap and warnings"
+      }
+    },
+    "/api/sweeps/{sweep_id}/cancel": {
+      "post": {
+        "operationId": "cancel_sweep_api_sweeps__sweep_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sweep_id",
+            "required": true,
+            "schema": {
+              "title": "Sweep Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Cancel Sweep Api Sweeps  Sweep Id  Cancel Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel a sweep; unstarted runs never run"
       }
     },
     "/api/wallet": {

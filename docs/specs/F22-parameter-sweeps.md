@@ -1,6 +1,6 @@
 # F22 Parameter sweeps
 
-Status: in progress. Requirements: R11, R15. Use case U14 ([design.md](../design.md) "Parameter sweep (U14)"). Depends on F10 (backtests), F11 (runs), F18 (guard and holdout).
+Status: **done** (2026-12-08). Requirements: R11, R15. Use case U14 ([design.md](../design.md) "Parameter sweep (U14)"). Depends on F10 (backtests), F11 (runs), F18 (guard and holdout).
 
 ## Goal
 
@@ -71,7 +71,62 @@ backend/tests/... test_f22_*; web/tests/*; web/e2e/f22-sweep.spec.ts
 ## Progress
 
 - 2026-12-08: spec written.
+- Backend builder done; 1,800 tests pass (60 for F22). AC1 to AC5 and AC7 are covered, with hand values; AC7 runs through the real MCP protocol.
+  - Files: `domain/sweep/{grid,peak}.py`, `application/sweeps.py`, migration 12 (the `sweeps` table and `runs.sweep_id`), `sweep_store.py`, MCP `sweep_tools.py`, REST `routes/sweeps.py`, and the guide's Sweeps section (short: the guide is capped at 2,500 words).
+  - Deviations:
+    - `SWEEP_WORKERS = 4`, since no backtest worker limit existed;
+    - strategies declare no ranges, so a value is checked only for its declared type and that it is finite;
+    - the heatmap takes the best over the other parameters (the "fixed values" option is not built);
+    - an attempt recorded before its run finishes gets its Sharpe filled in later (COALESCE);
+    - cancel waits for started runs, and unstarted runs end failed with `sweep_cancelled`;
+    - MCP errors carry the location as a message prefix;
+    - REST `GET /api/runs` has no `sweep_id` filter (MCP `list_runs` has one; a sweep's view lists its run ids).
+  - Lead re-checked the isolated-peak hand values.
+- Web builder done:
+  - the Sweep page (form, progress, cancel, ranked table, heatmap as a real table with focusable cells, legend and peak warning) and the sweeps list, with links from runs and strategy versions;
+  - 282 web unit tests; its e2e passes (3); 249.89 KB of gzipped JS.
+  - Per-row guard warnings show as a count (their text is translated on the run page). Integer checks are left to the backend (a JSON 95.0 reads as 95).
+- Lead: the heatmap returns `run_ids` beside `cells`, the run behind each value, so every cell links to its run past the table's 50-row cap. Tested against the table; the web uses it.
+- Tester: 41 backend tests and 4 web tests, by hand. It found 3 bugs, and the lead fixed them:
+  1. A value listed twice ran and counted twice. Now refused at `grid.<name>[i]` before any attempt; 1 and 1.0 of a float parameter are the same value.
+  2. A cancel after every run had started reported `done`. It now reports `cancelled`.
+  3. With only `x` given, the default `y` could equal `x` (the stored keys are sorted). It is now the first other swept parameter.
+- Also fixed by the lead:
+  - the range texts said "both ends included". `to` is included only when a step lands on it; the backend hint and both languages now say so.
+  - a sweep-level failure now cancels its waiting and running jobs.
+- Gates: 1,840 backend tests; 286 web unit tests; full e2e 88 passed; 249.93 KB of gzipped JS; lint, typecheck, ruff and pyright clean.
 
 ## Result
 
-_Not finished._
+**Finished:** 2026-12-08.
+
+**How to test it:**
+
+```
+uv run pytest -q backend/tests -k f22
+cd web; npx vitest run tests/sweeps-fields.test.ts tests/sweeps-views.test.tsx tests/f22-tester.test.tsx
+npm run build; npx playwright test e2e/f22-sweep.spec.ts
+```
+
+Manual check: open a run or a strategy version and choose "Sweep parameters". Tick two parameters, give lists or from/to/step (the form shows how many combinations, and so how many attempts), then Start. Watch the progress, sort the table, and open a heatmap cell's run. MCP: `run_sweep`, `get_sweep`, `cancel_sweep`, and `list_runs(sweep_id=...)`.
+
+**How it was tested:**
+
+- A deterministic fixture strategy whose return is qty × ext / 10, with one failing combination: the ranking, the heatmap cells and their run ids equal hand values.
+- Attempts:
+  - all are counted before any job runs;
+  - a rerun adds 0;
+  - an overlapping plain run counts once;
+  - a cancel keeps the count and runs nothing more.
+- Isolated peak: the 1-D and 2-D edges, ties, negatives, all failed, and a mean exactly half.
+- Restart: an open sweep ends failed and its runs are recovered.
+- MCP through the real protocol, and REST.
+- Web: the form errors by location, the heatmap as a keyboard-reachable table, the table and heatmap equal to the API, axe in both themes, Spanish.
+
+**Known limits:**
+
+- The heatmap shows the best over the other parameters; there is no option to fix them.
+- Strategies declare no parameter ranges, so only types are checked.
+- The sweep's deflated Sharpe uses the sweep's own attempt count, while each run's own deflated Sharpe uses the guard's overlapping count (they differ when plain runs overlap).
+- `SWEEP_WORKERS = 4`.
+

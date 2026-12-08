@@ -29,6 +29,7 @@ from papertrading.adapters.inbound.rest.routes import (
     runs,
     settings,
     strategies,
+    sweeps,
     wallet,
 )
 from papertrading.adapters.inbound.rest.security import (
@@ -66,6 +67,7 @@ def build_api_context(services: Services) -> ApiContext:
         holdout=ValidateOnHoldout(services.market, services.backtests, services.registry, guard),
         reports=services.reports,
         bots=build_bot_service(services),
+        sweeps=services.sweeps,
     )
 
 
@@ -90,6 +92,7 @@ def install_api(app: FastAPI, services: Services) -> None:
         agents,
         compare,
         bots,
+        sweeps,
     ):
         app.include_router(module.router, prefix=API_PREFIX)
 

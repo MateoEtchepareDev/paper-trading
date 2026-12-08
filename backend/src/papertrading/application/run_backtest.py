@@ -76,11 +76,13 @@ class RunBacktest:
         self._clock = clock
         self._guard = guard if guard is not None else GuardService(None, market, clock)
 
-    async def start(self, req: BacktestRequest) -> RunRecord:
+    async def start(self, req: BacktestRequest, sweep_id: str | None = None) -> RunRecord:
         """Validate the request, clip it to the holdout, and register a queued run."""
-        return await self.start_multi(req, [req.symbol])
+        return await self.start_multi(req, [req.symbol], sweep_id)
 
-    async def start_multi(self, req: BacktestRequest, symbols: Sequence[str]) -> RunRecord:
+    async def start_multi(
+        self, req: BacktestRequest, symbols: Sequence[str], sweep_id: str | None = None
+    ) -> RunRecord:
         """As start, for a run over several symbols (F21 Rebalancing). Every symbol's frozen
         holdout cutoff clips the period, so the earliest cutoff wins."""
         check_request(req)
@@ -92,7 +94,7 @@ class RunBacktest:
             clipped = replace(clipped, end=min(clipped.end, candidate.end))
             if note is not None:
                 notes.append(note)
-        return await self._queue(clipped, KIND_BACKTEST, None, "; ".join(notes) or None)
+        return await self._queue(clipped, KIND_BACKTEST, None, "; ".join(notes) or None, sweep_id)
 
     async def start_holdout(self, req: BacktestRequest, source_run_id: str) -> RunRecord:
         """Register the look made by validate_on_holdout. The caller picks the holdout period."""
@@ -106,9 +108,11 @@ class RunBacktest:
         kind: str,
         source_run_id: str | None,
         note: str | None,
+        sweep_id: str | None = None,
     ) -> RunRecord:
         record = self._registry.create(req, self._clock())
         record.kind = kind
+        record.sweep_id = sweep_id
         record.source_run_id = source_run_id
         if note is not None:
             record.notices.append(Notice("end_clipped", note))

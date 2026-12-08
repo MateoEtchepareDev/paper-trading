@@ -7,6 +7,7 @@ from papertrading.adapters.inbound.mcp.agent_tools import AgentTools, BriefingTo
 from papertrading.adapters.inbound.mcp.bot_tools import BotTools
 from papertrading.adapters.inbound.mcp.event_tools import EventTools
 from papertrading.adapters.inbound.mcp.live_tools import LiveTools
+from papertrading.adapters.inbound.mcp.sweep_tools import SweepTools
 from papertrading.adapters.inbound.mcp.tools import BacktestTools
 from papertrading.adapters.inbound.mcp.trading_tools import TradingTools
 
@@ -29,6 +30,7 @@ def build_mcp_server(
     briefing: BriefingTools | None = None,
     agents: AgentTools | None = None,
     bots: BotTools | None = None,
+    sweeps: SweepTools | None = None,
 ) -> FastMCP:
     server = FastMCP(
         "paper-trading",
@@ -49,6 +51,8 @@ def build_mcp_server(
         briefing.register(server)
     if agents is not None:
         agents.register(server)
+    if sweeps is not None:
+        sweeps.register(server)
     if bots is not None:
         bots.register(server)
     return server

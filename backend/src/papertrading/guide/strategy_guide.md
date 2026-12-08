@@ -269,6 +269,10 @@ The bots' versions are named `bot.grid` and `bot.dca`. They are written by the a
 `save_strategy` refuses those names. You can read them, for example `get_guide` or `run_backtest`
 with `strategy="bot.grid"`.
 
+## Sweeps
+
+`run_sweep` runs a grid of parameters; each combination is an attempt. An `isolated_peak` warning means it stands alone: check it on the holdout.
+
 ## Agents
 
 An agent session is a driver outside the app that trades a sub-wallet of its own under hard

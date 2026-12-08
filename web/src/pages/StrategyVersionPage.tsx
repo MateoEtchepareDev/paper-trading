@@ -87,6 +87,12 @@ export function StrategyVersionPage() {
             >
               {t("research.strategies.newBacktest")}
             </Link>
+            <Link
+              className="submit sell"
+              to={`/sweeps/new?strategy=${encodeURIComponent(`${name}@${version}`)}&symbol=${symbol}&timeframe=${timeframe}&params=${encodeURIComponent(JSON.stringify(data.params))}`}
+            >
+              {t("sweeps.open")}
+            </Link>
           </div>
           {result ? (
             <section className="card" aria-live="polite">

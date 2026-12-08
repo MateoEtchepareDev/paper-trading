@@ -24,6 +24,7 @@ from papertrading.application.run_backtest import RunBacktest
 from papertrading.application.runs import RunRegistry
 from papertrading.application.strategies import StrategyService, ValidateStrategy
 from papertrading.application.supervisor import Supervisor
+from papertrading.application.sweeps import SweepService
 from papertrading.application.tickers import TickerService
 from papertrading.application.trading import Trading
 from papertrading.application.wallets import WalletService
@@ -72,3 +73,4 @@ class Services:
     model_settings: ModelSettingsService | None = None
     exchange_closers: tuple[Callable[[], Awaitable[None]], ...] = ()
     tickers: TickerService | None = None
+    sweeps: SweepService | None = None

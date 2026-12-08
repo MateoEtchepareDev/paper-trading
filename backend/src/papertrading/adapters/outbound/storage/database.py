@@ -352,6 +352,30 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
         )""",
         "CREATE INDEX agent_tokens_agent ON agent_tokens(agent_id)",
     ),
+    (
+        """CREATE TABLE sweeps (
+            sweep_id TEXT PRIMARY KEY,
+            strategy TEXT,
+            strategy_version INTEGER,
+            code_hash TEXT NOT NULL,
+            symbol TEXT NOT NULL,
+            timeframe TEXT NOT NULL,
+            period_start INTEGER NOT NULL,
+            period_end INTEGER NOT NULL,
+            settings TEXT NOT NULL,
+            params TEXT NOT NULL,
+            grid TEXT NOT NULL,
+            status TEXT NOT NULL,
+            attempts INTEGER NOT NULL,
+            created INTEGER NOT NULL,
+            finished INTEGER,
+            error TEXT,
+            run_ids TEXT NOT NULL
+        )""",
+        "CREATE INDEX sweeps_created ON sweeps(created)",
+        "ALTER TABLE runs ADD COLUMN sweep_id TEXT",
+        "CREATE INDEX runs_sweep ON runs(sweep_id)",
+    ),
 )
 SCHEMA_VERSION = len(MIGRATIONS)
 

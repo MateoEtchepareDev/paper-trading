@@ -18,6 +18,8 @@ import { RunDetailPage } from "./pages/RunDetailPage";
 import { RunsPage } from "./pages/RunsPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { SpotPage } from "./pages/SpotPage";
+import { SweepNewPage, SweepPage } from "./pages/SweepPage";
+import { SweepsPage } from "./pages/SweepsPage";
 import { StrategiesPage } from "./pages/StrategiesPage";
 import { StrategyVersionPage } from "./pages/StrategyVersionPage";
 import { WalletPage } from "./pages/WalletPage";
@@ -37,6 +39,9 @@ export const routes: RouteObject[] = [
       { path: "strategies/:name/:version", element: <StrategyVersionPage /> },
       { path: "runs", element: <RunsPage /> },
       { path: "runs/:id", element: <RunDetailPage /> },
+      { path: "sweeps", element: <SweepsPage /> },
+      { path: "sweeps/new", element: <SweepNewPage /> },
+      { path: "sweeps/:id", element: <SweepPage /> },
       { path: "compare", element: <ComparePage /> },
       { path: "live", element: <LivePage /> },
       { path: "live/:id", element: <LiveDetailPage /> },

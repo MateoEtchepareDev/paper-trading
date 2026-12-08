@@ -119,6 +119,7 @@ def run_columns(record: RunRecord) -> dict[str, Any]:
         "source_run_id": record.source_run_id,
         "deflated_sharpe": None if m is None else m.deflated_sharpe,
         "attempts": None if m is None else m.attempts,
+        "sweep_id": record.sweep_id,
     }
 
 
@@ -146,6 +147,7 @@ def row_of(columns: Mapping[str, Any]) -> RunRow:
         warnings=columns["warnings_count"],
         deflated_sharpe=columns["deflated_sharpe"],
         attempts=columns["attempts"],
+        sweep_id=columns.get("sweep_id"),
     )
 
 
@@ -268,6 +270,7 @@ def record_from(
         status=RunStatus(columns["status"]),
         kind=str(columns["kind"]),
         source_run_id=columns["source_run_id"],
+        sweep_id=columns.get("sweep_id"),
         quote_asset=columns["quote_asset"],
         fingerprint=columns["fingerprint"],
         bars=columns["bars"],

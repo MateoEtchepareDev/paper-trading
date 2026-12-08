@@ -1343,5 +1343,141 @@
       "outside": "El precio está fuera del rango: no se coloca nada hasta que vuelva.",
       "other": "El bot informa de un aviso. Revisa los ajustes."
     }
+  },
+  "sweeps": {
+    "open": "Barrido de parámetros",
+    "newTitle": "Nuevo barrido de parámetros",
+    "chooseStrategy": "Elige una versión guardada de una estrategia para barrerla.",
+    "backToStrategy": "Volver a la versión de la estrategia",
+    "title": "Barrido de parámetros",
+    "back": "Todos los barridos",
+    "newSweep": "Nuevo barrido desde esta estrategia",
+    "metricLabel": "Ordenar y colorear por",
+    "axisX": "Eje x del mapa de calor",
+    "axisY": "Eje y del mapa de calor",
+    "status": {
+      "running": "En curso",
+      "done": "Terminado",
+      "cancelled": "Cancelado",
+      "failed": "Fallido"
+    },
+    "facts": {
+      "status": "Estado",
+      "strategy": "Estrategia",
+      "market": "Mercado",
+      "attempts": "Intentos contados"
+    },
+    "progress": {
+      "title": "Progreso",
+      "label": "Combinaciones terminadas",
+      "counts": "{{done}} terminadas, {{running}} en curso, {{queued}} en cola, {{failed}} fallidas, {{cancelled}} canceladas, de {{total}}",
+      "cancel": "Cancelar barrido",
+      "cancelledNote": "Cancelado: las pruebas que no habían empezado no se ejecutan. Sus intentos siguen contados."
+    },
+    "best": {
+      "title": "Mejor resultado",
+      "none": "Ninguna prueba tiene resultado todavía.",
+      "deflated": "Sharpe ajustado de la mejor prueba: {{value}}, frente a {{attempts}} intentos contados."
+    },
+    "metric": {
+      "total_return": "Retorno total",
+      "sharpe": "Sharpe",
+      "sortino": "Sortino",
+      "calmar": "Calmar",
+      "max_drawdown": "Caída máxima (mejor cuanto más alta)",
+      "profit_factor": "Factor de beneficio",
+      "win_rate": "Tasa de acierto",
+      "round_trips": "Operaciones completas",
+      "deflated_sharpe": "Sharpe ajustado"
+    },
+    "heatmap": {
+      "title": "Mapa de calor: {{metric}}",
+      "caption": "{{metric}} por {{y}} y {{x}}. Cada celda con resultado enlaza a su prueba.",
+      "legend": "Más oscuro es más alto. Las celdas vacías no tienen resultado.",
+      "none": "sin valor",
+      "needTwo": "Un mapa de calor necesita un barrido de dos parámetros.",
+      "place1": "{{x}} {{xv}}",
+      "place2": "{{x}} {{xv}}, {{y}} {{yv}}",
+      "emptyCell": "{{place}}: sin resultado (la prueba falló o no terminó)",
+      "valueCell": "{{place}}: {{value}}"
+    },
+    "warn": {
+      "isolated_peak": "El mejor resultado es un pico aislado, no una zona estable: sus vecinos puntúan mucho menos. Compruébalo en el holdout antes de confiar en él.",
+      "other": "El guardián emitió una advertencia para este barrido."
+    },
+    "table": {
+      "title": "Resultados ordenados",
+      "caption": "Resultados ordenados por {{metric}}",
+      "rank": "Puesto",
+      "totalReturn": "Retorno total",
+      "warnings": "Advertencias",
+      "run": "Prueba",
+      "empty": "Ninguna combinación tiene resultado todavía.",
+      "none": "sin valor",
+      "status": {
+        "queued": "En cola",
+        "running": "En curso",
+        "done": "Terminada",
+        "failed": "Fallida"
+      }
+    },
+    "form": {
+      "intro": "Cada combinación es una prueba de backtest. Cada combinación cuenta como un intento en cuanto empieza el barrido, tenga o no resultado.",
+      "fromRun": "Volver a la prueba",
+      "market": "Mercado y periodo",
+      "symbol": "Símbolo",
+      "timeframe": "Marco temporal",
+      "start": "Fecha de inicio",
+      "end": "Fecha de fin",
+      "initialQuote": "Saldo inicial",
+      "grid": "Malla de parámetros",
+      "gridHint": "Marca los parámetros a barrer. Indica una lista de valores, o un rango desde, hasta y paso (empieza en desde; hasta se incluye cuando un paso cae en él).",
+      "noParams": "Esta versión no declara parámetros que un barrido pueda variar.",
+      "sweep": "Barrer {{name}}",
+      "default": "por defecto",
+      "mode": "Cómo barrer {{name}}",
+      "modeList": "Lista de valores",
+      "modeRange": "Rango",
+      "from": "Desde",
+      "to": "Hasta",
+      "step": "Paso",
+      "value": "Valor {{n}} de {{name}}",
+      "remove": "Quitar el valor {{n}} de {{name}}",
+      "addValue": "Añadir un valor a {{name}}",
+      "count": "{{count}} combinaciones (el límite es {{limit}}). Cada una cuenta como un intento.",
+      "countUnknown": "Corrige los valores marcados para ver el número de combinaciones.",
+      "attempts": "Al empezar el barrido, cada combinación se registra como un intento antes de que se ejecute la primera prueba.",
+      "submit": "Empezar barrido"
+    },
+    "kind": {
+      "number": "número",
+      "bool": "verdadero o falso",
+      "text": "texto"
+    },
+    "err": {
+      "required": "Este campo es obligatorio.",
+      "no_values": "Indica al menos un valor.",
+      "no_grid": "Marca al menos un parámetro a barrer.",
+      "invalid_value": "Este valor no tiene el tipo del parámetro.",
+      "invalid_range": "Este rango no es válido: desde, hasta y paso deben ser números, el paso debe ser mayor que 0 y hasta no puede ser menor que desde.",
+      "bad_date": "Elige una fecha.",
+      "dates_reversed": "La fecha de inicio debe ser anterior a la de fin.",
+      "too_many_combinations": "La malla tiene demasiadas combinaciones. Reduce un rango o quita un valor.",
+      "too_few_combinations": "Un barrido necesita al menos dos combinaciones.",
+      "unknown_parameter": "Esta estrategia no tiene ese parámetro.",
+      "invalid_grid": "Esta entrada de la malla no es ni una lista ni un rango.",
+      "invalid_request": "Este ajuste no es válido.",
+      "invalid": "No se aceptó el barrido. Revisa los campos marcados."
+    },
+    "list": {
+      "title": "Barridos de parámetros",
+      "caption": "Barridos de parámetros, del más reciente al más antiguo",
+      "empty": "Todavía no hay barridos. Abre una versión de estrategia y elige Barrido de parámetros.",
+      "link": "Barridos",
+      "back": "Volver a las pruebas",
+      "id": "Barrido",
+      "combinations": "Combinaciones",
+      "created": "Inicio"
+    }
   }
 }

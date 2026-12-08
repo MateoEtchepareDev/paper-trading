@@ -71,6 +71,9 @@ class SqliteRunStore:
         if query.status is not None:
             clauses.append("status = ?")
             params.append(query.status)
+        if query.sweep_id is not None:
+            clauses.append("sweep_id = ?")
+            params.append(query.sweep_id)
         if query.min_round_trips is not None:
             clauses.append("round_trips >= ?")
             params.append(query.min_round_trips)
