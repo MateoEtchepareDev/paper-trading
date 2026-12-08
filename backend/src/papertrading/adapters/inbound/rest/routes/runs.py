@@ -86,6 +86,7 @@ async def _start(api: ApiContext, body: RunIn) -> RunRecord:
         end=parse_time(body.end, "end"),
         params=body.params,
         initial_quote=Decimal(str(body.initial_quote)),
+        bar_magnifier=body.bar_magnifier,
         seed=body.seed,
         strategy=strategy_name,
         strategy_version=strategy_version,

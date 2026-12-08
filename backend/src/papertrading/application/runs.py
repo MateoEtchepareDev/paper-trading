@@ -90,6 +90,7 @@ class BacktestRequest:
     initial_quote: Decimal = Decimal("10000")
     slippage_bps: Decimal = Decimal("2")
     max_volume_pct: Decimal | None = None
+    bar_magnifier: bool = False  # F23: decide ambiguous OCO pairs from the smaller candles
     seed: int = 0
     name: str | None = None
     strategy: str | None = None
@@ -239,7 +240,10 @@ DIFFERENCE_CHECKS: list[tuple[str, Callable[[BacktestRequest], object]]] = [
     ("period", lambda q: (q.start, q.end)),
     ("symbol", lambda q: q.symbol),
     ("timeframe", lambda q: q.timeframe),
-    ("settings", lambda q: (q.initial_quote, q.slippage_bps, q.max_volume_pct, q.seed)),
+    (
+        "settings",
+        lambda q: (q.initial_quote, q.slippage_bps, q.max_volume_pct, q.bar_magnifier, q.seed),
+    ),
 ]
 
 

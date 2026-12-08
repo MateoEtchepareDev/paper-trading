@@ -25,14 +25,15 @@ KIND_HOLDOUT = "holdout"
 
 def attempt_key(req: BacktestRequest) -> AttemptKey:
     params = json.dumps(dict(req.params), sort_keys=True, default=str)
-    settings = json.dumps(
-        [
-            str(req.initial_quote),
-            str(req.slippage_bps),
-            None if req.max_volume_pct is None else str(req.max_volume_pct),
-            req.seed,
-        ]
-    )
+    values: list[object] = [
+        str(req.initial_quote),
+        str(req.slippage_bps),
+        None if req.max_volume_pct is None else str(req.max_volume_pct),
+        req.seed,
+    ]
+    if req.bar_magnifier:  # F23: only when on, so attempts made before it keep their identity
+        values.append("bar_magnifier")
+    settings = json.dumps(values)
     return AttemptKey(code_hash(req.code), params, settings)
 
 

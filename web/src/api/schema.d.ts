@@ -1588,6 +1588,11 @@ export interface components {
         };
         /** BacktestIn */
         BacktestIn: {
+            /**
+             * Bar Magnifier
+             * @default false
+             */
+            bar_magnifier: boolean;
             /** Bot */
             bot: string;
             /** End */
@@ -2169,6 +2174,11 @@ export interface components {
         Metrics: {
             /** Alpha Annual Pct */
             alpha_annual_pct: number | null;
+            /**
+             * Ambiguous Candles
+             * @default 0
+             */
+            ambiguous_candles: number;
             /** Annual Return Pct */
             annual_return_pct: number | null;
             /** Annual Volatility Pct */
@@ -2199,6 +2209,21 @@ export interface components {
             gross_profit: number;
             /** Kurtosis */
             kurtosis?: number | null;
+            /**
+             * Magnifier Missing
+             * @default 0
+             */
+            magnifier_missing: number;
+            /**
+             * Magnifier Resolved
+             * @default 0
+             */
+            magnifier_resolved: number;
+            /**
+             * Magnifier Still Ambiguous
+             * @default 0
+             */
+            magnifier_still_ambiguous: number;
             /** Max Drawdown Duration Bars */
             max_drawdown_duration_bars: number | null;
             /** Max Drawdown Duration Days */
@@ -2254,6 +2279,11 @@ export interface components {
         };
         /** MetricsOut */
         MetricsOut: {
+            /**
+             * Ambiguous Candles
+             * @default 0
+             */
+            ambiguous_candles: number;
             /** Annual Return Pct */
             annual_return_pct: number | null;
             /** Attempts */
@@ -2268,6 +2298,21 @@ export interface components {
             fees_paid: number;
             /** Final Equity */
             final_equity: number;
+            /**
+             * Magnifier Missing
+             * @default 0
+             */
+            magnifier_missing: number;
+            /**
+             * Magnifier Resolved
+             * @default 0
+             */
+            magnifier_resolved: number;
+            /**
+             * Magnifier Still Ambiguous
+             * @default 0
+             */
+            magnifier_still_ambiguous: number;
             /** Max Drawdown Pct */
             max_drawdown_pct: number | null;
             /** Net Profit */
@@ -2517,6 +2562,8 @@ export interface components {
         };
         /** RequestOut */
         RequestOut: {
+            /** Bar Magnifier */
+            bar_magnifier: boolean;
             /** Code */
             code?: string | null;
             /** Code Hash */
@@ -2602,6 +2649,11 @@ export interface components {
         };
         /** RunIn */
         RunIn: {
+            /**
+             * Bar Magnifier
+             * @default false
+             */
+            bar_magnifier: boolean;
             /** Code */
             code?: string | null;
             /** End */
@@ -3007,6 +3059,11 @@ export interface components {
         };
         /** SweepIn */
         SweepIn: {
+            /**
+             * Bar Magnifier
+             * @default false
+             */
+            bar_magnifier: boolean;
             /** Code */
             code?: string | null;
             /**

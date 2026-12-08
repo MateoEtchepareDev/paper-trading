@@ -132,8 +132,7 @@ Rules that raise `order_args` at once (the run stops):
 Each order must meet the symbol minimums: quantity at least `min_qty`, and quantity times price
 (the limit price, or `ctx.close[-1]` for market orders) at least `min_notional`. The SDK checks
 this after rounding and raises `order_args` with the smallest valid quantity in the hint, so
-nothing invalid is sent. A `percent=` order on a small account can hit this. Check
-`ctx.cash` or `ctx.position` before you size, or catch the minimum with the hint.
+nothing invalid is sent. Check `ctx.cash` or `ctx.position` before you size.
 
 ## Exits
 
@@ -154,7 +153,8 @@ nothing invalid is sent. A `percent=` order on a small account can hit this. Che
   the limit does not fill. A sell fills when the high goes strictly above the limit.
 - A stop-loss triggers when price crosses the stop. If the open is already past the stop, the
   order fills at the open (a gap). Otherwise it fills at the stop, plus slippage.
-- Inside one candle, the worse outcome is assumed when two things can both happen.
+- Inside one candle, when a stop and a target can both trigger, the worse outcome is assumed.
+  With `bar_magnifier` on, the smaller candles decide, unless they are missing or show both.
 - Orders never fill on the candle where they were placed.
 - The SDK checks the minimums before sending. The app checks the tick and step too. A rejected
   order appears in `ctx.rejected` on the next candle with `code` and `message`.

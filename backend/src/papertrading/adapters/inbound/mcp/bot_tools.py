@@ -169,6 +169,7 @@ class BotTools:
         start: str | int = 0,
         end: str | int = 0,
         initial_quote: float = 10000.0,
+        bar_magnifier: bool = False,
     ) -> CallToolResult:
         with tool_errors():
             _bot_name(bot)
@@ -194,6 +195,7 @@ class BotTools:
                 parse_time(start, "start"),
                 parse_time(end, "end"),
                 Decimal(str(initial_quote)),
+                bar_magnifier=bar_magnifier,
             )
             base = await self._bots.base_asset(symbol.upper())
             numbers = run_numbers(bot, record, base, await self._bots.dust(symbol.upper()))

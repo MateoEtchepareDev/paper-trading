@@ -1,6 +1,6 @@
 """U5: run a strategy over stored candles, through the sandbox and the exchange engine."""
 
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import replace
 from decimal import Decimal
 from secrets import token_hex
@@ -14,6 +14,11 @@ from papertrading.application.runs import (
     RunRegistry,
     RunStatus,
     invalid_request,
+)
+from papertrading.domain.engine.magnifier import (
+    complete_blocks,
+    contiguous_blocks,
+    smaller_timeframe,
 )
 from papertrading.domain.engine.settings import BacktestSettings
 from papertrading.domain.engine.step import Engine
@@ -59,6 +64,9 @@ async def drive(
             logs.extend(lines[: MAX_LOG_LINES - len(logs)])
         engine.submit(intents, candle)
     return sent
+
+
+MAGNIFIER_PASSES = 4  # bar magnifier re-runs at most; see _simulate
 
 
 class RunBacktest:
@@ -207,7 +215,58 @@ class RunBacktest:
             slippage_bps=req.slippage_bps,
             max_volume_pct=req.max_volume_pct,
         )
+        if req.bar_magnifier and smaller_timeframe(req.timeframe) is None:
+            record.notices.append(
+                Notice(
+                    "magnifier_unavailable",
+                    "bar magnifier: 1m candles have no smaller timeframe, so nothing changed",
+                )
+            )
+        await self._simulate(record, req, info, symbols, settings, bars, history)
+
+    async def _simulate(
+        self,
+        record: RunRecord,
+        req: BacktestRequest,
+        info: SymbolInfo,
+        symbols: Mapping[str, SymbolInfo],
+        settings: BacktestSettings,
+        bars: Sequence[Candle],
+        history: Sequence[Candle],
+    ) -> None:
+        """Run the strategy over the bars. With the bar magnifier (F23) a first pass finds the
+        ambiguous candles; their smaller candles are loaded, and the run is repeated with them.
+        A resolved candle can change later fills and so make a new candle ambiguous: the run is
+        repeated while new ones appear, at most MAGNIFIER_PASSES times; those still unseen at
+        the last pass count as magnifier_missing."""
         engine = Engine(settings, symbols)
+        try:
+            await self._pass(req, info, engine, bars, history, record.logs)
+            small = smaller_timeframe(req.timeframe)
+            if req.bar_magnifier and small is not None:
+                candles: dict[int, tuple[Candle, ...]] = {}
+                fetched: set[int] = set()
+                for _ in range(MAGNIFIER_PASSES):
+                    new = sorted(set(engine.matcher.ambiguous_times) - fetched)
+                    if not new:
+                        break
+                    candles.update(await self._small_candles(req.symbol, req.timeframe, small, new))
+                    fetched.update(new)
+                    record.logs.clear()
+                    engine = Engine(settings, symbols, candles)
+                    await self._pass(req, info, engine, bars, history, record.logs)
+        finally:
+            _collect(record, engine, bars, info)
+
+    async def _pass(
+        self,
+        req: BacktestRequest,
+        info: SymbolInfo,
+        engine: Engine,
+        bars: Sequence[Candle],
+        history: Sequence[Candle],
+        logs: list[str],
+    ) -> None:
         session = await self._sandbox.open(req.code, req.params, info, req.seed, history, {})
         try:
             if session.warmup > 0:
@@ -219,10 +278,21 @@ class RunBacktest:
                         location="start",
                     )
                 )
-            await drive(session, engine, bars, record.logs)
+            await drive(session, engine, bars, logs)
         finally:
             await session.close()
-            _collect(record, engine, bars, info)
+
+    async def _small_candles(
+        self, symbol: str, timeframe: str, small: str, times: Sequence[int]
+    ) -> dict[int, tuple[Candle, ...]]:
+        """The smaller candles of the ambiguous candles only: one ranged download per contiguous
+        block (cached by the market data service), then the complete ones by run candle."""
+        step = TIMEFRAME_MS[timeframe]
+        loaded: list[Candle] = []
+        for start, end in contiguous_blocks(times, step):
+            await self._market.download(symbol, small, start, end)
+            loaded.extend(self._market.load(symbol, small, start, end).candles)
+        return complete_blocks(loaded, times, step, TIMEFRAME_MS[small])
 
     def _score(self, record: RunRecord) -> None:
         """Count the attempt, add the deflated Sharpe, and set the warnings (F12)."""
@@ -266,7 +336,7 @@ def _collect(record: RunRecord, engine: Engine, bars: Sequence[Candle], info: Sy
     record.round_trips = closed
     if processed:
         step = TIMEFRAME_MS[req.timeframe]
-        record.metrics = compute_metrics(
+        metrics = compute_metrics(
             MetricsInput(
                 equity=[(point.time, float(point.equity)) for point in equity],
                 candles=processed,
@@ -279,10 +349,22 @@ def _collect(record: RunRecord, engine: Engine, bars: Sequence[Candle], info: Sy
                 dust_qty=float(info.lot_size.step_size),
             )
         )
-    record.notices.extend(_operational(engine, open_rt is not None))
+        record.metrics = replace(metrics, **_magnifier_counts(engine))
+    magnifier_on = req.bar_magnifier and smaller_timeframe(req.timeframe) is not None
+    record.notices.extend(_operational(engine, open_rt is not None, magnifier_on))
 
 
-def _operational(engine: Engine, position_open: bool) -> list[Notice]:
+def _magnifier_counts(engine: Engine) -> dict[str, int]:
+    matcher = engine.matcher
+    return {
+        "ambiguous_candles": matcher.ambiguous_candles,
+        "magnifier_resolved": matcher.magnifier_resolved,
+        "magnifier_missing": matcher.magnifier_missing,
+        "magnifier_still_ambiguous": matcher.magnifier_still_ambiguous,
+    }
+
+
+def _operational(engine: Engine, position_open: bool, magnifier_on: bool) -> list[Notice]:
     found: list[Notice] = []
     if engine.rejected:
         first = engine.rejected[0]
@@ -294,16 +376,27 @@ def _operational(engine: Engine, position_open: bool) -> list[Notice]:
             )
         )
     if engine.matcher.ambiguous_candles:
-        found.append(
-            Notice(
-                "ambiguous_candles",
-                f"{engine.matcher.ambiguous_candles} ambiguous candle(s): the order of fills "
-                "inside them is assumed",
-                {"count": engine.matcher.ambiguous_candles},
-            )
-        )
+        found.append(_ambiguity_notice(engine, magnifier_on))
     if position_open:
         found.append(
             Notice("position_open", "a position is still open at the end; its P&L is unrealized")
         )
     return found
+
+
+def _ambiguity_notice(engine: Engine, magnifier_on: bool) -> Notice:
+    m = engine.matcher
+    counts = _magnifier_counts(engine)
+    if not magnifier_on:
+        message = (
+            f"bar magnifier off: {m.ambiguous_candles} ambiguous candle(s) "
+            "assumed the worse outcome"
+        )
+        return Notice("ambiguous_candles", message, dict(counts))
+    message = (
+        f"bar magnifier on: {m.ambiguous_candles} ambiguous candle(s); "
+        f"{m.magnifier_resolved} decided from smaller candles, "
+        f"{m.magnifier_missing} without them (worse outcome), "
+        f"{m.magnifier_still_ambiguous} still ambiguous (worse outcome)"
+    )
+    return Notice("ambiguous_candles", message, dict(counts))

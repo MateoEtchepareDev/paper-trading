@@ -145,6 +145,7 @@ class RunIn(Body):
     strategy: str | None = None
     params: dict[str, Any] = Field(default_factory=dict[str, Any])
     initial_quote: float = 10000.0
+    bar_magnifier: bool = False
     seed: int = 0
 
 
@@ -168,6 +169,10 @@ class MetricsOut(BaseModel):
     t_stat: float | None
     return_ci_low_pct: float | None
     return_ci_high_pct: float | None
+    ambiguous_candles: int = 0
+    magnifier_resolved: int = 0
+    magnifier_missing: int = 0
+    magnifier_still_ambiguous: int = 0
 
 
 class NoticeOut(BaseModel):
@@ -211,6 +216,7 @@ class RequestOut(BaseModel):
     initial_quote: str
     slippage_bps: str
     max_volume_pct: str | None
+    bar_magnifier: bool
     seed: int
     code: str | None = None
 

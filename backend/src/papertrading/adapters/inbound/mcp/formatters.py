@@ -279,7 +279,7 @@ def request_text(record: RunRecord, include_code: bool) -> str:
         f"start {iso_time(req.start)}, end {iso_time(req.end)}",
         f"params: {json.dumps(dict(req.params), sort_keys=True, default=str)}",
         f"initial_quote {req.initial_quote}, slippage_bps {req.slippage_bps}, "
-        f"max_volume_pct {max_volume}, seed {req.seed}",
+        f"max_volume_pct {max_volume}, bar_magnifier {req.bar_magnifier}, seed {req.seed}",
     ]
     if include_code:
         lines.extend(["code:", req.code])

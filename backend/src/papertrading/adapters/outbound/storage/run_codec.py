@@ -96,6 +96,7 @@ def run_columns(record: RunRecord) -> dict[str, Any]:
         "initial_quote": str(req.initial_quote),
         "slippage_bps": str(req.slippage_bps),
         "max_volume_pct": _dec(req.max_volume_pct),
+        "bar_magnifier": int(req.bar_magnifier),
         "seed": req.seed,
         "name": req.name,
         "quote_asset": record.quote_asset,
@@ -181,6 +182,10 @@ _LATER_METRIC_DEFAULTS: dict[str, Any] = {
     "return_ci_high_pct": None,
     "deflated_sharpe": None,
     "attempts": None,
+    "ambiguous_candles": 0,
+    "magnifier_resolved": 0,
+    "magnifier_missing": 0,
+    "magnifier_still_ambiguous": 0,
 }
 
 
@@ -257,6 +262,7 @@ def record_from(
         initial_quote=Decimal(columns["initial_quote"]),
         slippage_bps=Decimal(columns["slippage_bps"]),
         max_volume_pct=_ndec(columns["max_volume_pct"]),
+        bar_magnifier=bool(columns["bar_magnifier"]),
         seed=columns["seed"],
         name=columns["name"],
         strategy=columns["strategy"],

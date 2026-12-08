@@ -4,6 +4,7 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import cast
 
+from papertrading.domain.engine.magnifier import resolve_pair
 from papertrading.domain.engine.settings import BacktestSettings
 from papertrading.domain.errors import (
     DomainError,
@@ -151,12 +152,25 @@ def _symbol_info(symbols: Mapping[str, SymbolInfo], symbol: str) -> SymbolInfo:
 
 
 class Engine:
-    def __init__(self, settings: BacktestSettings, symbols: Mapping[str, SymbolInfo]) -> None:
+    def __init__(
+        self,
+        settings: BacktestSettings,
+        symbols: Mapping[str, SymbolInfo],
+        small_candles: Mapping[int, Sequence[Candle]] | None = None,
+    ) -> None:
+        """With `small_candles` (the bar magnifier, F23) an ambiguous pair is decided from the
+        smaller candles of its run candle; without them the worse outcome is assumed."""
         self._settings = settings
         self._info = _symbol_info(symbols, settings.symbol)
         self.wallet = Wallet(settings.initial_balances)
         self.account = Account(self.wallet, symbols, settings.fees)
-        self.matcher = CandleMatcher(self.account, settings, symbols)
+        self.matcher = CandleMatcher(
+            self.account,
+            settings,
+            symbols,
+            small_candles,
+            resolve_pair if small_candles is not None else None,
+        )
         self.equity_curve: list[EquityPoint] = []
         self.rejected: list[ErrorInfo] = []
         self.rejected_count = 0

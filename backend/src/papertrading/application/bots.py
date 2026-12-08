@@ -436,6 +436,7 @@ class BotService:
         end: int,
         initial_quote: Decimal,
         slippage_bps: Decimal = SLIPPAGE_DEFAULT,
+        bar_magnifier: bool = False,
     ) -> RunRecord:
         params = self.strategy_params_for(bot, raw)
         version = await self.ensure_version(bot)
@@ -448,6 +449,7 @@ class BotService:
             params=params,
             initial_quote=initial_quote,
             slippage_bps=slippage_bps,
+            bar_magnifier=bar_magnifier,
             strategy=f"bot.{bot}",
             strategy_version=version.version,
         )

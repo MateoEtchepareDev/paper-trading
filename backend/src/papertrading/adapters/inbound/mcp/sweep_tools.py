@@ -106,6 +106,7 @@ class SweepTools:
         params: dict[str, Any] | None = None,
         initial_quote: float = 10000.0,
         seed: int = 0,
+        bar_magnifier: bool = False,
     ) -> CallToolResult:
         with tool_errors():
             if (code is None) == (strategy is None):
@@ -127,6 +128,7 @@ class SweepTools:
                 end=parse_time(end, "end"),
                 params=params or {},
                 initial_quote=Decimal(str(initial_quote)),
+                bar_magnifier=bar_magnifier,
                 seed=seed,
                 strategy=strategy_name,
                 strategy_version=strategy_version,

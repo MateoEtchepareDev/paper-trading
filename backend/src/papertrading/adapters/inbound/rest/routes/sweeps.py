@@ -26,6 +26,7 @@ class SweepIn(BaseModel):
     params: dict[str, Any] = Field(default_factory=dict)
     grid: dict[str, Any] = Field(..., description="name to a list of values or {from,to,step}")
     initial_quote: float = 10000.0
+    bar_magnifier: bool = False
     seed: int = 0
 
 
@@ -69,6 +70,7 @@ async def start_sweep(api: ApiDep, body: SweepIn) -> dict[str, Any]:
         end=body.end,
         params=body.params,
         initial_quote=Decimal(str(body.initial_quote)),
+        bar_magnifier=body.bar_magnifier,
         seed=body.seed,
         strategy=strategy,
         strategy_version=version,

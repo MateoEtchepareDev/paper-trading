@@ -93,6 +93,10 @@ class Metrics:
     return_ci_high_pct: float | None = None
     deflated_sharpe: float | None = None  # filled by the application (needs the attempts)
     attempts: int | None = None  # filled by the application
+    ambiguous_candles: int = 0  # F23: candles where two exits of one OCO could both trigger
+    magnifier_resolved: int = 0  # F23: ambiguous candles decided from the smaller candles
+    magnifier_missing: int = 0  # F23: smaller candles missing, the worse outcome assumed
+    magnifier_still_ambiguous: int = 0  # F23: both exits inside one smaller candle
 
     def to_dict(self) -> dict[str, Any]:
         """Snake_case keys, numbers or None. Nested groups and lists become dicts and lists."""

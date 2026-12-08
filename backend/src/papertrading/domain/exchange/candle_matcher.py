@@ -22,7 +22,12 @@ from papertrading.domain.models import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
+
+    from papertrading.domain.engine.magnifier import Resolution, StopPrice
     from papertrading.domain.engine.settings import BacktestSettings
+
+    Resolver = Callable[[Order, Sequence[Candle], StopPrice], Resolution]
 
 _ZERO = Decimal("0")
 _BPS = Decimal("10000")
@@ -134,6 +139,8 @@ class CandleMatcher:
         account: Account,
         settings: BacktestSettings,
         symbols: Mapping[str, SymbolInfo] | None = None,
+        small_candles: Mapping[int, Sequence[Candle]] | None = None,
+        resolve: Resolver | None = None,
     ) -> None:
         self._account = account
         self._settings = settings
@@ -143,7 +150,14 @@ class CandleMatcher:
         self._used: dict[int, Decimal] = {}
         self._errors: list[ErrorInfo] = []
         self._last_close: Decimal | None = None
+        self._small = small_candles
+        self._resolve = resolve
+        self._forced: dict[int, Decimal] = {}
         self.ambiguous_candles = 0
+        self.ambiguous_times: list[int] = []
+        self.magnifier_resolved = 0
+        self.magnifier_missing = 0
+        self.magnifier_still_ambiguous = 0
 
     def drain_errors(self) -> list[ErrorInfo]:
         errors, self._errors = self._errors, []
@@ -197,7 +211,7 @@ class CandleMatcher:
 
     def _oco_ambiguity(self, orders: Iterable[Order], bar: _Bar) -> set[int]:
         open_orders = [o for o in orders if _is_open(o)]
-        suppressed: set[int] = set()
+        pairs: list[tuple[Order, Order]] = []
         for order in open_orders:
             if order.type is not OrderType.LIMIT_MAKER or order.order_list_id == -1:
                 continue
@@ -212,10 +226,51 @@ class CandleMatcher:
             if sibling is None:
                 continue
             if _resting_fires(order, bar) and self._stop_fires(sibling, bar):
-                suppressed.add(order.order_id)
-        if suppressed:
+                pairs.append((order, sibling))
+        if pairs:
             self.ambiguous_candles += 1
+            self.ambiguous_times.append(bar.t)
+        suppressed: set[int] = set()
+        for limit, stop in pairs:
+            suppressed |= self._decide(limit, stop, bar)
         return suppressed
+
+    def _decide(self, limit: Order, stop: Order, bar: _Bar) -> set[int]:
+        """Which leg of an ambiguous pair is held back. Without the magnifier, or when it cannot
+        tell, the stop (the worse outcome) is kept; the limit is held back."""
+        if self._small is None or self._resolve is None:
+            return {limit.order_id}
+        smalls = self._small.get(bar.t)
+        if smalls is None:
+            self.magnifier_missing += 1
+            return {limit.order_id}
+        answer = self._resolve(limit, smalls, self._stop_walker(stop))
+        if answer.winner == "limit":
+            self.magnifier_resolved += 1
+            return {stop.order_id}
+        if answer.winner == "stop" and answer.stop_price is not None:
+            self.magnifier_resolved += 1
+            self._forced[stop.order_id] = answer.stop_price
+            return {limit.order_id}
+        if answer.reason == "still_ambiguous":
+            self.magnifier_still_ambiguous += 1
+        else:
+            self.magnifier_missing += 1
+        return {limit.order_id}
+
+    def _stop_walker(self, stop: Order) -> Callable[[Candle], Decimal | None]:
+        """Trigger prices of the stop over the smaller candles, in order (trailing state kept)."""
+        state = self._trail.get(stop.order_id)
+
+        def walk(candle: Candle) -> Decimal | None:
+            nonlocal state
+            bar = _bar(candle)
+            if stop.trailing_delta is None or state is None:
+                return _stop_trigger(stop, bar)
+            price, state = _trailing_trigger(stop, bar, state)
+            return price
+
+        return walk
 
     def _stop_fires(self, order: Order, bar: _Bar) -> bool:
         if order.type not in STOP_TYPES or order.order_id in self._triggered:
@@ -239,6 +294,9 @@ class CandleMatcher:
             self._trail[order.order_id] = state
         else:
             price = _stop_trigger(order, bar)
+        forced = self._forced.pop(order.order_id, None)
+        if forced is not None:
+            price = forced
         if price is None:
             return []
         if _once(order) and price != bar.o:

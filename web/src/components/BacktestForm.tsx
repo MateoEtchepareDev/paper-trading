@@ -47,6 +47,7 @@ export function BacktestForm({
   const [from, setFrom] = useState(prefill.start ?? "");
   const [to, setTo] = useState(prefill.end ?? "");
   const [params, setParams] = useState(prefill.params ?? "{}");
+  const [magnifier, setMagnifier] = useState(false);
   const [localError, setLocalError] = useState<Field | null>(null);
 
   const apiField = (error: unknown): Field | null => {
@@ -73,6 +74,7 @@ export function BacktestForm({
       end: to.trim(),
       params: parsed,
       initial_quote: 10000,
+      bar_magnifier: magnifier,
       seed: 0,
     };
     start.mutate(body, { onSuccess: (run) => onStarted(run) });
@@ -135,6 +137,19 @@ export function BacktestForm({
         </span>
         {message(F.params)}
       </label>
+      <label className="toggle">
+        <input
+          type="checkbox"
+          role="switch"
+          checked={magnifier}
+          aria-describedby="magnifier-hint"
+          onChange={(e) => setMagnifier(e.target.checked)}
+        />
+        <span>{t("research.form.magnifier")}</span>
+      </label>
+      <span id="magnifier-hint" className="hint">
+        {t("research.form.magnifierHint")}
+      </span>
       {start.isError ? <ErrorNotice error={start.error} /> : null}
       <button type="submit" className="submit buy" disabled={start.isPending}>
         {start.isPending ? t("research.form.running") : t("research.form.run")}

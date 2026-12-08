@@ -152,6 +152,10 @@ def _run_dict(record: RunRecord) -> dict[str, Any]:
             "t_stat": m.t_stat,
             "return_ci_low_pct": m.return_ci_low_pct,
             "return_ci_high_pct": m.return_ci_high_pct,
+            "ambiguous_candles": m.ambiguous_candles,
+            "magnifier_resolved": m.magnifier_resolved,
+            "magnifier_missing": m.magnifier_missing,
+            "magnifier_still_ambiguous": m.magnifier_still_ambiguous,
         }
     return data
 
@@ -409,6 +413,7 @@ class BacktestTools:
         params: dict[str, Any] | None = None,
         initial_quote: float = 10000.0,
         seed: int = 0,
+        bar_magnifier: bool = False,
     ) -> CallToolResult:
         with tool_errors():
             if (code is None) == (strategy is None):
@@ -430,6 +435,7 @@ class BacktestTools:
                 end=parse_time(end, "end"),
                 params=params or {},
                 initial_quote=Decimal(str(initial_quote)),
+                bar_magnifier=bar_magnifier,
                 seed=seed,
                 strategy=strategy_name,
                 strategy_version=strategy_version,
@@ -553,6 +559,7 @@ class BacktestTools:
             "initial_quote": str(req.initial_quote),
             "slippage_bps": str(req.slippage_bps),
             "max_volume_pct": None if req.max_volume_pct is None else str(req.max_volume_pct),
+            "bar_magnifier": req.bar_magnifier,
             "seed": req.seed,
         }
         if include_code:

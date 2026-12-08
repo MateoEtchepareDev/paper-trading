@@ -43,6 +43,7 @@ class BacktestIn(Body):
     start: str | int
     end: str | int
     initial_quote: str = "10000"
+    bar_magnifier: bool = False
 
 
 class StartIn(Body):
@@ -149,6 +150,7 @@ async def backtest(api: ApiDep, body: BacktestIn) -> BacktestOut:
         parse_time(body.start, "start"),
         parse_time(body.end, "end"),
         Decimal(body.initial_quote),
+        bar_magnifier=body.bar_magnifier,
     )
     numbers = run_numbers(
         body.bot,

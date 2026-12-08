@@ -413,6 +413,11 @@
       "BacktestIn": {
         "additionalProperties": false,
         "properties": {
+          "bar_magnifier": {
+            "default": false,
+            "title": "Bar Magnifier",
+            "type": "boolean"
+          },
           "bot": {
             "title": "Bot",
             "type": "string"
@@ -2281,6 +2286,11 @@
             ],
             "title": "Alpha Annual Pct"
           },
+          "ambiguous_candles": {
+            "default": 0,
+            "title": "Ambiguous Candles",
+            "type": "integer"
+          },
           "annual_return_pct": {
             "anyOf": [
               {
@@ -2410,6 +2420,21 @@
               }
             ],
             "title": "Kurtosis"
+          },
+          "magnifier_missing": {
+            "default": 0,
+            "title": "Magnifier Missing",
+            "type": "integer"
+          },
+          "magnifier_resolved": {
+            "default": 0,
+            "title": "Magnifier Resolved",
+            "type": "integer"
+          },
+          "magnifier_still_ambiguous": {
+            "default": 0,
+            "title": "Magnifier Still Ambiguous",
+            "type": "integer"
           },
           "max_drawdown_duration_bars": {
             "anyOf": [
@@ -2687,6 +2712,11 @@
       },
       "MetricsOut": {
         "properties": {
+          "ambiguous_candles": {
+            "default": 0,
+            "title": "Ambiguous Candles",
+            "type": "integer"
+          },
           "annual_return_pct": {
             "anyOf": [
               {
@@ -2749,6 +2779,21 @@
           "final_equity": {
             "title": "Final Equity",
             "type": "number"
+          },
+          "magnifier_missing": {
+            "default": 0,
+            "title": "Magnifier Missing",
+            "type": "integer"
+          },
+          "magnifier_resolved": {
+            "default": 0,
+            "title": "Magnifier Resolved",
+            "type": "integer"
+          },
+          "magnifier_still_ambiguous": {
+            "default": 0,
+            "title": "Magnifier Still Ambiguous",
+            "type": "integer"
           },
           "max_drawdown_pct": {
             "anyOf": [
@@ -3690,6 +3735,10 @@
       },
       "RequestOut": {
         "properties": {
+          "bar_magnifier": {
+            "title": "Bar Magnifier",
+            "type": "boolean"
+          },
           "code": {
             "anyOf": [
               {
@@ -3784,6 +3833,7 @@
           "initial_quote",
           "slippage_bps",
           "max_volume_pct",
+          "bar_magnifier",
           "seed"
         ],
         "title": "RequestOut",
@@ -3939,6 +3989,11 @@
       "RunIn": {
         "additionalProperties": false,
         "properties": {
+          "bar_magnifier": {
+            "default": false,
+            "title": "Bar Magnifier",
+            "type": "boolean"
+          },
           "code": {
             "anyOf": [
               {
@@ -5210,6 +5265,11 @@
       },
       "SweepIn": {
         "properties": {
+          "bar_magnifier": {
+            "default": false,
+            "title": "Bar Magnifier",
+            "type": "boolean"
+          },
           "code": {
             "anyOf": [
               {

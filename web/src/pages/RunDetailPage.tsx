@@ -19,6 +19,7 @@ import { describeError } from "../api/errors";
 import { EquityChart } from "../components/EquityChart";
 import { ErrorNotice } from "../components/ErrorNotice";
 import { GuardPanel } from "../components/GuardPanel";
+import { MagnifierPanel } from "../components/MagnifierPanel";
 import { MetricsTable } from "../components/MetricsTable";
 import { MonthlyReturns } from "../components/MonthlyReturns";
 import { NoticeList } from "../components/NoticeList";
@@ -154,6 +155,9 @@ export function RunDetailPage() {
           holdout={holdoutOn ? t("research.guard.holdoutOn", { pct: settings.data?.holdout_pct ?? 0 }) : t("research.guard.holdoutOff")}
         />
       </div>
+      {report.data?.metrics ? (
+        <MagnifierPanel metrics={report.data.metrics} enabled={req.bar_magnifier} />
+      ) : null}
       {report.data?.metrics ? (
         <section className="card">
           <MonthlyReturns months={report.data.metrics.monthly_returns} years={report.data.metrics.yearly_returns} />

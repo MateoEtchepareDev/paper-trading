@@ -503,7 +503,9 @@
       "symbol": "Símbolo",
       "timeframe": "Marco temporal",
       "strategyExample": "momentum@1",
-      "dateExample": "2026-01-31"
+      "dateExample": "2026-01-31",
+      "magnifier": "Lupa de velas",
+      "magnifierHint": "Cuando un stop y un objetivo pueden activarse dentro de la misma vela, decide cuál se activa primero con velas más pequeñas. Desactivada por defecto; solo se descargan las velas pequeñas de esas velas."
     },
     "guard": {
       "holdout": "Holdout",
@@ -780,6 +782,15 @@
       "year": "Año",
       "yearly": "Año",
       "none": "Todavía no hay rentabilidad mensual."
+    },
+    "magnifier": {
+      "title": "Lupa de velas",
+      "on": "Activada: una vela ambigua se decide con sus velas más pequeñas.",
+      "off": "Desactivada: una vela ambigua toma el peor resultado.",
+      "ambiguous": "Velas ambiguas",
+      "resolved": "Decididas con velas más pequeñas",
+      "missing": "Velas pequeñas ausentes (peor resultado)",
+      "still": "Aún ambiguas (peor resultado)"
     }
   },
   "agents": {

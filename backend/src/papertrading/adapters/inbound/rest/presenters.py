@@ -43,6 +43,10 @@ def metrics_out(m: Metrics | None) -> MetricsOut | None:
         t_stat=m.t_stat,
         return_ci_low_pct=m.return_ci_low_pct,
         return_ci_high_pct=m.return_ci_high_pct,
+        ambiguous_candles=m.ambiguous_candles,
+        magnifier_resolved=m.magnifier_resolved,
+        magnifier_missing=m.magnifier_missing,
+        magnifier_still_ambiguous=m.magnifier_still_ambiguous,
     )
 
 
@@ -64,6 +68,7 @@ def request_out(record: RunRecord, include_code: bool = False) -> RequestOut:
         initial_quote=str(req.initial_quote),
         slippage_bps=str(req.slippage_bps),
         max_volume_pct=None if req.max_volume_pct is None else str(req.max_volume_pct),
+        bar_magnifier=req.bar_magnifier,
         seed=req.seed,
         code=req.code if include_code else None,
     )

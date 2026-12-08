@@ -33,8 +33,8 @@ Updated by the lead at the end of each loop (see [development.md](development.md
 | F36 | n8n integration (optional external driver) | R23 | in progress (blocked: Docker down; e2e pending) | [F36](specs/F36-n8n-driver.md) | |
 | F21 | Bots: Spot Grid, DCA, Rebalancing | R22 | **done** | [F21](specs/F21-bots.md) | 2026-12-08 |
 | F22 | Parameter sweeps | R15 | **done** | [F22](specs/F22-parameter-sweeps.md) | 2026-12-08 |
-| F23 | Bar magnifier | R3 | in progress | [F23](specs/F23-bar-magnifier.md) | |
-| F24 | Traditional markets (yfinance) | R1 | todo | | |
+| F23 | Bar magnifier | R3 | **done** | [F23](specs/F23-bar-magnifier.md) | 2026-12-08 |
+| F24 | Traditional markets (yfinance) | R1 | in progress | [F24](specs/F24-traditional-markets.md) | |
 | F25 | USDⓈ-M futures | R21 | todo | | |
 | F26 | OTO, OTOCO, take-profit orders, Futures Grid, TWAP, VP | R17, R22 | todo | | |
 | F27 | Bar replay | R14 | todo | | |
@@ -72,13 +72,14 @@ Each entry: date, how to test it, how it was tested, known limits.
 - **F35 Web: Agents** (2026-12-08): `cd web; npx playwright test e2e/f35-agents.spec.ts`. Agents list with start form (qualification from the backend) and pause-all; session page with decision markers beside the chart, a live journal timeline, limits headroom, cost, report and children; compare modes; model settings with a test button and a write-only key. [Details](specs/F35-web-agents.md#result).
 - **F21 Bots** (2026-12-08): `uv run pytest -q backend/tests -k f21`; the web page is at `/bots`. Spot Grid, Spot DCA and Rebalancing, with Binance's settings: preview, backtest (counted as attempts), live with reserved funds, restart recovery and bot numbers; MCP and REST. Rebalancing runs as an agent session with a deterministic driver. [Details](specs/F21-bots.md#result).
 - **F22 Parameter sweeps** (2026-12-08): `uv run pytest -q backend/tests -k f22`. Sweep a strategy over up to 200 combinations, each counted as an attempt first, with a ranked table, a heatmap and an isolated-peak warning; MCP, REST and the web Sweep page. [Details](specs/F22-parameter-sweeps.md#result).
+- **F23 Bar magnifier** (2026-12-08): `uv run pytest -q backend/tests -k f23`. An optional backtest setting that resolves candles where both OCO exits trigger from smaller candles (fetched only for those), with counts on the run. [Details](specs/F23-bar-magnifier.md#result).
 
 ## Resume here (2026-12-08, paused for a PC restart)
 
-- F21 and F22 are done.
+- F21, F22 and F23 are done.
 - **F36 n8n:** blocked until Docker Desktop starts (the user is fixing it).
   - Then check that `docker ps -a --filter name=pt-n8n` and `docker volume ls --filter name=pt-n8n` are empty (remove only those exact names), and run `uv run pytest -m n8n -q -s backend/tests/n8n`.
   - The 405 fix for GET and DELETE `/mcp` is untested end to end. See the F36 Progress section.
-- **Now:** F23 bar magnifier (the spec is written: `docs/specs/F23-bar-magnifier.md`).
+- **Now:** F24 traditional markets (yfinance).
 - Test policy: builders run only their feature's e2e; the lead runs the full e2e once at feature close, alone (memory).
 - Then F23 to F29, then the whole-project test.

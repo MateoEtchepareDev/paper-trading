@@ -207,6 +207,7 @@ class SweepService:
                 "max_volume_pct": None
                 if req.base.max_volume_pct is None
                 else str(req.base.max_volume_pct),
+                "bar_magnifier": req.base.bar_magnifier,
                 "seed": req.base.seed,
             },
             params=fixed,
