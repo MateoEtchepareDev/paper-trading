@@ -3,6 +3,7 @@
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
+from papertrading.application.agents import AgentService
 from papertrading.application.alerts import AlertService
 from papertrading.application.briefing import BriefingService
 from papertrading.application.events import EventFeed
@@ -45,4 +46,5 @@ class Services:
     alerts: AlertService | None = None
     fees: FeeSettings | None = None
     briefing: BriefingService | None = None
+    agents: AgentService | None = None
     exchange_closers: tuple[Callable[[], Awaitable[None]], ...] = ()

@@ -112,7 +112,7 @@ def test_an_f11_database_opens_and_its_run_reads_back(tmp_path: Path) -> None:
     conn.close()
 
     db = Database(path)
-    assert db.schema_version() == SCHEMA_VERSION == 6
+    assert db.schema_version() == SCHEMA_VERSION == 7
     store = SqliteRunStore(db)
     record = store.get(run_id)
     assert record is not None
@@ -137,7 +137,7 @@ def test_reopening_an_upgraded_database_changes_nothing(tmp_path: Path) -> None:
     conn.close()
     Database(path).close()
     reopened = Database(path)
-    assert reopened.schema_version() == 6
+    assert reopened.schema_version() == 7
     assert SqliteRunStore(reopened).get(run_id) is not None
     reopened.close()
 

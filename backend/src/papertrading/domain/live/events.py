@@ -36,6 +36,14 @@ class EventKind(StrEnum):
     STREAM_RECOVERED = "stream_recovered"
     PRICE_ALERT = "price_alert"
     WEBHOOK_FAILED = "webhook_failed"
+    AGENT_STARTED = "agent_started"
+    AGENT_STOPPED = "agent_stopped"
+    AGENT_PAUSED = "agent_paused"
+    AGENT_RESUMED = "agent_resumed"
+    AGENT_WAKE = "agent_wake"
+    AGENT_DRIVER_SILENT = "agent_driver_silent"
+    AGENT_LIMITS = "agent_limits"
+    AGENT_DECISION = "agent_decision"
 
 
 class Severity(StrEnum):
@@ -62,6 +70,14 @@ DEFAULT_SEVERITY: dict[EventKind, Severity] = {
     EventKind.STREAM_RECOVERED: Severity.INFO,
     EventKind.PRICE_ALERT: Severity.INFO,
     EventKind.WEBHOOK_FAILED: Severity.WARNING,
+    EventKind.AGENT_STARTED: Severity.INFO,
+    EventKind.AGENT_STOPPED: Severity.INFO,
+    EventKind.AGENT_PAUSED: Severity.WARNING,
+    EventKind.AGENT_RESUMED: Severity.INFO,
+    EventKind.AGENT_WAKE: Severity.INFO,
+    EventKind.AGENT_DRIVER_SILENT: Severity.WARNING,
+    EventKind.AGENT_LIMITS: Severity.INFO,
+    EventKind.AGENT_DECISION: Severity.INFO,
 }
 
 RULE_KINDS: frozenset[str] = frozenset({*(k.value for k in EventKind), LIVE_FILL})

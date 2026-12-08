@@ -199,7 +199,7 @@ def _metrics_from(stored: dict[str, Any]) -> Metrics:
     )
 
 
-def _order_from(data: Mapping[str, Any]) -> Order:
+def order_from(data: Mapping[str, Any]) -> Order:
     time_in_force = data["time_in_force"]
     return Order(
         order_id=data["order_id"],
@@ -224,7 +224,7 @@ def _order_from(data: Mapping[str, Any]) -> Order:
     )
 
 
-def _fill_from(data: Mapping[str, Any]) -> Fill:
+def fill_from(data: Mapping[str, Any]) -> Fill:
     return Fill(
         trade_id=data["trade_id"],
         order_id=data["order_id"],
@@ -278,8 +278,8 @@ def record_from(
             EquityPoint(time=item["time"], equity=Decimal(item["equity"]))
             for item in details["equity_curve"]
         ],
-        orders=[_order_from(item) for item in details["orders"]],
-        fills=[_fill_from(item) for item in details["fills"]],
+        orders=[order_from(item) for item in details["orders"]],
+        fills=[fill_from(item) for item in details["fills"]],
         rejected=[_error_from(item) for item in details["rejected"]],
         logs=list(details["logs"]),
         warnings=list(json.loads(columns["warnings"])),

@@ -519,8 +519,18 @@ def build_briefing(
     max_tokens: int,
 ) -> Briefing:
     """The full briefing for 1 to 3 symbols, cut to the token budget in the fixed order."""
+    return build_briefing_chars(as_of, symbols, account, budget_chars(max_tokens))
+
+
+def build_briefing_chars(
+    as_of: int,
+    symbols: Sequence[SymbolFacts],
+    account: AccountFacts | None,
+    limit: int,
+) -> Briefing:
+    """As build_briefing, cut to a number of characters (a session keeps part of its budget)."""
     sections = _full_sections(as_of, symbols, account)
-    text, cut = _fit(sections, budget_chars(max_tokens))
+    text, cut = _fit(sections, limit)
     kept = [s.kind for s in sections if s.kind not in cut]
     data = _data_of(sections, cut_kinds(cut))
     return Briefing(text, cut, {"as_of_ms": as_of, "sections": kept, "values": data})
@@ -552,9 +562,18 @@ def build_detail(
     max_tokens: int,
 ) -> Briefing:
     """One section in full (within the budget): candles, book, trades or orders."""
+    return build_detail_chars(as_of, symbols, detail, budget_chars(max_tokens))
+
+
+def build_detail_chars(
+    as_of: int,
+    symbols: Sequence[SymbolFacts],
+    detail: str,
+    limit: int,
+) -> Briefing:
+    """As build_detail, cut to a number of characters."""
     if detail not in DETAILS:
         raise ValueError(f"unknown detail {detail}")
-    limit = budget_chars(max_tokens)
     head = [_header(as_of, symbols[0].wake, [f.symbol for f in symbols]).lines[0]]
     head += [line for f in symbols for line in _market(f).lines]
     rows, title = _detail_rows(detail, symbols[0], symbols)

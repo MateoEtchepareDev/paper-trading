@@ -3,7 +3,7 @@
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 
-from papertrading.adapters.inbound.mcp.agent_tools import BriefingTools
+from papertrading.adapters.inbound.mcp.agent_tools import AgentTools, BriefingTools
 from papertrading.adapters.inbound.mcp.event_tools import EventTools
 from papertrading.adapters.inbound.mcp.live_tools import LiveTools
 from papertrading.adapters.inbound.mcp.tools import BacktestTools
@@ -13,7 +13,9 @@ INSTRUCTIONS = (
     "Paper-trading backtests and a virtual Binance spot account. Read get_guide first, then "
     "validate_strategy, then run_backtest. download_data fetches candles when they are missing. "
     "get_market shows prices and the book; place_order trades the paper wallet. start_live runs "
-    "a saved strategy on live prices with virtual money; get_live and stop_live watch and stop it."
+    "a saved strategy on live prices with virtual money; get_live and stop_live watch and stop "
+    "it. start_agent gives the LLM its own budget and "
+    "limits: read get_briefing(agent_id) and get_agent, trade with agent_id, and log_decision."
 )
 
 
@@ -24,6 +26,7 @@ def build_mcp_server(
     live: LiveTools | None = None,
     events: EventTools | None = None,
     briefing: BriefingTools | None = None,
+    agents: AgentTools | None = None,
 ) -> FastMCP:
     server = FastMCP(
         "paper-trading",
@@ -42,4 +45,6 @@ def build_mcp_server(
         events.register(server)
     if briefing is not None:
         briefing.register(server)
+    if agents is not None:
+        agents.register(server)
     return server

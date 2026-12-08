@@ -94,7 +94,7 @@ def _order_row(order: Order, state: AccountState, triggered: frozenset[int]) -> 
     )
 
 
-def _order_from(row: Any) -> Order:
+def order_from(row: Any) -> Order:
     return Order(
         order_id=int(row["order_id"]),
         client_order_id=str(row["client_order_id"]),
@@ -118,7 +118,7 @@ def _order_from(row: Any) -> Order:
     )
 
 
-def _fill_from(row: Any) -> Fill:
+def fill_from(row: Any) -> Fill:
     return Fill(
         trade_id=int(row["trade_id"]),
         order_id=int(row["order_id"]),
@@ -166,7 +166,7 @@ class SqliteTradingStore:
             for r in self._db.query("SELECT * FROM wallet_balances ORDER BY wallet, asset")
         ]
         order_rows = self._db.query("SELECT * FROM paper_orders ORDER BY order_id")
-        orders = [_order_from(r) for r in order_rows]
+        orders = [order_from(r) for r in order_rows]
         order_locks = {
             int(r["order_id"]): (str(r["lock_asset"]), Decimal(r["lock_amount"]))
             for r in order_rows
@@ -182,7 +182,7 @@ class SqliteTradingStore:
             for r in self._db.query("SELECT * FROM paper_order_lists")
         }
         fills = [
-            _fill_from(r) for r in self._db.query("SELECT * FROM paper_fills ORDER BY trade_id")
+            fill_from(r) for r in self._db.query("SELECT * FROM paper_fills ORDER BY trade_id")
         ]
         triggered = frozenset(int(r["order_id"]) for r in order_rows if r["triggered"])
         trails = {

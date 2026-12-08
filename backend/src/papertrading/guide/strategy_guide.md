@@ -236,3 +236,24 @@ class DipBuyer(Strategy):
 A rule that looks good on one history can be luck. If you try many parameter sets on the same
 candles and keep the best, the result is biased upward. Use a holdout period that you did not
 tune on, and check the result there. Whether to keep a holdout is your choice.
+
+## Agents
+
+An agent session is a driver outside the app that trades a sub-wallet of its own under hard
+limits. Its orders go to the live matcher, never to spot, and every decision is journaled.
+Start one with `start_agent`; it reserves the budget and runs until you stop it or a limit does.
+
+External driver loop (your model does the deciding):
+
+```
+id = start_agent(symbols=["BTCUSDT"], quote="200", timeframe="15m")
+wake = wait for an agent_wake event for id (get_events)
+brief = get_briefing(agent_id=id)   # the session block: budget, positions, limits, last decisions
+action, why = decide(brief)         # buy, sell, hold, cancel or adjust, with a reason of 600 characters at most
+place_order(..., agent_id=id) if action trades
+log_decision(agent_id=id, action=action, reasoning=why, confidence="0.6")
+```
+
+The limits (`get_agent` shows them) refuse an order past its boundary with code `agent_limit`
+and a hint. Five refusals in an hour pause the session. The LLM can only tighten limits; the
+person loosens them. A daily loss pauses until 00:00 UTC; a total loss stops and sells.

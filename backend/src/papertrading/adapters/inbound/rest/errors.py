@@ -12,9 +12,24 @@ from papertrading.domain.errors import ErrorInfo
 logger = logging.getLogger("papertrading.api")
 
 NOT_FOUND_SUFFIX = "_not_found"
-BAD_REQUEST_CODES = frozenset({"invalid_request", "import_not_allowed", "order_args"})
-CONFLICT_CODES = frozenset({"holdout_period", "holdout_off", "no_data"})
-UNAVAILABLE_CODES = frozenset({"sandbox_unavailable", "data_unavailable", "trading_unavailable"})
+BAD_REQUEST_CODES = frozenset(
+    {"invalid_request", "import_not_allowed", "order_args", "reasoning_too_long", "agent_limit"}
+)
+CONFLICT_CODES = frozenset(
+    {
+        "holdout_period",
+        "holdout_off",
+        "no_data",
+        "agent_not_paused",
+        "agent_paused",
+        "agent_stopped",
+        "agents_limit",
+        "live_limit",
+    }
+)
+UNAVAILABLE_CODES = frozenset(
+    {"sandbox_unavailable", "data_unavailable", "trading_unavailable", "agents_unavailable"}
+)
 ORDER_CONFLICT_CODES = frozenset(
     {"order_not_open", "duplicate_client_order_id", "locked_funds", "reservation_exists"}
 )
@@ -34,6 +49,8 @@ ORDER_CODE_PREFIXES = (
 def status_for(code: str) -> int:
     if code == "admin_required":
         return 401
+    if code == "internal_error":
+        return 500
     if code.endswith(NOT_FOUND_SUFFIX):
         return 404
     if code in CONFLICT_CODES:
@@ -46,7 +63,8 @@ def status_for(code: str) -> int:
         return 400
     if code.startswith(ORDER_CODE_PREFIXES):
         return 400
-    return 500
+    # Any other domain error is the client's to fix. 500 is for unexpected exceptions only.
+    return 400
 
 
 def error_body(info: ErrorInfo) -> ErrorBody:

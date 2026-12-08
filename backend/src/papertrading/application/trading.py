@@ -6,10 +6,13 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal
 
+from papertrading.application.agents import AgentService
 from papertrading.application.paper_book import PaperBook
 from papertrading.application.ports import AccountEventRow, StreamState, Ticker
 from papertrading.application.tickers import TickerService
 from papertrading.domain.errors import (
+    DomainError,
+    ErrorInfo,
     no_market_data_error,
     shape_error,
     unknown_symbol_error,
@@ -60,6 +63,7 @@ class PlaceArgs:
     source: OrderSource = OrderSource.LLM
     source_id: str | None = None
     client_order_id: str | None = None
+    agent_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,9 +135,15 @@ class BookState:
 
 
 class Trading:
-    def __init__(self, book: PaperBook, tickers: TickerService | None = None) -> None:
+    def __init__(
+        self,
+        book: PaperBook,
+        tickers: TickerService | None = None,
+        agents: AgentService | None = None,
+    ) -> None:
         self._book = book
         self._tickers = tickers
+        self._agents = agents
         self._trade_log: dict[str, deque[PublicTrade]] = {}
         self._held: dict[str, int] = {}
         self._logging = False
@@ -141,6 +151,8 @@ class Trading:
     async def place(self, args: PlaceArgs) -> list[Order]:
         await self._book.ensure_started()
         info = self._info(args.symbol)
+        if args.agent_id is not None:
+            return await self._place_for_agent(args, info)
         live = self._book.live
         watching = live.latest_book(args.symbol) is None and live.last_price(args.symbol) is None
         if watching:
@@ -156,17 +168,31 @@ class Trading:
             if watching:
                 await live.unwatch(args.symbol)
 
-    async def cancel(self, order_id: int) -> Cancelled:
+    async def cancel(self, order_id: int, agent_id: str | None = None) -> Cancelled:
         await self._book.ensure_started()
+        if agent_id is not None:
+            order, released = await self._agent_service().cancel(agent_id, order_id)
+            return Cancelled([order], released)
         return await self._cancel_targets([order_id])
 
-    async def cancel_all(self, symbol: str | None) -> Cancelled:
+    async def cancel_all(self, symbol: str | None, agent_id: str | None = None) -> Cancelled:
         await self._book.ensure_started()
+        if agent_id is not None:
+            return await self._cancel_agent_all(agent_id, symbol)
         targets = [o.order_id for o in self._book.account.open_orders(symbol)]
         return await self._cancel_targets(targets)
 
-    async def orders(self, status: str, symbol: str | None, limit: int, offset: int) -> list[Order]:
+    async def orders(
+        self,
+        status: str,
+        symbol: str | None,
+        limit: int,
+        offset: int,
+        agent_id: str | None = None,
+    ) -> list[Order]:
         await self._book.ensure_started()
+        if agent_id is not None:
+            return await self._agent_service().orders(agent_id, status, symbol, limit, offset)
         if status == "history":
             found = [o for o in self._book.account.history() if _match(o, symbol)]
         else:
@@ -174,8 +200,12 @@ class Trading:
         found.sort(key=lambda o: o.order_id, reverse=True)
         return found[offset : offset + limit]
 
-    async def fills(self, symbol: str | None, limit: int, offset: int) -> list[Fill]:
+    async def fills(
+        self, symbol: str | None, limit: int, offset: int, agent_id: str | None = None
+    ) -> list[Fill]:
         await self._book.ensure_started()
+        if agent_id is not None:
+            return await self._agent_service().fills(agent_id, symbol, limit, offset)
         found = [f for f in self._book.account.fills() if symbol is None or f.symbol == symbol]
         found.reverse()
         return found[offset : offset + limit]
@@ -355,6 +385,10 @@ class Trading:
         return info
 
     async def _place_oco(self, args: PlaceArgs, info: SymbolInfo) -> tuple[Order, Order]:
+        above, below = self._oco_legs(args, info)
+        return await self._book.live.place_oco(above, below)
+
+    def _oco_legs(self, args: PlaceArgs, info: SymbolInfo) -> tuple[OrderRequest, OrderRequest]:
         if args.stop is None:
             raise shape_error("stop", "an OCO needs both stop and take_profit")
         if args.side is Side.SELL:
@@ -363,7 +397,43 @@ class Trading:
         else:
             above = self._leg(args, info, self._stop_type(args), stop=args.stop, price=args.price)
             below = self._leg(args, info, OrderType.LIMIT_MAKER, price=args.take_profit)
-        return await self._book.live.place_oco(above, below)
+        return above, below
+
+    async def _place_for_agent(self, args: PlaceArgs, info: SymbolInfo) -> list[Order]:
+        """An order of an agent session: the same request, placed on the session's account."""
+        agents = self._agent_service()
+        agent_id = args.agent_id
+        if agent_id is None:
+            raise shape_error("agent_id", "give the agent_id of the session")
+        if args.take_profit is not None:
+            above, below = self._oco_legs(args, info)
+            pair = await agents.place_oco(agent_id, above, below)
+            return list(pair)
+        order_type = args.type or _infer_type(args)
+        req = self._request(args, info, order_type)
+        return await agents.place(agent_id, req)
+
+    async def _cancel_agent_all(self, agent_id: str, symbol: str | None) -> Cancelled:
+        agents = self._agent_service()
+        orders: list[Order] = []
+        released: dict[str, Decimal] = {}
+        for order in await agents.orders(agent_id, "open", symbol, 1_000, 0):
+            cancelled, freed = await agents.cancel(agent_id, order.order_id)
+            orders.append(cancelled)
+            for asset, amount in freed.items():
+                released[asset] = released.get(asset, _ZERO) + amount
+        return Cancelled(orders, released)
+
+    def _agent_service(self) -> AgentService:
+        if self._agents is None:
+            raise DomainError(
+                ErrorInfo(
+                    code="agents_unavailable",
+                    message="Agent sessions are not configured.",
+                    hint="start the app with its database",
+                )
+            )
+        return self._agents
 
     def _stop_type(self, args: PlaceArgs) -> OrderType:
         return OrderType.STOP_LOSS_LIMIT if args.price is not None else OrderType.STOP_LOSS

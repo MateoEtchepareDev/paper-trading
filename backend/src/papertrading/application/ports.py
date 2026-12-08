@@ -5,6 +5,7 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Protocol
 
+from papertrading.domain.agent.limits import Limits
 from papertrading.domain.engine.step import EquityPoint, PortfolioView
 from papertrading.domain.errors import ErrorInfo
 from papertrading.domain.exchange.account import AccountState
@@ -583,3 +584,139 @@ class Notifier(Protocol):
     """Posts one JSON message. Raises NotifyError on any failure (timeout, HTTP error, network)."""
 
     async def post(self, url: str, payload: Mapping[str, object]) -> None: ...
+
+
+@dataclass(frozen=True, slots=True)
+class AgentConfig:
+    """An agent session's settings, fixed at start except the limits (tighten, loosen)."""
+
+    agent_id: str
+    created: int
+    symbols: tuple[str, ...]
+    quote_asset: str
+    timeframe: str
+    budget: Decimal
+    start_value: Decimal
+    instructions: str | None
+    limits: Limits
+    take_profit_pct: Decimal | None
+    stop_below: Mapping[str, Decimal]
+    stop_above: Mapping[str, Decimal]
+    silent_pause: bool
+    driver: str = "external"
+
+
+@dataclass(frozen=True, slots=True)
+class AgentState:
+    """What changes while a session runs. Orders and fills are stored in their own rows."""
+
+    status: str
+    pause_reason: str | None
+    stop_reason: str | None
+    ended: int | None
+    last_candle: int | None
+    wakes: int
+    pending: str | None
+    unanswered: int
+    wake_time: int | None
+    prev_wake: int | None
+    day_start: int
+    day_equity: Decimal
+    resume_at: int | None
+    open_refusals: tuple[Mapping[str, str], ...]
+    recent_refusals: tuple[int, ...]
+    cancelled: tuple[int, ...]
+    decision_mark: int
+    briefing: Mapping[str, str] | None
+    prices: Mapping[str, Decimal]
+    wallet: Mapping[str, tuple[Decimal, Decimal]]
+    account: AccountState
+    matcher: MatcherState
+
+
+@dataclass(frozen=True, slots=True)
+class AgentRecord:
+    config: AgentConfig
+    state: AgentState
+
+
+@dataclass(frozen=True, slots=True)
+class DecisionRecord:
+    """One journal row. `decision_id` is 0 until the store gives it one."""
+
+    time: int
+    trigger: str
+    action: str
+    reasoning: str
+    driver: str
+    confidence: Decimal | None = None
+    next_check: str | None = None
+    model: str | None = None
+    orders_placed: tuple[int, ...] = ()
+    orders_cancelled: tuple[int, ...] = ()
+    refusals: tuple[Mapping[str, str], ...] = ()
+    tokens_in: int | None = None
+    tokens_out: int | None = None
+    briefing_hash: str | None = None
+    briefing_text: str | None = None
+    decision_id: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class AgentChange:
+    """One save of a session, written in one transaction with the feed events it causes."""
+
+    agent_id: str
+    state: AgentState
+    orders: list[Order]
+    fills: list[Fill]
+    equity: list[EquityPoint]
+    events: list[AccountEventRow]
+    ledger: list[LedgerRow]
+    feed: list[FeedDraft] = field(default_factory=list[FeedDraft])
+    decisions: list[DecisionRecord] = field(default_factory=list[DecisionRecord])
+    config: AgentConfig | None = None
+
+
+class AgentStore(Protocol):
+    """Agent sessions on disk. `create` and `commit` each write one transaction, or nothing."""
+
+    def create(self, config: AgentConfig, change: AgentChange) -> None: ...
+
+    def commit(self, change: AgentChange) -> None: ...
+
+    def load(self, agent_id: str) -> AgentRecord | None: ...
+
+    def live(self) -> list[AgentRecord]:
+        """Sessions that are running or paused, oldest first."""
+        ...
+
+    def starting(self) -> list[AgentRecord]:
+        """Sessions whose start did not finish, oldest first."""
+        ...
+
+    def finished_with_funds(self) -> list[AgentRecord]:
+        """Stopped or failed sessions; recovery checks each for funds left in its wallet."""
+        ...
+
+    def unit(self) -> AbstractContextManager[Any]: ...
+
+    def recent(self, limit: int) -> list[AgentRecord]:
+        """The newest sessions first, of any status."""
+        ...
+
+    def count_active(self) -> int:
+        """Sessions that are starting, running or paused."""
+        ...
+
+    def equity(self, agent_id: str) -> list[EquityPoint]: ...
+
+    def events(self, agent_id: str) -> list[AccountEventRow]: ...
+
+    def decisions(self, agent_id: str, limit: int, offset: int) -> list[DecisionRecord]:
+        """The newest decisions first."""
+        ...
+
+    def get_max_agents(self) -> int | None: ...
+
+    def set_max_agents(self, value: int) -> None: ...

@@ -8,6 +8,7 @@ briefing makes no exchange call. Validation errors carry codes and hints."""
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
 from papertrading.application.ports import Ticker
 from papertrading.application.runs import invalid_request
@@ -23,11 +24,16 @@ from papertrading.domain.agent.briefing import (
     PositionFact,
     Stats24h,
     SymbolFacts,
-    build_briefing,
-    build_detail,
+    budget_chars,
+    build_briefing_chars,
+    build_detail_chars,
 )
+from papertrading.domain.agent.session_briefing import session_block
 from papertrading.domain.exchange.wallet import WalletKind
 from papertrading.domain.models import Candle, Order, OrderStatus
+
+if TYPE_CHECKING:
+    from papertrading.application.agents import AgentService
 
 DEFAULT_MAX_TOKENS = 2_500
 MIN_MAX_TOKENS = 300
@@ -139,9 +145,19 @@ class BriefingService:
         detail: str | None = None,
         max_tokens: int = DEFAULT_MAX_TOKENS,
     ) -> BriefingResult:
+        budget = _check_tokens(max_tokens)
+        return await self._build(symbols, timeframe, account, detail, budget_chars(budget))
+
+    async def _build(
+        self,
+        symbols: Sequence[str],
+        timeframe: str,
+        account: bool,
+        detail: str | None,
+        limit: int,
+    ) -> BriefingResult:
         names = _check_symbols(symbols)
         frame = _check_timeframe(timeframe)
-        budget = _check_tokens(max_tokens)
         if detail is not None and detail not in DETAILS:
             raise invalid_request("detail", f"detail must be one of {', '.join(DETAILS)}")
         for name in names:
@@ -152,10 +168,39 @@ class BriefingService:
         acct = await self._account(facts) if account else None
         as_of = max(_last_close_ms(f, now) for f in facts)
         if detail is None:
-            built = build_briefing(as_of, facts, acct, budget)
+            built = build_briefing_chars(as_of, facts, acct, limit)
         else:
-            built = build_detail(as_of, facts, detail, budget)
+            built = build_detail_chars(as_of, facts, detail, limit)
         return BriefingResult(built, tuple(names), frame)
+
+    async def for_session(
+        self,
+        agents: "AgentService",
+        agent_id: str,
+        detail: str | None = None,
+        max_tokens: int = DEFAULT_MAX_TOKENS,
+    ) -> BriefingResult:
+        """The session block (account, positions, limits, since the last wake, last decisions)
+        followed by the market briefing of its symbols, all within the budget. The block shrinks
+        first (see session_block); its account and limits lines are never cut. The market part
+        gets the rest. Reading it is kept for the next decision's journal."""
+        limit = budget_chars(_check_tokens(max_tokens))
+        facts = await agents.facts(agent_id)
+        block = session_block(facts, limit)
+        room = limit - len(block) - 1
+        data: dict[str, object] = {"session": agent_id, "wake": facts.wake}
+        cut: tuple[str, ...] = ()
+        text = block
+        if room > 0:
+            market = await self._build(facts.symbols, facts.timeframe, False, detail, room)
+            if market.briefing.text:
+                text = f"{block}\n{market.briefing.text}"
+            cut = market.briefing.cut
+            data = {**market.briefing.data, **data}
+        if facts.status in ("running", "paused"):
+            await agents.note_briefing(agent_id, text)
+        built = Briefing(text, cut, data)
+        return BriefingResult(built, facts.symbols, facts.timeframe)
 
     async def _symbol(
         self, symbol: str, frame: str, now: int, ticker: Ticker | None

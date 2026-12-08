@@ -16,6 +16,7 @@ from papertrading.adapters.inbound.rest.errors import (
     validation_handler,
 )
 from papertrading.adapters.inbound.rest.routes import (
+    agents,
     briefing,
     data,
     events,
@@ -82,6 +83,7 @@ def install_api(app: FastAPI, services: Services) -> None:
         live,
         events,
         briefing,
+        agents,
     ):
         app.include_router(module.router, prefix=API_PREFIX)
 

@@ -10,15 +10,17 @@ from application.paper_support import Clock, make_book
 from mcp.server.fastmcp import FastMCP
 from mcp.shared.memory import create_connected_server_and_client_session
 
-from papertrading.adapters.inbound.mcp.agent_tools import BriefingTools
+from papertrading.adapters.inbound.mcp.agent_tools import AgentTools, BriefingTools
 from papertrading.adapters.inbound.mcp.event_tools import EventTools
 from papertrading.adapters.inbound.mcp.live_tools import LiveTools
 from papertrading.adapters.inbound.mcp.server import build_mcp_server
 from papertrading.adapters.inbound.mcp.trading_tools import TradingTools
 from papertrading.adapters.outbound.notify.webhook import HttpxNotifier
+from papertrading.adapters.outbound.storage.agent_store import SqliteAgentStore
 from papertrading.adapters.outbound.storage.database import Database
 from papertrading.adapters.outbound.storage.event_store import SqliteFeedStore
 from papertrading.adapters.outbound.storage.live_store import SqliteLiveStore
+from papertrading.application.agents import AgentService
 from papertrading.application.alerts import AlertService, WebhookSender
 from papertrading.application.briefing import BriefingService
 from papertrading.application.events import EventFeed
@@ -51,8 +53,6 @@ def full_server(tmp_path: Path) -> tuple[FastMCP, EventFeed, AlertService]:
     db = Database(tmp_path / "paper.sqlite")
     clock = Clock(NOW)
     book, _, _ = make_book(tmp_path / "paper.sqlite", clock, db=db)
-    core = Trading(book)
-    trading = TradingTools(core, WalletService(book))
     live = LiveControl(
         book,
         SqliteLiveStore(db),
@@ -62,6 +62,9 @@ def full_server(tmp_path: Path) -> tuple[FastMCP, EventFeed, AlertService]:
         clock,
         3,
     )
+    agents = AgentService(book, SqliteAgentStore(db), NoCandles(), clock, live)  # pyright: ignore[reportArgumentType]
+    core = Trading(book, None, agents)
+    trading = TradingTools(core, WalletService(book))
     feed = EventFeed(SqliteFeedStore(db), clock)
     sender = WebhookSender(HttpxNotifier(), feed, SqliteFeedStore(db), clock)
     alerts = AlertService(SqliteFeedStore(db), feed, book, NoTicker(), clock, sender)  # pyright: ignore[reportArgumentType]
@@ -71,7 +74,8 @@ def full_server(tmp_path: Path) -> tuple[FastMCP, EventFeed, AlertService]:
         trading,
         LiveTools(live),
         EventTools(feed, alerts),
-        BriefingTools(BriefingService(core, WalletService(book), clock)),
+        BriefingTools(BriefingService(core, WalletService(book), clock), agents),
+        AgentTools(agents),
     )
     return server, feed, alerts
 
@@ -85,11 +89,11 @@ def _risk(message: str, source: str = "L-1a2b3c4d") -> Any:
     return draft(EventKind.RISK_STOP, NOW + 301_000, source, message)
 
 
-async def test_twenty_three_tools_and_none_of_them_sets_the_webhook(tmp_path: Path) -> None:
+async def test_twenty_seven_tools_and_none_of_them_sets_the_webhook(tmp_path: Path) -> None:
     server, _, _ = full_server(tmp_path)
     async with create_connected_server_and_client_session(server) as client:
         names = {tool.name for tool in (await client.list_tools()).tools}
-    assert len(names) == 23
+    assert len(names) == 27
     assert {"get_events", "set_alerts"} <= names
     assert not {n for n in names if "webhook" in n or "setting" in n}
 

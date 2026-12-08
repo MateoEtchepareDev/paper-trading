@@ -278,6 +278,7 @@ class AlertService:
         self._store = store
         self._feed = feed
         self._paper = paper
+        self._fire_listeners: list[Callable[[str, int], None]] = []
         self._source = source
         self._clock = clock
         self._sender = sender
@@ -380,6 +381,10 @@ class AlertService:
         self._store.set_webhook(None)
 
     # market checks
+
+    def add_on_fire(self, listener: Callable[[str, int], None]) -> None:
+        """Called with the symbol and the time after a price alert fires (agents use it to wake)."""
+        self._fire_listeners.append(listener)
 
     def on_trade(self, trade: PublicTrade) -> None:
         """Called for every public trade after the matchers. Must not await."""
@@ -488,6 +493,11 @@ class AlertService:
             else:
                 self._store.mark_fired(alert.alert_id, now)
             self._feed.record([event])
+        for listener in self._fire_listeners:
+            try:
+                listener(alert.symbol, now)
+            except Exception:  # a failing listener (an agent session) must not break alerts
+                logger.exception("alert fire listener failed")
         if alert.mode is AlertMode.ONCE:
             cache.pop(alert.alert_id, None)
         else:

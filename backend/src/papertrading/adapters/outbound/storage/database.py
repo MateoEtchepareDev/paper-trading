@@ -264,6 +264,64 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
             last_fired INTEGER
         )""",
     ),
+    (
+        """CREATE TABLE agent_sessions (
+            agent_id TEXT PRIMARY KEY,
+            created INTEGER NOT NULL,
+            status TEXT NOT NULL,
+            config TEXT NOT NULL,
+            state TEXT NOT NULL
+        )""",
+        "CREATE INDEX agent_sessions_status ON agent_sessions(status, created)",
+        """CREATE TABLE agent_orders (
+            agent_id TEXT NOT NULL REFERENCES agent_sessions(agent_id),
+            order_id INTEGER NOT NULL,
+            body TEXT NOT NULL,
+            PRIMARY KEY (agent_id, order_id)
+        )""",
+        """CREATE TABLE agent_fills (
+            agent_id TEXT NOT NULL REFERENCES agent_sessions(agent_id),
+            trade_id INTEGER NOT NULL,
+            body TEXT NOT NULL,
+            PRIMARY KEY (agent_id, trade_id)
+        )""",
+        """CREATE TABLE agent_equity (
+            agent_id TEXT NOT NULL REFERENCES agent_sessions(agent_id),
+            time INTEGER NOT NULL,
+            equity TEXT NOT NULL,
+            PRIMARY KEY (agent_id, time)
+        )""",
+        """CREATE TABLE agent_events (
+            event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            agent_id TEXT NOT NULL REFERENCES agent_sessions(agent_id),
+            time INTEGER NOT NULL,
+            kind TEXT NOT NULL,
+            detail TEXT NOT NULL
+        )""",
+        "CREATE INDEX agent_events_agent ON agent_events(agent_id, event_id)",
+        """CREATE TABLE agent_decisions (
+            decision_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            agent_id TEXT NOT NULL REFERENCES agent_sessions(agent_id),
+            time INTEGER NOT NULL,
+            trigger TEXT NOT NULL,
+            action TEXT NOT NULL,
+            reasoning TEXT NOT NULL,
+            confidence TEXT,
+            next_check TEXT,
+            model TEXT,
+            driver TEXT NOT NULL,
+            orders_placed TEXT NOT NULL,
+            orders_cancelled TEXT NOT NULL,
+            refusals TEXT NOT NULL,
+            tokens_in INTEGER,
+            tokens_out INTEGER,
+            latency_ms INTEGER,
+            briefing_hash TEXT,
+            briefing_text TEXT,
+            outcome TEXT
+        )""",
+        "CREATE INDEX agent_decisions_agent ON agent_decisions(agent_id, decision_id)",
+    ),
 )
 SCHEMA_VERSION = len(MIGRATIONS)
 

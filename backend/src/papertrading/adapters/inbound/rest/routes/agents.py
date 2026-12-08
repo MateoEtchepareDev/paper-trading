@@ -1,0 +1,355 @@
+"""Agent sessions (F31): start, list, read, the journal, equity and orders; stop, pause and resume
+by the person; the person's loosening of limits and the max_agents setting (admin only)."""
+
+from decimal import Decimal
+from typing import Any
+
+from fastapi import APIRouter, Depends, Query
+from pydantic import BaseModel
+
+from papertrading.adapters.inbound.rest.context import ApiContext, ApiDep
+from papertrading.adapters.inbound.rest.paper import parse_decimal
+from papertrading.adapters.inbound.rest.schemas import Body
+from papertrading.adapters.inbound.rest.security import require_admin
+from papertrading.application.agents import AgentService, AgentView, StartRequest, StopResult
+from papertrading.domain.agent.journal import check_decision
+from papertrading.domain.agent.session import PERSON
+from papertrading.domain.errors import DomainError, ErrorInfo, fmt_decimal, shape_error
+from papertrading.domain.models import Order
+
+router = APIRouter()
+
+
+class StartAgentIn(Body):
+    symbols: list[str]
+    quote: str
+    timeframe: str = "15m"
+    instructions: str | None = None
+    limits: dict[str, Any] | None = None
+    take_profit_pct: str | None = None
+    stop_below: dict[str, str] | None = None
+    stop_above: dict[str, str] | None = None
+    silent_pause: bool = True
+
+
+class StopAgentIn(Body):
+    close: bool = False
+
+
+class DecisionIn(Body):
+    action: str
+    reasoning: str
+    confidence: str | None = None
+    next_check: str | None = None
+    model: str | None = None
+    tokens_in: int | None = None
+    tokens_out: int | None = None
+
+
+class LimitsIn(Body):
+    limits: dict[str, Any]
+
+
+class MaxAgentsIn(Body):
+    max_agents: int
+
+
+class MaxAgentsOut(BaseModel):
+    max_agents: int
+
+
+class AgentOut(BaseModel):
+    agent_id: str
+    status: str
+    pause_reason: str | None
+    stop_reason: str | None
+    symbols: list[str]
+    timeframe: str
+    budget: str
+    quote_asset: str
+    instructions: str | None
+    created: int
+    ended: int | None
+    equity: str | None
+    pnl: str | None
+    orders_left: int
+    loss_left: str | None
+    position_used_pct: str
+    wakes: int
+    pending: str | None
+    limits: dict[str, str]
+    positions: list[dict[str, str | None]]
+
+
+class DecisionOut(BaseModel):
+    decision_id: int
+    time: int
+    trigger: str
+    action: str
+    reasoning: str
+    confidence: str | None
+    next_check: str | None
+    model: str | None
+    driver: str
+    orders_placed: list[int]
+    orders_cancelled: list[int]
+    refusals: list[dict[str, str]]
+    tokens_in: int | None
+    tokens_out: int | None
+    briefing_hash: str | None
+
+
+class EquityOut(BaseModel):
+    time: int
+    equity: str
+
+
+class EventOut(BaseModel):
+    time: int
+    kind: str
+    detail: str
+
+
+class OrderOut(BaseModel):
+    order_id: int
+    symbol: str
+    side: str
+    type: str
+    status: str
+    time: int
+    orig_qty: str
+    executed_qty: str
+    price: str | None
+    stop_price: str | None
+    source: str
+
+
+class StopOut(BaseModel):
+    agent: AgentOut
+    released: dict[str, str]
+
+
+def _agents(api: ApiContext) -> AgentService:
+    agents = api.services.agents
+    if agents is None:
+        raise DomainError(
+            ErrorInfo(
+                code="agents_unavailable",
+                message="Agent sessions are not configured.",
+                hint="start the app with its database",
+            )
+        )
+    return agents
+
+
+def _agent_out(view: AgentView) -> AgentOut:
+    config = view.record.config
+    state = view.record.state
+    pnl = None if view.equity is None else fmt_decimal(view.equity - config.start_value)
+    return AgentOut(
+        agent_id=config.agent_id,
+        status=state.status,
+        pause_reason=state.pause_reason,
+        stop_reason=state.stop_reason,
+        symbols=list(config.symbols),
+        timeframe=config.timeframe,
+        budget=fmt_decimal(config.budget),
+        quote_asset=config.quote_asset,
+        instructions=config.instructions,
+        created=config.created,
+        ended=state.ended,
+        equity=None if view.equity is None else fmt_decimal(view.equity),
+        pnl=pnl,
+        orders_left=view.orders_left,
+        loss_left=None if view.loss_left is None else fmt_decimal(view.loss_left),
+        position_used_pct=fmt_decimal(view.position_used_pct),
+        wakes=state.wakes,
+        pending=state.pending,
+        limits=config.limits.describe(),
+        positions=[
+            {
+                "symbol": p.symbol,
+                "quantity": fmt_decimal(p.quantity),
+                "avg_entry": None if p.avg_entry is None else fmt_decimal(p.avg_entry),
+                "value": None if p.value is None else fmt_decimal(p.value),
+                "unrealised": None if p.unrealised is None else fmt_decimal(p.unrealised),
+            }
+            for p in view.positions
+        ],
+    )
+
+
+def _stop_out(result: StopResult) -> StopOut:
+    return StopOut(
+        agent=_agent_out(result.view),
+        released={a: fmt_decimal(v) for a, v in sorted(result.released.items())},
+    )
+
+
+def _order_out(order: Order) -> OrderOut:
+    return OrderOut(
+        order_id=order.order_id,
+        symbol=order.symbol,
+        side=str(order.side),
+        type=str(order.type),
+        status=str(order.status),
+        time=order.time,
+        orig_qty=fmt_decimal(order.orig_qty),
+        executed_qty=fmt_decimal(order.executed_qty),
+        price=None if order.price is None else fmt_decimal(order.price),
+        stop_price=None if order.stop_price is None else fmt_decimal(order.stop_price),
+        source=str(order.source),
+    )
+
+
+def _decision_out(record: Any) -> DecisionOut:
+    return DecisionOut(
+        decision_id=record.decision_id,
+        time=record.time,
+        trigger=record.trigger,
+        action=record.action,
+        reasoning=record.reasoning,
+        confidence=None if record.confidence is None else fmt_decimal(record.confidence),
+        next_check=record.next_check,
+        model=record.model,
+        driver=record.driver,
+        orders_placed=list(record.orders_placed),
+        orders_cancelled=list(record.orders_cancelled),
+        refusals=[dict(r) for r in record.refusals],
+        tokens_in=record.tokens_in,
+        tokens_out=record.tokens_out,
+        briefing_hash=record.briefing_hash,
+    )
+
+
+def _stop_levels(raw: dict[str, str] | None, name: str) -> dict[str, Decimal]:
+    out: dict[str, Decimal] = {}
+    for symbol, value in (raw or {}).items():
+        level = parse_decimal(name, value)
+        if level is None:
+            raise shape_error(name, f"{name} must name a price for {symbol}")
+        out[symbol.upper()] = level
+    return out
+
+
+@router.get("/agents", response_model=list[AgentOut], summary="Agent sessions, newest first")
+async def list_agents(api: ApiDep, limit: int = Query(20, ge=1, le=100)) -> list[AgentOut]:
+    views = await _agents(api).sessions(limit)
+    return [_agent_out(v) for v in views]
+
+
+@router.post("/agents", response_model=AgentOut, summary="Start an agent session")
+async def start_agent(api: ApiDep, body: StartAgentIn) -> AgentOut:
+    quote = parse_decimal("quote", body.quote)
+    if quote is None:
+        raise shape_error("quote", "quote is required")
+    request = StartRequest(
+        symbols=body.symbols,
+        quote=quote,
+        timeframe=body.timeframe,
+        instructions=body.instructions,
+        limits=body.limits,
+        take_profit_pct=parse_decimal("take_profit_pct", body.take_profit_pct),
+        stop_below=_stop_levels(body.stop_below, "stop_below"),
+        stop_above=_stop_levels(body.stop_above, "stop_above"),
+        silent_pause=body.silent_pause,
+        by=PERSON,
+    )
+    return _agent_out(await _agents(api).start(request))
+
+
+@router.get("/agents/{agent_id}", response_model=AgentOut, summary="One agent session")
+async def get_agent(api: ApiDep, agent_id: str) -> AgentOut:
+    return _agent_out(await _agents(api).view(agent_id))
+
+
+@router.get(
+    "/agents/{agent_id}/journal",
+    response_model=list[DecisionOut],
+    summary="Decision journal, newest first",
+)
+async def agent_journal(
+    api: ApiDep,
+    agent_id: str,
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+) -> list[DecisionOut]:
+    rows = await _agents(api).decisions(agent_id, limit, offset)
+    return [_decision_out(r) for r in rows]
+
+
+@router.get("/agents/{agent_id}/equity", response_model=list[EquityOut], summary="Equity points")
+async def agent_equity(api: ApiDep, agent_id: str) -> list[EquityOut]:
+    points = await _agents(api).equity_points(agent_id)
+    return [EquityOut(time=p.time, equity=fmt_decimal(p.equity)) for p in points]
+
+
+@router.get("/agents/{agent_id}/events", response_model=list[EventOut], summary="Session events")
+async def agent_events(api: ApiDep, agent_id: str) -> list[EventOut]:
+    events = await _agents(api).events(agent_id)
+    return [EventOut(time=e.time, kind=e.kind, detail=e.detail) for e in events]
+
+
+@router.get("/agents/{agent_id}/orders", response_model=list[OrderOut], summary="Orders")
+async def agent_orders(
+    api: ApiDep,
+    agent_id: str,
+    status: str = Query("open", pattern="^(open|history)$"),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+) -> list[OrderOut]:
+    orders = await _agents(api).orders(agent_id, status, None, limit, offset)
+    return [_order_out(o) for o in orders]
+
+
+@router.post("/agents/{agent_id}/stop", response_model=StopOut, summary="Stop a session")
+async def stop_agent(api: ApiDep, agent_id: str, body: StopAgentIn) -> StopOut:
+    return _stop_out(await _agents(api).stop(agent_id, body.close))
+
+
+@router.post("/agents/{agent_id}/pause", response_model=AgentOut, summary="Pause a session")
+async def pause_agent(api: ApiDep, agent_id: str) -> AgentOut:
+    return _agent_out(await _agents(api).pause(agent_id, PERSON))
+
+
+@router.post("/agents/{agent_id}/resume", response_model=AgentOut, summary="Resume a session")
+async def resume_agent(api: ApiDep, agent_id: str) -> AgentOut:
+    return _agent_out(await _agents(api).resume(agent_id, PERSON))
+
+
+@router.post(
+    "/agents/{agent_id}/decisions",
+    response_model=DecisionOut,
+    summary="Log a decision for a session",
+)
+async def log_agent_decision(api: ApiDep, agent_id: str, body: DecisionIn) -> DecisionOut:
+    data = check_decision(
+        body.action,
+        body.reasoning,
+        body.confidence,
+        body.next_check,
+        body.model,
+        body.tokens_in,
+        body.tokens_out,
+    )
+    return _decision_out(await _agents(api).log_decision(agent_id, data))
+
+
+@router.put(
+    "/agents/{agent_id}/limits",
+    response_model=AgentOut,
+    dependencies=[Depends(require_admin)],
+    summary="Change a session's limits (admin: may loosen)",
+)
+async def loosen_agent(api: ApiDep, agent_id: str, body: LimitsIn) -> AgentOut:
+    return _agent_out(await _agents(api).loosen(agent_id, body.limits))
+
+
+@router.put(
+    "/settings/max-agents",
+    response_model=MaxAgentsOut,
+    dependencies=[Depends(require_admin)],
+    summary="Set how many agent sessions may run at once (admin)",
+)
+async def set_max_agents(api: ApiDep, body: MaxAgentsIn) -> MaxAgentsOut:
+    return MaxAgentsOut(max_agents=_agents(api).set_max_agents(body.max_agents))

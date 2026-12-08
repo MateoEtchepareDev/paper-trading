@@ -1,6 +1,6 @@
 # F31 Agent sessions, hard limits and decision journal (external drivers)
 
-Status: todo. Requirements: R23, R25, R26 ([agent-mode.md](../agent-mode.md) sections 3, 6, 7, 10 and 11). Depends on F15, F16, F17 and F30.
+Status: **done** (2026-12-08). Requirements: R23, R25, R26 ([agent-mode.md](../agent-mode.md) sections 3, 6, 7, 10 and 11). Depends on F15, F16, F17 and F30.
 
 ## Goal
 
@@ -130,8 +130,90 @@ backend/tests/llm/test_agent_external_scenario.py   # AC10
 
 ## Progress
 
-- 2026-12-08: spec written.
+- 2026-12-08: spec written. Builder started.
+- 2026-12-08: built. 1,291 tests pass; 27 MCP tools; migration 7. Accepted deviations:
+  - the budget is quote-only;
+  - stops are per-symbol maps;
+  - `stop_loss_pct` is the total-loss limit;
+  - the briefing text is stored uncompressed;
+  - the pending wake state is not persisted.
+  To check or fix:
+  - wakes on price alerts are missing;
+  - untested by the builder: two concurrent sessions, ledger netting, crash exactly-once for the journal, the pause/resume matrix, refusal journaling, wake merging, host and origin on the new routes.
+- Tester started (focused on the untested parts). The lead started the AC10 LLM test.
+- AC10 passed on the first attempt (49 s, 4 calls).
+  - The model ran `start_agent` (200 USDT, daily loss 3%), `get_briefing`, `get_agent`, then `log_decision`: hold, confidence 0.7. Its reasoning cited the briefing's numbers (below the 1h EMA200 by 7.6%, RSI 47.5 to 53.7, negative 1h MACD, more asks, $6 of loss room).
+  - Finding: it called `get_briefing` **without** `agent_id`, so it read the spot account and the decision has no stored briefing. To fix: the `start_agent` result and the tool descriptions point to `get_briefing(agent_id=...)`.
+  - Transcript: [transcripts/F31-agent-external-2026-12-08.log](transcripts/F31-agent-external-2026-12-08.log).
+- Tester (37 tests, 6 failed). Passed:
+  - money with two sessions, a live run and manual spot trades (each sub-wallet nets to 0, spot is untouched by agent fills);
+  - crashes in stop-with-close, `log_decision` and refusal writes (never half, exactly once);
+  - the pause and resume matrix;
+  - every limit at its boundary through MCP;
+  - wake merging, the 3-hour sleep and the rebuilt hourly window;
+  - `driver_silent` 3 and 6;
+  - the briefing hash stored with the next decision;
+  - host and origin on all agent routes.
+  Bugs:
+  - A: stop prices were not band-checked;
+  - B and C: own market fills and IOC expiries did not wake;
+  - D: the session briefing went over budget at 300 tokens;
+  - E: agent domain errors returned HTTP 500.
+  Confirmed missing: wakes on price alerts.
+- Fix round 1 (lead decisions):
+  - band-check every price of an order;
+  - queue own events during placement and wake after the commit;
+  - shrink the session block first and keep the limits and account lines;
+  - map agent error codes to 400, 404 or 409, with unmapped domain errors as 400;
+  - wake on price alerts;
+  - point the model to `get_briefing(agent_id)`;
+  - name the limit in refusals;
+  - journal the admin loosen.
+  The pause reason `caps` stays unused until F32.
+- Fix round 1 done. All 6 failing tester tests pass with their original assertions.
+  - Every price of an order is band-checked.
+  - Own fills and expiries during placement wake in the same transaction.
+  - The session block shrinks first, so 300 tokens fit.
+  - Agent errors map to 400, 404 or 409.
+  - Price alerts wake sessions.
+  - Guidance points the model to `get_briefing(agent_id)`.
+  - Refusals name the limit, and the admin loosen is journaled.
+- Lead:
+  - Alert fire listeners are isolated, so a failing session cannot break alerts; a test fires a real alert through two listeners, one of them broken.
+  - The `log_decision` description asks for "2 to 4 short sentences".
+- AC10 rerun passed (49 s). The model now used `get_briefing(agent_id=...)`, so the briefing is stored with the decision. Its first reasoning was over 600 characters and was refused with the hint; it retried shorter. That led to the clearer description.
+- 1,339 tests pass; ruff and pyright are clean. Done.
 
 ## Result
 
-_Not finished._
+**Finished:** 2026-12-08.
+
+**How to test it:**
+
+```
+uv run pytest backend/tests/domain/agent backend/tests/application/test_f31_agents.py backend/tests/application/test_f31_tester.py backend/tests/adapters/test_f31_mcp.py backend/tests/adapters/rest/test_f31_rest.py backend/tests/adapters/rest/test_f31_tester_rest.py backend/tests/adapters/rest/test_f31_errors.py
+uv run pytest -m llm -s backend/tests/llm/test_agent_external_scenario.py   # the local model runs a session through MCP
+```
+
+Manual check with any MCP client: `start_agent` (BTCUSDT, 200), then `get_briefing(agent_id=...)`, `place_order(..., agent_id=...)` and `log_decision`, then `get_agent` and `stop_agent(close=true)`. `get_wallet` shows spot unchanged apart from the reservation while the session runs.
+
+**How it was tested:**
+
+- Money: two agent sessions, a live run and manual spot trades on one symbol reconcile exactly. Each sub-wallet ledger nets to 0, and agent fills never touch spot.
+- Crashes in start, stop-with-close, `log_decision` and refusal writes: the session is never half-changed and journal rows are written exactly once.
+- Every limit at its boundary through MCP: order size, position at market value, orders per rolling hour, 60 s spacing, open orders, a ±5% band on every price, fresh data, 5 refusals to pause, daily loss to 00:00 UTC, and total loss with a sale. Only the person loosens (401 otherwise), and it is journaled.
+- The pause and resume matrix per reason.
+- Wake-ups: candle closes, own fills, expiries and price alerts, merged while pending; `driver_silent` at 3 and 6. A 3-hour sleep gives one gap and no replay, and the windows are rebuilt from stored orders.
+- The session briefing within budget, with the limits and account lines never cut; the briefing hash is stored with the next decision.
+- REST: host and origin checks on all agent routes, and 400/404/409 per error code.
+- LLM (qwen3.5:27b): one sentence gave a session with 200 USDT and a 3% daily loss; it read the session briefing and logged a reasoned hold. Transcript: [transcripts/F31-agent-external-2026-12-08.log](transcripts/F31-agent-external-2026-12-08.log).
+- 1,339 backend tests; ruff and pyright are clean; 27 MCP tools.
+
+**Known limits and notes:**
+
+- The budget is quote-only.
+- The pending wake state is not persisted (a restart gives one gap and a new wake at the next close).
+- The pause reason `caps` comes with F32's call and token caps.
+- Outcomes per decision (P&L, 1 h and 4 h moves) come with F34.
+- The web Agents page is F35.
+

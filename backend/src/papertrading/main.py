@@ -12,7 +12,7 @@ from typing import Any
 from fastapi import FastAPI
 
 from papertrading import __version__
-from papertrading.adapters.inbound.mcp.agent_tools import BriefingTools
+from papertrading.adapters.inbound.mcp.agent_tools import AgentTools, BriefingTools
 from papertrading.adapters.inbound.mcp.event_tools import EventTools
 from papertrading.adapters.inbound.mcp.live_tools import LiveTools
 from papertrading.adapters.inbound.mcp.server import build_mcp_server
@@ -33,6 +33,7 @@ from papertrading.adapters.outbound.market_data.ccxt_ticker import CcxtBinanceTi
 from papertrading.adapters.outbound.market_data.fake_market import FakeMarket
 from papertrading.adapters.outbound.notify.webhook import HttpxNotifier
 from papertrading.adapters.outbound.sandbox.session import SandboxPortAdapter
+from papertrading.adapters.outbound.storage.agent_store import SqliteAgentStore
 from papertrading.adapters.outbound.storage.candle_store import ParquetCandleStore
 from papertrading.adapters.outbound.storage.database import Database
 from papertrading.adapters.outbound.storage.event_store import SqliteFeedStore
@@ -43,6 +44,7 @@ from papertrading.adapters.outbound.storage.settings_store import SqliteSettings
 from papertrading.adapters.outbound.storage.strategy_store import SqliteStrategyStore
 from papertrading.adapters.outbound.storage.symbol_store import JsonSymbolInfoStore
 from papertrading.adapters.outbound.storage.trading_store import SqliteTradingStore
+from papertrading.application.agents import AgentService
 from papertrading.application.alerts import AlertService, WebhookSender
 from papertrading.application.briefing import BriefingService
 from papertrading.application.events import EventFeed
@@ -111,10 +113,21 @@ def build_services(settings: Settings) -> Services:
         on_stream=_stream_recorder(feed),
     )
     fees = FeeSettings(settings_store, paper)
-    trading = Trading(paper, TickerService(ticker, clock, source))
     sender = WebhookSender(HttpxNotifier(), feed, feed_store, clock)
     alerts = AlertService(feed_store, feed, paper, ticker, clock, sender)
     strategies = StrategyService(SqliteStrategyStore(db), sandbox, market, clock)
+    live = LiveControl(
+        paper,
+        SqliteLiveStore(db),
+        sandbox,
+        source,
+        strategies,
+        clock,
+        settings.max_live_runs,
+    )
+    agents = AgentService(paper, SqliteAgentStore(db), source, clock, live)
+    alerts.add_on_fire(agents.on_price_alert)
+    trading = Trading(paper, TickerService(ticker, clock, source), agents)
     return Services(
         paper=paper,
         trading=trading,
@@ -136,17 +149,10 @@ def build_services(settings: Settings) -> Services:
         admin_token=token,
         allowed_hosts=tuple(settings.allowed_hosts),
         open_url=f"http://127.0.0.1:{settings.port}/?token={token}",
-        live=LiveControl(
-            paper,
-            SqliteLiveStore(db),
-            sandbox,
-            source,
-            strategies,
-            clock,
-            settings.max_live_runs,
-        ),
+        live=live,
         feed=feed,
         alerts=alerts,
+        agents=agents,
     )
 
 
@@ -210,7 +216,13 @@ def build_live_tools(services: Services) -> LiveTools | None:
 def build_briefing_tools(services: Services) -> BriefingTools | None:
     if services.briefing is None:
         return None
-    return BriefingTools(services.briefing)
+    return BriefingTools(services.briefing, services.agents)
+
+
+def build_agent_tools(services: Services) -> AgentTools | None:
+    if services.agents is None:
+        return None
+    return AgentTools(services.agents)
 
 
 def build_event_tools(services: Services) -> EventTools | None:
@@ -243,6 +255,7 @@ def create_app(services: Services | None = None, web_dist: Path | None = None) -
         build_live_tools(deps),
         build_event_tools(deps),
         build_briefing_tools(deps),
+        build_agent_tools(deps),
     )
     mcp_app = mcp_server.streamable_http_app()
 
@@ -256,6 +269,11 @@ def create_app(services: Services | None = None, web_dist: Path | None = None) -
             if recovered:
                 logger.info("Recovered %d live run(s)", len(recovered))
             deps.live.start_background()
+        if deps.agents is not None:
+            resumed = await deps.agents.recover()
+            if resumed:
+                logger.info("Recovered %d agent session(s)", len(resumed))
+            deps.agents.set_poll_background()
         if deps.alerts is not None:
             await deps.alerts.start()
         if deps.open_url is not None:
@@ -268,6 +286,8 @@ def create_app(services: Services | None = None, web_dist: Path | None = None) -
             await close()
         if deps.alerts is not None:
             await deps.alerts.close()
+        if deps.agents is not None:
+            await deps.agents.close()
         if deps.live is not None:
             await deps.live.close()
         if deps.paper is not None:

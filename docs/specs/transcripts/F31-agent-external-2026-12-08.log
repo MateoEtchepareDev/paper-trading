@@ -1,0 +1,64 @@
+USER: Start an agent session on BTCUSDT with 200 USDT and a 3% daily loss limit, read its briefing, decide whether to buy, hold or place a limit order, do it, and log your decision with your reasoning.
+
+CALL 1: start_agent {"symbols": ["BTCUSDT"], "quote": "200", "timeframe": "15m", "limits": {"daily_loss_pct": 3}}
+
+RESULT 1:
+A-2b3469e8 running: BTCUSDT 15m, budget 200 USDT
+equity 200 USDT, P&L 0, daily loss room 6
+orders left this hour 6 of 6, position used 0% of 60%, wakes 0
+position:
+  no position
+Next: get_briefing(agent_id=A-2b3469e8) then decide and log_decision
+
+CALL 2: get_briefing {"agent_id": "A-2b3469e8", "symbols": ["BTCUSDT"], "timeframe": "15m", "account": true}
+
+RESULT 2:
+Agent A-2b3469e8 wake 0, running, as of 00:42 UTC, wake timeframe 15m, symbols BTCUSDT
+Account: cash 200 USDT, equity 200 USDT, P&L 0 USDT
+  BTCUSDT 0 avg - unrealised -
+Limits: orders left this hour 6 of 6, loss left today 6 USDT, position used 0% of 60%
+Since last wake:
+  00:42 UTC started with 200 USDT
+Last decisions:
+  none yet
+BRIEFING 2026-12-08 00:30 UTC  15m candles, closed; book BTCUSDT
+BTCUSDT  last 46,933.34  24h +0.72%  range 45,867.57-48,766.96  vol 24h 2,275,550,035 USDT
+Trend    15m flat  1h up  4h down  1d down  vs EMA200: 15m above (+0.4%), 1h below (-7.6%)
+Momentum RSI14 15m 40.8, 1h 53.7 | MACD 1h line +306.24 signal +371.92 hist -65.69 falling | ATR14 1h 694.7 (1.46%)
+Volume   last 15m 1.4x its 20-candle average | taker buys n/a of last 5 min
+Book     spread 0.01 (0.00%) | bids/asks top 10: 1.28 (more bids) | walls: bid 46,921.81 x 1.49152 BTC, ask 46,951.13 x 0.53311 BTC
+Last 12 x 15m closes (% vs previous): -0.2 +0.4 +0.0 +0.2 +0.3 -0.5 +0.3 +0.5 -0.8 -0.5 +0.2 -0.7
+Levels   prior day high 48,766.96  low 45,867.57 | 7-day high 61,500.00  low 40,832.87
+Orders   BTCUSDT none open
+
+CALL 3: log_decision {"agent_id": "A-2b3469e8", "action": "hold", "reasoning": "Market analysis: BTC at 46,933. Current 15m trend is flat with RSI at 40.8 (neutral-bearish). Multiple timeframes show mixed signals - 1h up but 4h and 1d down, price below EMA200 on higher timeframes. Volume elevated (1.4x average) suggesting potential volatility. Price in consolidation between 45,867-48,766 range with recent closes showing choppy -0.7% last candle. No clear directional bias yet. With only 200 USDT and 3% daily loss limit (6 USDT room), entering position now carries elevated risk without clear breakout confirmation. Better to wait for either a break above 47,000 resistance with volume or drop to 46,500 support area for better entry point.", "confidence": "0.75", "next_check": "15m"}
+
+RESULT 3 (error):
+error reasoning_too_long: reasoning has 664 characters; the limit is 600. Hint: shorten reasoning to at most 600 characters
+
+CALL 4: log_decision {"agent_id": "A-2b3469e8", "action": "hold", "reasoning": "BTC at 46,933. 15m trend flat, RSI 40.8 (neutral-bearish). Mixed signals: 1h up but 4h/1d down, price below EMA200. Volume elevated (1.4x avg) suggesting volatility. Price consolidating in 45,867-48,766 range with choppy closes (-0.7% last). No clear directional bias. With only 200 USDT and 3% daily loss limit (6 USDT), entering now is risky without breakout confirmation. Waiting for break above 47k resistance or drop to 46.5k support for better entry.", "confidence": "0.75", "next_check": "15m"}
+
+RESULT 4:
+logged decision 0 for A-2b3469e8: hold (manual); orders placed none; refusals 0; status running
+
+ASSISTANT: I've completed the requested trading workflow:
+
+**Agent Session Started**: A-2b3469e8 on BTCUSDT with 200 USDT budget and 3% daily loss limit (6 USDT max daily loss)
+
+**Market Analysis Summary**:
+- BTC price: $46,933.34 (+0.72% in 24h)
+- Trend: Mixed signals - 15m flat, 1h up, but 4h and 1d downtrends
+- RSI (15m): 40.8 (neutral-bearish territory)
+- Price position: Below EMA200 on higher timeframes (-7.6% on 1h)
+- Range: Trading between $45,867-$48,766
+- Volume: Elevated at 1.4x average, suggesting potential volatility
+
+**Decision Made**: **HOLD** (no position opened)
+
+**Reasoning**: The market shows mixed signals without clear directional bias. Price is consolidating with choppy recent closes (-0.7% last candle). With only 200 USDT capital and a tight 3% daily loss limit, entering now carries elevated risk without confirmation of a breakout. Better to wait for either:
+- Break above $47,000 resistance with volume confirmation, or  
+- Drop to $46,500 support area for better entry price
+
+The agent session is active and will wake up every 15 minutes to reassess conditions.
+
+elapsed 49 s

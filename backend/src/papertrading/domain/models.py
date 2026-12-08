@@ -40,6 +40,7 @@ class OrderSource(StrEnum):
     LLM = "llm"
     STRATEGY = "strategy"
     BOT = "bot"
+    AGENT = "agent"
 
 
 LIMIT_TYPES: frozenset[OrderType] = frozenset(

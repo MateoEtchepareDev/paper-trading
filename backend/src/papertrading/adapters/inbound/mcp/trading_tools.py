@@ -312,6 +312,7 @@ class TradingTools:
         take_profit: str | None = None,
         trailing_bips: int | None = None,
         tif: str | None = None,
+        agent_id: str | None = None,
     ) -> CallToolResult:
         with tool_errors():
             args = PlaceArgs(
@@ -327,6 +328,7 @@ class TradingTools:
                 trailing_bips=trailing_bips,
                 tif=parse_optional(TimeInForce, "tif", tif),
                 source=OrderSource.LLM,
+                agent_id=agent_id,
             )
             orders = await self._trading.place(args)
         return self._order_result(orders)
@@ -337,12 +339,14 @@ class TradingTools:
         symbol: str | None = None,
         order_id: int | None = None,
         all: bool = False,
+        agent_id: str | None = None,
     ) -> CallToolResult:
         with tool_errors():
             if order_id is not None:
-                result = await self._trading.cancel(order_id)
+                result = await self._trading.cancel(order_id, agent_id)
             elif all:
-                result = await self._trading.cancel_all(None if symbol is None else symbol.upper())
+                sym = None if symbol is None else symbol.upper()
+                result = await self._trading.cancel_all(sym, agent_id)
             else:
                 raise ToolFailure(shape_error("order_id", "give order_id, or all=true").info)
         if not result.orders:
@@ -360,6 +364,7 @@ class TradingTools:
         symbol: str | None = None,
         limit: int = 20,
         offset: int = 0,
+        agent_id: str | None = None,
     ) -> CallToolResult:
         with tool_errors():
             if status not in ORDER_STATUSES:
@@ -367,7 +372,7 @@ class TradingTools:
             size = max(1, min(limit, PAGE_MAX))
             sym = None if symbol is None else symbol.upper()
             if status == "trades":
-                fills = await self._trading.fills(sym, size, offset)
+                fills = await self._trading.fills(sym, size, offset, agent_id)
                 lines = [
                     f"trade {f.trade_id} order {f.order_id} {f.side} {f.symbol} "
                     f"{_fmt(f.qty)} @ {_fmt(f.price)} fee {_fmt(f.commission)} "
@@ -375,7 +380,7 @@ class TradingTools:
                     for f in fills
                 ]
                 return _text("\n".join(lines) or "no trades", {"trades": len(fills)})
-            orders = await self._trading.orders(status, sym, size, offset)
+            orders = await self._trading.orders(status, sym, size, offset, agent_id)
             lines = [self._history_line(o) for o in orders]
             if status == "history" and offset == 0:
                 for event in await self._trading.events():

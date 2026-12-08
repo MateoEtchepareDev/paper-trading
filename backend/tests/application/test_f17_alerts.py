@@ -421,3 +421,27 @@ async def test_closing_the_sender_leaves_no_task_behind(tmp_path: Path) -> None:
 def test_notify_error_carries_a_short_reason() -> None:
     error = NotifyError("timeout")
     assert error.reason == "timeout" and str(error) == "timeout"
+
+
+async def test_fire_listeners_get_the_symbol_once_and_a_failing_one_breaks_nothing(
+    tmp_path: Path,
+) -> None:
+    """Lead (F31): agent sessions wake through add_on_fire; a listener error must not stop
+    the alert from being removed or later listeners from running."""
+    r = rig(tmp_path / "db.sqlite")
+    calls: list[tuple[str, int]] = []
+
+    def broken(symbol: str, now: int) -> None:
+        raise RuntimeError("listener failed")
+
+    r.alerts.add_on_fire(broken)
+    r.alerts.add_on_fire(lambda symbol, now: calls.append((symbol, now)))
+    try:
+        await r.alerts.add(SYMBOL, "price_above", D("100"))
+        await r.book.live.handle(trade(r.clock.now, "100.5", "1"))
+        assert calls == [(SYMBOL, r.clock.now)]
+        assert r.alerts.alerts() == []
+        await r.book.live.handle(trade(r.clock.now, "101", "1"))
+        assert len(calls) == 1
+    finally:
+        await stop(r)

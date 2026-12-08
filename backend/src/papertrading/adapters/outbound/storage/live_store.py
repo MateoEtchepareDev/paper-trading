@@ -15,9 +15,9 @@ from papertrading.adapters.outbound.storage.database import Database
 from papertrading.adapters.outbound.storage.event_store import insert_feed
 from papertrading.adapters.outbound.storage.trading_store import (
     _ORDER_COLUMNS,
-    _fill_from,
-    _order_from,
     _order_row,
+    fill_from,
+    order_from,
 )
 from papertrading.application.ports import (
     AccountEventRow,
@@ -127,7 +127,7 @@ def _error_from(raw: Mapping[str, Any] | None) -> ErrorInfo | None:
     )
 
 
-def _state_json(state: LiveRunState) -> str:
+def state_json(state: LiveRunState) -> str:
     account = state.account
     matcher = state.matcher
     return json.dumps(
@@ -157,7 +157,7 @@ def _state_json(state: LiveRunState) -> str:
     )
 
 
-def _state_from(raw: Mapping[str, Any], orders: list[Order], fills: list[Fill]) -> LiveRunState:
+def state_from(raw: Mapping[str, Any], orders: list[Order], fills: list[Fill]) -> LiveRunState:
     account = AccountState(
         orders=orders,
         fills=fills,
@@ -194,12 +194,12 @@ def _state_from(raw: Mapping[str, Any], orders: list[Order], fills: list[Fill]) 
     )
 
 
-def _order_json(order: Order, account: AccountState, triggered: frozenset[int]) -> str:
+def order_json(order: Order, account: AccountState, triggered: frozenset[int]) -> str:
     row = _order_row(order, account, triggered)
     return json.dumps(dict(zip(_ORDER_COLUMNS, row, strict=True)))
 
 
-def _fill_json(fill: Fill) -> str:
+def fill_json(fill: Fill) -> str:
     return json.dumps(
         {
             "trade_id": fill.trade_id,
@@ -235,7 +235,7 @@ class SqliteLiveStore:
                     config.symbol,
                     config.timeframe,
                     _config_json(config),
-                    _state_json(state),
+                    state_json(state),
                 ),
             )
             self._write(conn, change)
@@ -245,7 +245,7 @@ class SqliteLiveStore:
         with self._db.transaction() as conn:
             conn.execute(
                 "UPDATE live_runs SET status = ?, state = ? WHERE run_id = ?",
-                (state.status, _state_json(state), change.run_id),
+                (state.status, state_json(state), change.run_id),
             )
             self._write(conn, change)
 
@@ -306,19 +306,19 @@ class SqliteLiveStore:
     def _record(self, row: Any) -> LiveRunRecord:
         run_id = str(row["run_id"])
         orders = [
-            _order_from(json.loads(r["body"]))
+            order_from(json.loads(r["body"]))
             for r in self._db.query(
                 "SELECT body FROM live_orders WHERE run_id = ? ORDER BY order_id", (run_id,)
             )
         ]
         fills = [
-            _fill_from(json.loads(r["body"]))
+            fill_from(json.loads(r["body"]))
             for r in self._db.query(
                 "SELECT body FROM live_fills WHERE run_id = ? ORDER BY trade_id", (run_id,)
             )
         ]
         config = _config_from(json.loads(row["config"]))
-        state = _state_from(json.loads(row["state"]), orders, fills)
+        state = state_from(json.loads(row["state"]), orders, fills)
         return LiveRunRecord(config, state)
 
     def _write(self, conn: Any, change: LiveChange) -> None:
@@ -328,11 +328,11 @@ class SqliteLiveStore:
         conn.executemany(
             "INSERT INTO live_orders (run_id, order_id, body) VALUES (?, ?, ?) "
             "ON CONFLICT (run_id, order_id) DO UPDATE SET body = excluded.body",
-            [(run_id, o.order_id, _order_json(o, account, triggered)) for o in change.orders],
+            [(run_id, o.order_id, order_json(o, account, triggered)) for o in change.orders],
         )
         conn.executemany(
             "INSERT OR IGNORE INTO live_fills (run_id, trade_id, body) VALUES (?, ?, ?)",
-            [(run_id, f.trade_id, _fill_json(f)) for f in change.fills],
+            [(run_id, f.trade_id, fill_json(f)) for f in change.fills],
         )
         conn.executemany(
             "INSERT OR REPLACE INTO live_equity (run_id, time, equity) VALUES (?, ?, ?)",
