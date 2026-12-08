@@ -15,6 +15,7 @@ from papertrading.adapters.inbound.rest.routes.live import FillOut, LiveRunOut, 
 from papertrading.adapters.inbound.rest.schemas import Body
 from papertrading.adapters.inbound.rest.security import require_admin
 from papertrading.application.agent_reports import AgentReports
+from papertrading.application.agent_tokens import SCOPE_TOOLS, AgentTokens
 from papertrading.application.agents import (
     AgentService,
     AgentView,
@@ -608,3 +609,48 @@ async def loosen_agent(api: ApiDep, agent_id: str, body: LimitsIn) -> AgentOut:
 )
 async def set_max_agents(api: ApiDep, body: MaxAgentsIn) -> MaxAgentsOut:
     return MaxAgentsOut(max_agents=_agents(api).set_max_agents(body.max_agents))
+
+
+class TokenOut(BaseModel):
+    agent_id: str
+    token: str
+    tools: list[str]
+
+
+class RevokedOut(BaseModel):
+    agent_id: str
+    revoked: int
+
+
+def _tokens(api: ApiContext) -> AgentTokens:
+    tokens = api.services.agent_tokens
+    if tokens is None:
+        raise DomainError(
+            ErrorInfo(
+                code="agents_unavailable",
+                message="Agent sessions are not configured.",
+                hint="start the app with its database",
+            )
+        )
+    return tokens
+
+
+@router.post(
+    "/agents/{agent_id}/tokens",
+    response_model=TokenOut,
+    dependencies=[Depends(require_admin)],
+    summary="Issue a session token for an external driver (admin); shown once, stored hashed",
+)
+def issue_agent_token(api: ApiDep, agent_id: str) -> TokenOut:
+    token = _tokens(api).issue(agent_id)
+    return TokenOut(agent_id=agent_id, token=token, tools=sorted(SCOPE_TOOLS))
+
+
+@router.delete(
+    "/agents/{agent_id}/tokens",
+    response_model=RevokedOut,
+    dependencies=[Depends(require_admin)],
+    summary="Revoke every token of a session (admin)",
+)
+def revoke_agent_tokens(api: ApiDep, agent_id: str) -> RevokedOut:
+    return RevokedOut(agent_id=agent_id, revoked=_tokens(api).revoke(agent_id))

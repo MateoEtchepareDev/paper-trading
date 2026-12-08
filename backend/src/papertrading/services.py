@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 from papertrading.application.agent_reports import AgentReports
 from papertrading.application.agent_runner import AgentRunner
+from papertrading.application.agent_tokens import AgentTokens
 from papertrading.application.agents import AgentService
 from papertrading.application.alerts import AlertService
 from papertrading.application.briefing import BriefingService
@@ -53,6 +54,7 @@ class Services:
     agents: AgentService | None = None
     runner: AgentRunner | None = None
     supervisor: Supervisor | None = None
+    agent_tokens: AgentTokens | None = None
     reports: AgentReports | None = None
     model_settings: ModelSettingsService | None = None
     exchange_closers: tuple[Callable[[], Awaitable[None]], ...] = ()

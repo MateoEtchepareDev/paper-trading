@@ -513,6 +513,32 @@ class SqliteAgentStore:
                 (MAX_AGENTS_KEY, str(value)),
             )
 
+    def add_token(self, token_hash: str, agent_id: str, now: int) -> None:
+        with self._db.transaction() as conn:
+            conn.execute(
+                "INSERT INTO agent_tokens (token_hash, agent_id, created) VALUES (?, ?, ?)",
+                (token_hash, agent_id, now),
+            )
+
+    def revoke_tokens(self, agent_id: str, now: int) -> int:
+        with self._db.transaction() as conn:
+            cursor = conn.execute(
+                "UPDATE agent_tokens SET revoked = ? WHERE agent_id = ? AND revoked IS NULL",
+                (now, agent_id),
+            )
+            return cursor.rowcount
+
+    def token_agent(self, token_hash: str) -> str | None:
+        """The session a live token belongs to: not revoked, and the session still running."""
+        placeholders = ", ".join("?" for _ in _ACTIVE)
+        rows = self._db.query(
+            "SELECT t.agent_id FROM agent_tokens t "
+            "JOIN agent_sessions s ON s.agent_id = t.agent_id "
+            f"WHERE t.token_hash = ? AND t.revoked IS NULL AND s.status IN ({placeholders})",
+            (token_hash, *_ACTIVE),
+        )
+        return str(rows[0]["agent_id"]) if rows else None
+
     def _by_status(self, statuses: tuple[str, ...], order: str) -> list[AgentRecord]:
         marks = ", ".join("?" for _ in statuses)
         rows = self._db.query(

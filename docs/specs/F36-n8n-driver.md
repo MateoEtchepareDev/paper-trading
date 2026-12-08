@@ -70,6 +70,18 @@ backend/tests/... test_f36_*.py ; backend/tests/n8n/test_n8n_driver.py
 
 - 2026-12-08: spec written.
 
+- 2026-12-08 builder round 1:
+  - session tokens (migration 11 `agent_tokens`), the host and token gate in `rest/security.py` (a token reaches only POST `/mcp` and its own session's tools);
+  - `examples/n8n/` (docker-compose with `n8nio/n8n:3.5.4` pinned, the workflow `agent-driver.json`, draft `NOTES.md`) and the e2e `backend/tests/n8n/test_n8n_driver.py` (marker `n8n`);
+  - gates green (1,593 backend tests).
+  - **e2e failed AC3:** 2 decisions in 10 minutes, where 5 are needed. The first wake reached the model only after 41 s, and its decision was logged after 304 s; wakes merge while one is unanswered, so few webhooks were sent.
+  - Finding: `host.docker.internal` reaches services the host binds to 127.0.0.1.
+- Lead fix (untested end to end): a token's GET and DELETE on `/mcp` get **405 with `Allow: POST`** instead of 403. Streamable HTTP clients take 405 as "no server stream" and go on with POST, while a 403 reads as a failure. The 41 s before the first model call fits a stall on MCP connect, since the n8n agent lists tools before calling the model.
+- **Blocked:** Docker Desktop does not start ("Docker Desktop is unable to start"), so the e2e cannot run.
+  - Next: start Docker, check that `docker ps -a --filter name=pt-n8n` and `docker volume ls --filter name=pt-n8n` are empty (remove only those exact names), then run `uv run pytest -m n8n -q -s backend/tests/n8n`.
+  - If it is still slow, time each MCP request in the app log.
+  - Then write `docs/n8n.md` from `examples/n8n/NOTES.md`, and do the AC4 lead run.
+
 ## Result
 
 _Not finished._

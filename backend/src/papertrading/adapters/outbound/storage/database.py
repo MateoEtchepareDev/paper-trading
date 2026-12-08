@@ -343,6 +343,15 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
         "ALTER TABLE agent_decisions ADD COLUMN outcome_missing INTEGER NOT NULL DEFAULT 0",
         "CREATE INDEX agent_decisions_final ON agent_decisions(outcome_final, agent_id)",
     ),
+    (
+        """CREATE TABLE agent_tokens (
+            token_hash TEXT PRIMARY KEY,
+            agent_id TEXT NOT NULL REFERENCES agent_sessions(agent_id),
+            created INTEGER NOT NULL,
+            revoked INTEGER
+        )""",
+        "CREATE INDEX agent_tokens_agent ON agent_tokens(agent_id)",
+    ),
 )
 SCHEMA_VERSION = len(MIGRATIONS)
 

@@ -1,0 +1,25 @@
+# The n8n driver for agent sessions (F36). One container, its own volume, no other services.
+# Start: docker compose -f examples/n8n/docker-compose.yml up -d
+# Stop and remove the container and its volume: docker compose -f examples/n8n/docker-compose.yml down -v
+name: pt-n8n
+services:
+  pt-n8n:
+    image: n8nio/n8n:3.5.4
+    container_name: pt-n8n
+    restart: "no"
+    ports:
+      - "127.0.0.1:5679:5678"
+    environment:
+      - GENERIC_TIMEZONE=UTC
+      - TZ=UTC
+      - N8N_SECURE_COOKIE=false
+      - N8N_DIAGNOSTICS_ENABLED=false
+      - N8N_VERSION_NOTIFICATIONS_ENABLED=false
+      - N8N_PERSONALIZATION_ENABLED=false
+    volumes:
+      - pt-n8n-data:/home/node/.n8n
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+volumes:
+  pt-n8n-data:
+    name: pt-n8n-data

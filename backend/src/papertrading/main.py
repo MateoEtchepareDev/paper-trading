@@ -23,6 +23,7 @@ from papertrading.adapters.inbound.rest.security import (
     HostOriginGuard,
     allowed_names,
     mcp_transport_security,
+    token_hosts,
 )
 from papertrading.adapters.inbound.rest.static import default_web_dist, install_web, served_root
 from papertrading.adapters.outbound.admin_token import load_or_create_admin_token
@@ -49,6 +50,7 @@ from papertrading.adapters.outbound.storage.symbol_store import JsonSymbolInfoSt
 from papertrading.adapters.outbound.storage.trading_store import SqliteTradingStore
 from papertrading.application.agent_reports import AgentReports
 from papertrading.application.agent_runner import AgentRunner
+from papertrading.application.agent_tokens import AgentTokens
 from papertrading.application.agents import AgentService
 from papertrading.application.alerts import AlertService, WebhookSender
 from papertrading.application.briefing import BriefingService
@@ -136,6 +138,7 @@ def build_services(settings: Settings) -> Services:
     )
     agent_store = SqliteAgentStore(db)
     agents = AgentService(paper, agent_store, source, clock, live)
+    agent_tokens = AgentTokens(agent_store, agent_store, clock)
     alerts.add_on_fire(agents.on_price_alert)
     backtests = RunBacktest(market, sandbox, registry, clock, guard)
     reports = AgentReports(
@@ -190,6 +193,7 @@ def build_services(settings: Settings) -> Services:
         model_settings=model_settings,
         supervisor=supervisor,
         reports=reports,
+        agent_tokens=agent_tokens,
     )
 
 
@@ -364,5 +368,10 @@ def create_app(services: Services | None = None, web_dist: Path | None = None) -
     install_api(app, deps)
     app.mount("/mcp", mcp_app)
     install_web(app, served_root(web_dist or default_web_dist()))
-    app.add_middleware(HostOriginGuard, names=names)
+    app.add_middleware(
+        HostOriginGuard,
+        names=names,
+        token_hosts=token_hosts(names),
+        resolve_token=deps.agent_tokens.resolve if deps.agent_tokens is not None else None,
+    )
     return app

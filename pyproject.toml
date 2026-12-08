@@ -48,11 +48,12 @@ strict = ["backend/src/papertrading/domain"]
 
 [tool.pytest.ini_options]
 testpaths = ["backend/tests", "sandbox/tests", "protocol/tests"]
-addopts = ["--strict-markers", "-m", "not network and not llm and not docker"]
+addopts = ["--strict-markers", "-m", "not network and not llm and not docker and not n8n"]
 markers = [
     "network: needs internet access (Binance, Yahoo); not run by default",
     "llm: needs the local LLM server; not run by default",
     "docker: needs a running Docker daemon; not run by default",
+    "n8n: needs Docker and the n8n container (F36, 10-minute e2e); not run by default",
 ]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"

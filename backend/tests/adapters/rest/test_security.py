@@ -66,11 +66,16 @@ def test_mcp_works_from_the_local_host(client: TestClient) -> None:
     assert "result" in response.json()
 
 
-def test_allowed_hosts_setting_is_accepted_on_rest_and_mcp(tmp_path: Path) -> None:
+def test_allowed_hosts_setting_needs_a_session_token_on_rest_and_mcp(tmp_path: Path) -> None:
+    """F36: an allowed host passes the host check only with a session token (see test_f36_hosts)."""
     services = make_services(tmp_path / "db.sqlite", allowed_hosts=["box.local"])
     with TestClient(create_app(services), base_url=BASE_URL) as test_client:
-        assert test_client.get("/health", headers={"host": "box.local:8710"}).status_code == 200
-        assert _mcp(test_client, {"host": "box.local:8710"}).status_code == 200
+        for response in (
+            test_client.get("/health", headers={"host": "box.local:8710"}),
+            _mcp(test_client, {"host": "box.local:8710"}),
+        ):
+            assert response.status_code == 401
+            assert response.json()["error"]["code"] == "token_required"
         assert test_client.get("/health", headers={"host": "other.local"}).status_code == 421
 
 
@@ -78,7 +83,8 @@ def test_mcp_sdk_check_is_consistent_with_ours(tmp_path: Path) -> None:
     services = make_services(tmp_path / "db.sqlite", allowed_hosts=["box.local"])
     with TestClient(create_app(services), base_url=BASE_URL) as test_client:
         response = _mcp(test_client, {"host": "box.local"})
-    assert response.status_code == 200
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "token_required"
 
 
 @pytest.mark.parametrize(
