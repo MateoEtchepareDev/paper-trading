@@ -1,6 +1,6 @@
 # F36 n8n integration (optional external driver)
 
-Status: todo. Requirements: R23, R28 ([agent-mode.md](../agent-mode.md) section 10). Depends on F17 and F31.
+Status: in progress. Requirements: R23, R28 ([agent-mode.md](../agent-mode.md) section 10). Depends on F17 and F31.
 
 ## Goal
 

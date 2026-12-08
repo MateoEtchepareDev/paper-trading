@@ -30,7 +30,7 @@ Updated by the lead at the end of each loop (see [development.md](development.md
 | F33 | Supervisor mode | R27 | **done** | [F33](specs/F33-supervisor-mode.md) | 2026-12-08 |
 | F34 | Agent evaluation and comparing the three modes | R26 | **done** | [F34](specs/F34-agent-evaluation.md) | 2026-12-08 |
 | F35 | Web: Agents | R14, R23, R26 | **done** | [F35](specs/F35-web-agents.md) | 2026-12-08 |
-| F36 | n8n integration (optional external driver) | R23 | todo | | |
+| F36 | n8n integration (optional external driver) | R23 | in progress | [F36](specs/F36-n8n-driver.md) | |
 | F21 | Bots: Spot Grid, DCA, Rebalancing | R22 | todo | | |
 | F22 | Parameter sweeps | R15 | todo | | |
 | F23 | Bar magnifier | R3 | todo | | |
