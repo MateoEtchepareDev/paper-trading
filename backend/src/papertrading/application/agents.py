@@ -13,7 +13,7 @@ import uuid
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
-from typing import Protocol
+from typing import Any, Protocol
 
 from papertrading.application.agent_run import AgentEnv, AgentRun, agent_key
 from papertrading.application.candle_poller import CandlePoller, closed_time
@@ -31,6 +31,8 @@ from papertrading.application.ports import (
     DecisionRecord,
     LedgerRow,
 )
+from papertrading.bots.params import REBALANCE, validate_bot_params
+from papertrading.bots.rebalance import Setup, setup_from_params, setup_to_json
 from papertrading.domain.agent.builtin import (
     DEFAULT_CALL_CAP,
     DEFAULT_TOKEN_CAP,
@@ -56,11 +58,13 @@ from papertrading.domain.agent.session import (
     DEFAULT_TIMEFRAME,
     DRIVER_BUILTIN,
     DRIVER_EXTERNAL,
+    DRIVER_REBALANCE,
     DRIVERS,
     KIND_SUPERVISE,
     KIND_TRADE,
     LLM,
     PERSON,
+    REBALANCE_MAX_SYMBOLS,
     SUPERVISE_TIMEFRAME,
     PauseReason,
     Status,
@@ -83,7 +87,9 @@ from papertrading.domain.errors import (
 from papertrading.domain.exchange.account import AccountState
 from papertrading.domain.exchange.book import PublicTrade
 from papertrading.domain.exchange.book_matcher import MatcherState
+from papertrading.domain.exchange.fees import FeeSchedule
 from papertrading.domain.exchange.positions import build_positions
+from papertrading.domain.exchange.symbols import SymbolInfo
 from papertrading.domain.exchange.wallet import Wallet
 from papertrading.domain.live.events import EventKind, draft
 from papertrading.domain.models import Candle, Fill, Order, OrderRequest, OrderStatus
@@ -93,6 +99,8 @@ MAX_AGENTS_LIMIT = 50
 _ALL_ROWS = 1_000_000
 _HOUR_MS = 3_600_000
 _ZERO = Decimal(0)
+HUNDRED = Decimal(100)
+REBALANCE_ORDERS_PER_HOUR = 60
 _OPEN = (OrderStatus.NEW, OrderStatus.PARTIALLY_FILLED)
 _SINCE_LINES = 8
 
@@ -128,6 +136,7 @@ class StartRequest:
     silent_pause: bool = True
     by: str = LLM
     driver: str | None = None
+    rebalance: Mapping[str, object] | None = None
     wake_timeout_s: int | None = None
     call_cap: int | None = None
     token_cap: int | None = None
@@ -363,13 +372,20 @@ class AgentService:
         await self._ready()
         kind = check_kind(req.kind)
         default = SUPERVISE_TIMEFRAME if kind == KIND_SUPERVISE else DEFAULT_TIMEFRAME
-        symbols = check_symbols(req.symbols)
-        # The kind gives the default (4 h for supervisors); a requested timeframe is used as given.
-        timeframe = check_timeframe(req.timeframe or default)
-        if req.quote <= 0:
+        setup = _rebalance_setup(req)
+        if setup is None:
+            symbols = check_symbols(req.symbols)
+            # The kind gives the default (4 h for supervisors); a requested timeframe is as given.
+            timeframe = check_timeframe(req.timeframe or default)
+            budget = req.quote
+        else:
+            symbols = check_symbols(setup.symbols, REBALANCE_MAX_SYMBOLS)
+            timeframe = setup.timeframe
+            budget = setup.investment
+        if budget <= 0:
             raise shape_error("quote", "quote must be greater than 0")
         instructions = check_instructions(req.instructions)
-        limits = _limits_for(req)
+        limits = _limits_for(req) if setup is None else _rebalance_limits(_limits_for(req))
         _check_stops(req, symbols)
         quote_asset = self._quote_asset(symbols)
         driver, wake_timeout_s, call_cap, token_cap = self._driver_settings(req)
@@ -399,11 +415,11 @@ class AgentService:
             symbols=symbols,
             quote_asset=quote_asset,
             timeframe=timeframe,
-            budget=req.quote,
-            start_value=req.quote,
+            budget=budget,
+            start_value=budget,
             instructions=instructions,
             limits=limits,
-            take_profit_pct=req.take_profit_pct,
+            take_profit_pct=None if setup else req.take_profit_pct,
             stop_below={s.upper(): v for s, v in req.stop_below.items()},
             stop_above={s.upper(): v for s, v in req.stop_above.items()},
             silent_pause=req.silent_pause,
@@ -414,11 +430,12 @@ class AgentService:
             kind=kind,
             allowed=allowed,
             supervisor=sup_limits,
+            rebalance=None if setup is None else _rebalance_json(setup, prices),
         )
-        starting = _initial_state(now, last, req.quote, prices)
+        starting = _initial_state(now, last, budget, prices)
         self._store.create(config, AgentChange(agent_id, starting, [], [], [], [], []))
         key = agent_key(agent_id)
-        amounts = {quote_asset: req.quote}
+        amounts = {quote_asset: budget}
         reserved: list[Wallet] = []
         runs: list[AgentRun] = []
 
@@ -675,6 +692,16 @@ class AgentService:
         if self._store.load(agent_id) is None:
             raise _not_found(agent_id)
         return self._store.decisions(agent_id, limit, offset)
+
+    async def journal(self, agent_id: str) -> list[DecisionRecord]:
+        """Every decision of the session, oldest first (for counts over the whole session)."""
+        if self._store.load(agent_id) is None:
+            raise _not_found(agent_id)
+        return self._store.all_decisions(agent_id)
+
+    def symbol_rules(self) -> tuple[Mapping[str, SymbolInfo], Mapping[str, FeeSchedule]]:
+        """The symbol rules and fees the sessions trade under (the same as the live orders)."""
+        return self._paper.symbols, self._paper.fees
 
     async def note_briefing(self, agent_id: str, text: str) -> str:
         """Keep the briefing the driver read, for the next decision's journal entry."""
@@ -1026,6 +1053,37 @@ def _cap_value(name: str, value: int | None, default: int, by: str) -> int:
     if value < 1:
         raise shape_error(name, f"{name} must be at least 1")
     return min(value, default) if by == LLM else value
+
+
+def _rebalance_json(setup: Setup, start_prices: Mapping[str, Decimal]) -> dict[str, Any]:
+    """The setup as stored, with the prices at start: the buy and hold benchmark needs them."""
+    return {
+        **setup_to_json(setup),
+        "start_prices": {s: str(p) for s, p in start_prices.items()},
+    }
+
+
+def _rebalance_limits(base: Limits) -> Limits:
+    """The hard limits of a rebalance session: the same caps, sized for a portfolio. One order
+    may be the whole budget (the initial allocation buys every coin at once), a rebalance sends
+    up to two orders per coin at each wake, and IOC orders rest nowhere, so no minimum gap."""
+    return replace(
+        base,
+        max_position_pct=HUNDRED,
+        max_order_pct=HUNDRED,
+        orders_per_hour=REBALANCE_ORDERS_PER_HOUR,
+        min_gap_s=0,
+        max_open_orders=REBALANCE_MAX_SYMBOLS * 2,
+    )
+
+
+def _rebalance_setup(req: StartRequest) -> Setup | None:
+    """The validated rebalance setup of a bot.rebalance session; None for other drivers."""
+    if req.driver != DRIVER_REBALANCE:
+        return None
+    if req.rebalance is None:
+        raise shape_error("rebalance", "a bot.rebalance session needs its rebalance settings")
+    return setup_from_params(validate_bot_params(REBALANCE, req.rebalance))
 
 
 def _limits_for(req: StartRequest) -> Limits:

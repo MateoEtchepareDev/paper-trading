@@ -54,14 +54,14 @@ describe("app shell", () => {
     for (const label of ["Markets", "Spot", "Wallet", "Orders", "Alerts", "Strategies"]) {
       expect(within(nav).getByRole("link", { name: label })).toBeInTheDocument();
     }
-    for (const label of ["Runs", "Compare", "Live", "Data", "Settings"]) {
+    for (const label of ["Runs", "Compare", "Live", "Agents", "Data", "Settings"]) {
       expect(within(nav).getByRole("link", { name: label })).toBeInTheDocument();
     }
     expect(within(nav).getByText("Futures", { exact: false })).toHaveAttribute(
       "aria-disabled",
       "true",
     );
-    expect(within(nav).getByText("Bots", { exact: false })).toHaveAttribute("aria-disabled", "true");
+    expect(within(nav).getByRole("link", { name: "Bots" })).toBeInTheDocument();
     expect(screen.getByRole("main")).toBeInTheDocument();
   });
 

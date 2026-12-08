@@ -410,6 +410,111 @@
         "title": "AmountIn",
         "type": "object"
       },
+      "BacktestIn": {
+        "additionalProperties": false,
+        "properties": {
+          "bot": {
+            "title": "Bot",
+            "type": "string"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "title": "End"
+          },
+          "initial_quote": {
+            "default": "10000",
+            "title": "Initial Quote",
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": true,
+            "title": "Params",
+            "type": "object"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "title": "Start"
+          },
+          "symbol": {
+            "default": "",
+            "title": "Symbol",
+            "type": "string"
+          },
+          "timeframe": {
+            "default": "",
+            "title": "Timeframe",
+            "type": "string"
+          }
+        },
+        "required": [
+          "bot",
+          "start",
+          "end"
+        ],
+        "title": "BacktestIn",
+        "type": "object"
+      },
+      "BacktestOut": {
+        "properties": {
+          "bars": {
+            "title": "Bars",
+            "type": "integer"
+          },
+          "bot_numbers": {
+            "additionalProperties": true,
+            "title": "Bot Numbers",
+            "type": "object"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "timeframe": {
+            "title": "Timeframe",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "run_id",
+          "status",
+          "symbol",
+          "timeframe",
+          "bars",
+          "warnings",
+          "bot_numbers"
+        ],
+        "title": "BacktestOut",
+        "type": "object"
+      },
       "BalanceOut": {
         "properties": {
           "asset": {
@@ -443,6 +548,49 @@
           "value_usdt"
         ],
         "title": "BalanceOut",
+        "type": "object"
+      },
+      "BotTypeOut": {
+        "properties": {
+          "bot": {
+            "title": "Bot",
+            "type": "string"
+          },
+          "parameters": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Parameters",
+            "type": "array"
+          },
+          "reserved_name": {
+            "title": "Reserved Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "bot",
+          "reserved_name",
+          "parameters"
+        ],
+        "title": "BotTypeOut",
+        "type": "object"
+      },
+      "BotsOut": {
+        "properties": {
+          "bots": {
+            "items": {
+              "$ref": "#/components/schemas/BotTypeOut"
+            },
+            "title": "Bots",
+            "type": "array"
+          }
+        },
+        "required": [
+          "bots"
+        ],
+        "title": "BotsOut",
         "type": "object"
       },
       "CancelOut": {
@@ -3365,6 +3513,55 @@
         "title": "PositionOut",
         "type": "object"
       },
+      "PreviewIn": {
+        "additionalProperties": false,
+        "properties": {
+          "bot": {
+            "title": "Bot",
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": true,
+            "title": "Params",
+            "type": "object"
+          },
+          "prices": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prices"
+          },
+          "reference_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Price"
+          },
+          "symbol": {
+            "default": "",
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "bot"
+        ],
+        "title": "PreviewIn",
+        "type": "object"
+      },
       "PublicTradeOut": {
         "properties": {
           "price": {
@@ -3604,6 +3801,24 @@
           }
         },
         "title": "ResetIn",
+        "type": "object"
+      },
+      "RevokedOut": {
+        "properties": {
+          "agent_id": {
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "revoked": {
+            "title": "Revoked",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "agent_id",
+          "revoked"
+        ],
+        "title": "RevokedOut",
         "type": "object"
       },
       "RoundTrip": {
@@ -4453,6 +4668,84 @@
         "title": "StartAgentIn",
         "type": "object"
       },
+      "StartIn": {
+        "additionalProperties": false,
+        "properties": {
+          "bot": {
+            "title": "Bot",
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": true,
+            "title": "Params",
+            "type": "object"
+          },
+          "quote": {
+            "default": "0",
+            "title": "Quote",
+            "type": "string"
+          },
+          "stop_above": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stop Above"
+          },
+          "stop_below": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stop Below"
+          },
+          "stop_loss_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stop Loss Pct"
+          },
+          "symbol": {
+            "default": "",
+            "title": "Symbol",
+            "type": "string"
+          },
+          "take_profit_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Take Profit Pct"
+          },
+          "timeframe": {
+            "default": "",
+            "title": "Timeframe",
+            "type": "string"
+          }
+        },
+        "required": [
+          "bot"
+        ],
+        "title": "StartIn",
+        "type": "object"
+      },
       "StartLiveIn": {
         "additionalProperties": false,
         "properties": {
@@ -4569,6 +4862,45 @@
           "quote"
         ],
         "title": "StartLiveIn",
+        "type": "object"
+      },
+      "StartOut": {
+        "properties": {
+          "bot_numbers": {
+            "additionalProperties": true,
+            "title": "Bot Numbers",
+            "type": "object"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "quote_asset": {
+            "title": "Quote Asset",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "start_quote": {
+            "title": "Start Quote",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "symbol",
+          "label",
+          "start_quote",
+          "quote_asset",
+          "bot_numbers"
+        ],
+        "title": "StartOut",
         "type": "object"
       },
       "StopAgentIn": {
@@ -4950,6 +5282,32 @@
         ],
         "title": "TimeInForce",
         "type": "string"
+      },
+      "TokenOut": {
+        "properties": {
+          "agent_id": {
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "token": {
+            "title": "Token",
+            "type": "string"
+          },
+          "tools": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tools",
+            "type": "array"
+          }
+        },
+        "required": [
+          "agent_id",
+          "token",
+          "tools"
+        ],
+        "title": "TokenOut",
+        "type": "object"
       },
       "TradeStats": {
         "properties": {
@@ -6817,6 +7175,82 @@
         "summary": "Change a supervisor's allowed strategies (admin, journaled)"
       }
     },
+    "/api/agents/{agent_id}/tokens": {
+      "delete": {
+        "operationId": "revoke_agent_tokens_api_agents__agent_id__tokens_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevokedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke every token of a session (admin)"
+      },
+      "post": {
+        "operationId": "issue_agent_token_api_agents__agent_id__tokens_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Issue a session token for an external driver (admin); shown once, stored hashed"
+      }
+    },
     "/api/alerts": {
       "get": {
         "operationId": "list_alerts_api_alerts_get",
@@ -6946,6 +7380,181 @@
           }
         },
         "summary": "Remove an alert"
+      }
+    },
+    "/api/bots": {
+      "get": {
+        "operationId": "list_bots_api_bots_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BotsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "The preset bots and their parameters"
+      }
+    },
+    "/api/bots/backtest": {
+      "post": {
+        "operationId": "backtest_api_bots_backtest_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BacktestIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BacktestOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Backtest a bot (an attempt)"
+      }
+    },
+    "/api/bots/live/{run_id}": {
+      "get": {
+        "operationId": "live_bot_numbers_api_bots_live__run_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Live Bot Numbers Api Bots Live  Run Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "The bot numbers of a live bot run or rebalancing session"
+      }
+    },
+    "/api/bots/preview": {
+      "post": {
+        "operationId": "preview_api_bots_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Preview Api Bots Preview Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check settings and show levels, funds and warnings"
+      }
+    },
+    "/api/bots/start": {
+      "post": {
+        "operationId": "start_api_bots_start_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StartOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start a bot on live prices"
       }
     },
     "/api/briefing": {

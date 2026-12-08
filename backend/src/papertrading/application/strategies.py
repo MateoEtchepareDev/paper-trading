@@ -116,12 +116,24 @@ class ValidateStrategy:
 
 
 STRATEGY_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
+BOT_NAME = re.compile(r"bot\.(grid|dca|rebalance)")
+RESERVED_PREFIX = "bot."
 
 
 def validate_name(name: str) -> None:
-    if not STRATEGY_NAME.fullmatch(name):
+    if not STRATEGY_NAME.fullmatch(name) and not BOT_NAME.fullmatch(name):
         raise invalid_request(
             "name", "use 1 to 64 letters, digits, '_' or '-' (no '@'), for example momentum"
+        )
+
+
+def reject_reserved(name: str) -> None:
+    """The built-in bots' versions are written by the app only (F21), never by save_strategy."""
+    if name.startswith(RESERVED_PREFIX):
+        raise invalid_request(
+            "name",
+            f"{name} is reserved for the built-in bots: save your own strategy under another "
+            "name, for example my-grid; start the bots with start_bot",
         )
 
 
@@ -214,8 +226,12 @@ class StrategyService:
         params, warmup = await self._probe(code)
         return StrategyDetail(found, code, params, warmup)
 
-    async def save(self, name: str, code: str, note: str | None = None) -> SaveResult:
+    async def save(
+        self, name: str, code: str, note: str | None = None, *, system: bool = False
+    ) -> SaveResult:
         validate_name(name)
+        if not system:
+            reject_reserved(name)
         params, warmup = await self._probe(code)
         digest = code_hash(code)
         latest = await asyncio.to_thread(self._store.get, name, None)

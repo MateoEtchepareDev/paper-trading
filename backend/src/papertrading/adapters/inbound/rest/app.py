@@ -17,6 +17,7 @@ from papertrading.adapters.inbound.rest.errors import (
 )
 from papertrading.adapters.inbound.rest.routes import (
     agents,
+    bots,
     briefing,
     compare,
     data,
@@ -40,7 +41,7 @@ from papertrading.application.guard import GuardService
 from papertrading.application.runs import CompareRuns, ListRuns
 from papertrading.application.validate_holdout import ValidateOnHoldout
 from papertrading.domain.errors import DomainError
-from papertrading.services import Services
+from papertrading.services import Services, build_bot_service
 
 API_PREFIX = "/api"
 ROOT_TEXT = (
@@ -64,6 +65,7 @@ def build_api_context(services: Services) -> ApiContext:
         compare=CompareRuns(services.registry),
         holdout=ValidateOnHoldout(services.market, services.backtests, services.registry, guard),
         reports=services.reports,
+        bots=build_bot_service(services),
     )
 
 
@@ -87,6 +89,7 @@ def install_api(app: FastAPI, services: Services) -> None:
         briefing,
         agents,
         compare,
+        bots,
     ):
         app.include_router(module.router, prefix=API_PREFIX)
 

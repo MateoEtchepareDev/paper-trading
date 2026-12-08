@@ -42,7 +42,9 @@ class PauseReason(StrEnum):
 
 DRIVER_EXTERNAL = "external"
 DRIVER_BUILTIN = "builtin"
-DRIVERS = (DRIVER_EXTERNAL, DRIVER_BUILTIN)
+DRIVER_REBALANCE = "bot.rebalance"  # F21: a deterministic driver, no model
+DRIVERS = (DRIVER_EXTERNAL, DRIVER_BUILTIN, DRIVER_REBALANCE)
+REBALANCE_MAX_SYMBOLS = 10
 
 
 def check_kind(kind: str) -> str:
@@ -56,10 +58,10 @@ def new_agent_id(token: str) -> str:
     return f"A-{token[:8]}"
 
 
-def check_symbols(symbols: Sequence[str]) -> tuple[str, ...]:
+def check_symbols(symbols: Sequence[str], maximum: int = MAX_SYMBOLS) -> tuple[str, ...]:
     cleaned = list(dict.fromkeys(s.strip().upper() for s in symbols if s.strip()))
-    if not 1 <= len(cleaned) <= MAX_SYMBOLS:
-        raise shape_error("symbols", f"give 1 to {MAX_SYMBOLS} spot symbols, for example BTCUSDT")
+    if not 1 <= len(cleaned) <= maximum:
+        raise shape_error("symbols", f"give 1 to {maximum} spot symbols, for example BTCUSDT")
     return tuple(cleaned)
 
 

@@ -349,6 +349,7 @@ export function CandleChart({
       <div
         ref={container}
         className="chart"
+        data-price-levels={levels.length}
         role="group"
         aria-label={t("chart.title", { symbol })}
       />

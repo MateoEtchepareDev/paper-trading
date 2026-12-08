@@ -39,7 +39,7 @@
   "language": {
     "label": "Language",
     "en": "English",
-    "es": "Espa\u00f1ol"
+    "es": "Español"
   },
   "admin": {
     "yes": "Admin",
@@ -155,9 +155,9 @@
     "hint": "Hint"
   },
   "common": {
-    "loading": "Loading\u2026",
+    "loading": "Loading…",
     "cancel": "Cancel",
-    "dash": "\u2013",
+    "dash": "–",
     "save": "Save",
     "close": "Close"
   },
@@ -417,8 +417,8 @@
   },
   "settingsExtra": {},
   "research": {
-    "missing": "\u2014",
-    "loading": "Loading\u2026",
+    "missing": "—",
+    "loading": "Loading…",
     "equity": {
       "caption": "Equity over the run",
       "label": "Equity curve of {{run}}"
@@ -498,7 +498,7 @@
       "paramsHint": "Empty for the defaults.",
       "paramsJson": "Parameters must be one JSON object.",
       "run": "Run backtest",
-      "running": "Running\u2026",
+      "running": "Running…",
       "start": "Start",
       "strategy": "Strategy (name@version)",
       "symbol": "Symbol",
@@ -522,7 +522,7 @@
       "metric": "Metric",
       "off": "The holdout is off, so there is no hidden data to check.",
       "run": "Check on holdout",
-      "running": "Checking\u2026",
+      "running": "Checking…",
       "table": "In-sample and holdout results",
       "title": "Holdout check"
     },
@@ -785,8 +785,8 @@
   },
   "agents": {
     "title": "Agents",
-    "loading": "Loading\u2026",
-    "missing": "\u2013",
+    "loading": "Loading…",
+    "missing": "–",
     "yes": "Yes",
     "no": "No",
     "showMore": "Show more",
@@ -1080,6 +1080,269 @@
       "test": "Test connection",
       "probeOk": "Reached the model in {{latency}} ms. Tool calling: {{tools}}.",
       "probeFailed": "The model did not answer: {{error}}."
+    }
+  },
+  "bots": {
+    "title": "Bots",
+    "intro": {
+      "page": "Preset Binance bots with Binance's settings. Preview the levels, backtest the settings, then create the bot. Each bot reserves its funds from the spot wallet and returns them when it stops.",
+      "grid": "A grid buys below and sells above the price, one level at a time, inside the range you set.",
+      "dca": "Each round buys a base order, adds buys as the price falls, and sells at the take-profit target.",
+      "rebalance": "The bot keeps each coin at its target share of the portfolio, and rebalances when a share drifts."
+    },
+    "tabs": "Bot types",
+    "kind": {
+      "grid": "Spot Grid",
+      "dca": "Spot DCA",
+      "rebalance": "Rebalancing"
+    },
+    "group": {
+      "market": "Market",
+      "settings": "Settings",
+      "backtest": "Backtest"
+    },
+    "label": {
+      "symbol": "Pair",
+      "timeframe": "Chart timeframe",
+      "reference": "Reference price (for the preview)",
+      "start": "Backtest start",
+      "end": "Backtest end",
+      "initialQuote": "Backtest capital",
+      "grid": {
+        "investment": "Investment (quote)",
+        "lower_price": "Lower price",
+        "upper_price": "Upper price",
+        "grids": "Number of grids",
+        "mode": "Grid mode",
+        "trigger_price": "Trigger price (optional)",
+        "stop_loss": "Stop-loss price (optional)",
+        "take_profit": "Take-profit price (optional)",
+        "sell_base_on_stop": "Sell base on stop"
+      },
+      "dca": {
+        "base_order": "Base order (quote)",
+        "dca_order": "DCA order (quote)",
+        "price_deviation": "Price deviation (%)",
+        "max_dca_orders": "Max DCA orders per round",
+        "deviation_multiplier": "Price deviation multiplier",
+        "dca_size_multiplier": "DCA order size multiplier",
+        "take_profit": "Take profit (%)",
+        "take_profit_type": "Take profit type",
+        "trailing_pct": "Trailing (%)",
+        "stop_loss": "Stop loss (%)",
+        "trigger_price": "Trigger price (optional)",
+        "lower_price": "Lower price (optional)",
+        "upper_price": "Upper price (optional)",
+        "cooldown_s": "Cooldown between rounds (s)"
+      },
+      "rebalance": {
+        "quote": "Quote currency",
+        "investment": "Investment (quote)",
+        "coins": "Coins and target allocation (%)",
+        "trigger_type": "Trigger",
+        "threshold": "Threshold (%)",
+        "interval": "Time interval",
+        "stop_loss": "Stop loss (%)",
+        "take_profit": "Take profit (%)",
+        "sell_all_on_stop": "Sell all coins on stop"
+      }
+    },
+    "help": {
+      "symbol": "The pair the grid or DCA trades, for example BTCUSDT.",
+      "timeframe": "The candles the chart and the backtest use.",
+      "reference": "The price the preview is drawn around. Empty: the middle of the range (grid).",
+      "initialQuote": "The virtual capital the backtest starts with. Backtests do not touch the wallet.",
+      "grid": {
+        "investment": "The quote amount the grid may use.",
+        "lower_price": "The bottom of the grid, below the upper price.",
+        "upper_price": "The top of the grid, above the lower price.",
+        "grids": "Between 2 and 150 grids.",
+        "mode": "Arithmetic: equal price step. Geometric: equal ratio between levels.",
+        "trigger_price": "Optional: the grid starts when the price reaches this level.",
+        "stop_loss": "Optional: below the lower price. The bot stops when the price falls to it.",
+        "take_profit": "Optional: above the upper price. The bot stops when the price rises to it.",
+        "sell_base_on_stop": "When the bot stops, sell the base coin it holds."
+      },
+      "dca": {
+        "base_order": "The quote amount of the first buy of each round, fees included.",
+        "dca_order": "The quote amount of each averaging buy, fees included.",
+        "price_deviation": "The fall from the last buy that triggers the next DCA order: 0.1 to 15.",
+        "max_dca_orders": "Between 1 and 100.",
+        "deviation_multiplier": "Each next step waits this many times the previous deviation: 1 to 10.",
+        "dca_size_multiplier": "Each DCA order from the second on is this many times the previous one: 1 to 10.",
+        "take_profit": "The gain over the average entry that closes the round: 0.1 to 100.",
+        "take_profit_type": "Fixed sells at the target. Trailing sells when the price falls back by the trailing percentage.",
+        "trailing_pct": "Needed with a trailing take profit: 0.1 to 10.",
+        "stop_loss": "Optional: the fall below the average entry that ends the round and stops the bot.",
+        "trigger_price": "Optional: the first buy waits until the price reaches this level.",
+        "lower_price": "Optional: outside the range only the base order executes.",
+        "upper_price": "Optional: outside the range only the base order executes.",
+        "cooldown_s": "Seconds to wait before the next round starts: 0 to 86400."
+      },
+      "rebalance": {
+        "quote": "Every coin trades against this currency, for example USDT.",
+        "investment": "The quote amount the portfolio starts with.",
+        "coins": "2 to 10 coins. Each allocation is above 0 and the allocations sum to 100.",
+        "trigger_type": "Threshold: rebalance when a share drifts. Time: check at each interval.",
+        "threshold": "The drift from target that triggers a rebalance.",
+        "interval": "Used with the time trigger: 30m to 28d.",
+        "stop_loss": "Optional: the fall of the portfolio value from the start that stops the bot.",
+        "take_profit": "Optional: the rise of the portfolio value from the start that stops the bot.",
+        "sell_all_on_stop": "When the bot stops, sell every coin. Off: the coins return to spot."
+      }
+    },
+    "option": {
+      "mode": {
+        "arithmetic": "Arithmetic",
+        "geometric": "Geometric"
+      },
+      "take_profit_type": {
+        "fixed": "Fixed",
+        "trailing": "Trailing"
+      },
+      "trigger_type": {
+        "threshold": "Threshold",
+        "time": "Time"
+      }
+    },
+    "coins": {
+      "coin": "Coin {{number}}",
+      "allocation": "Allocation {{number}} (%)",
+      "remove": "Remove coin {{number}}",
+      "removeText": "Remove",
+      "add": "Add coin"
+    },
+    "action": {
+      "preview": "Preview",
+      "backtest": "Backtest",
+      "create": "Create"
+    },
+    "stale": "The settings changed since the preview. Preview again before you create the bot.",
+    "pv": {
+      "quotePerGrid": "Quote per grid",
+      "grossProfit": "Profit per grid (gross)",
+      "netProfit": "Profit per grid (after fees)",
+      "funds": "Funds needed",
+      "baseToBuy": "Base to buy at start",
+      "baseOrder": "Base order",
+      "roundMax": "Most quote a round can use",
+      "reference": "Reference price",
+      "investment": "Investment",
+      "targets": "Target allocation",
+      "trigger": "Trigger",
+      "every": "Rebalance check every {{interval}}",
+      "threshold": "When a share drifts past the threshold"
+    },
+    "preview": {
+      "numbers": "Preview numbers",
+      "levels": "Grid levels",
+      "orders": "Planned orders",
+      "noOrders": "No orders: the portfolio already matches the targets.",
+      "dcaLevels": "DCA trigger prices"
+    },
+    "chart": {
+      "grid": "Grid level",
+      "dca": "DCA {{index}}"
+    },
+    "table": {
+      "level": "Level",
+      "price": "Price",
+      "dca": "DCA",
+      "trigger": "Trigger price",
+      "size": "Order size",
+      "cumulative": "Cumulative (%)",
+      "symbol": "Pair",
+      "side": "Side",
+      "quantity": "Quantity"
+    },
+    "side": {
+      "buy": "Buy",
+      "sell": "Sell"
+    },
+    "num": {
+      "gridProfit": "Grid profit",
+      "floating": "Floating P&L",
+      "total": "Total P&L",
+      "apr": "APR",
+      "runtime": "Runtime",
+      "matched": "Matched trades",
+      "rounds": "Rounds completed",
+      "average": "Average entry",
+      "dcaCount": "DCA orders filled",
+      "final": "Final value",
+      "vsHold": "P&L vs buy and hold",
+      "holdValue": "Buy and hold value",
+      "share": "target {{target}}, now {{current}}",
+      "rebalances": "Rebalances",
+      "trades": "Trades",
+      "equity": "Equity",
+      "runtimeValue": "{{hours}} h {{minutes}} min"
+    },
+    "none": "none",
+    "runStatus": {
+      "queued": "Queued",
+      "running": "Running",
+      "done": "Done",
+      "failed": "Failed"
+    },
+    "backtest": {
+      "title": "Backtest",
+      "numbers": "Backtest numbers",
+      "open": "Open the saved run",
+      "warnings": "{{count}} warning(s): see the run."
+    },
+    "started": {
+      "title": "Started",
+      "text": "The bot runs as {{id}}.",
+      "numbers": "Bot numbers",
+      "open": "Open the bot"
+    },
+    "running": {
+      "title": "Running bots",
+      "empty": "No bots are running.",
+      "table": "Running bots",
+      "bot": "Bot",
+      "pair": "Pair",
+      "status": "Status",
+      "numbersCol": "Numbers",
+      "actions": "Actions",
+      "numbers": "Bot numbers",
+      "loading": "Loading the numbers.",
+      "stop": "Stop",
+      "wakes": "Wake-ups",
+      "decisions": "Decisions today"
+    },
+    "status": {
+      "running": "Running",
+      "stopped": "Stopped",
+      "failed": "Failed"
+    },
+    "msg": {
+      "number": "Enter a number.",
+      "whole": "Enter a whole number.",
+      "required": "This setting is required.",
+      "boolean": "Choose yes or no.",
+      "currency": "Use a currency code such as USDT.",
+      "coinList": "Each coin needs a code and an allocation.",
+      "coinCode": "Use letters and digits for the coin code.",
+      "allocation": "Each coin needs an allocation above 0.",
+      "coinTwice": "Each coin can be listed once.",
+      "aboveLower": "Must be above the lower price.",
+      "belowLower": "Must be below the lower price.",
+      "aboveUpper": "Must be above the upper price.",
+      "between": "Must be between the lower and upper price.",
+      "positive": "Must be above 0.",
+      "trailing": "Needed with a trailing take profit.",
+      "below": "{{value}} is below the minimum {{min}}.",
+      "above": "{{value}} is above the maximum {{max}}.",
+      "coinCount": "{{count}} coins: use {{min}} to {{max}}.",
+      "sum": "The allocations add up to {{sum}}, not 100.",
+      "oneOf": "{{value}} is not one of {{choices}}.",
+      "check": "Check this setting."
+    },
+    "warn": {
+      "outside": "The price is outside the range: nothing is placed until it returns.",
+      "other": "The bot reports a warning. Check the settings."
     }
   }
 }

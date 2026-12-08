@@ -7,6 +7,7 @@ import { DataPage } from "./pages/DataPage";
 import { AgentComparePage } from "./pages/AgentComparePage";
 import { AgentDetailPage } from "./pages/AgentDetailPage";
 import { AgentsPage } from "./pages/AgentsPage";
+import { BotsPage } from "./pages/BotsPage";
 import { AlertsPage } from "./pages/AlertsPage";
 import { LiveDetailPage } from "./pages/LiveDetailPage";
 import { LivePage } from "./pages/LivePage";
@@ -42,6 +43,7 @@ export const routes: RouteObject[] = [
       { path: "agents", element: <AgentsPage /> },
       { path: "agents/compare", element: <AgentComparePage /> },
       { path: "agents/:id", element: <AgentDetailPage /> },
+      { path: "bots", element: <BotsPage /> },
       { path: "data", element: <DataPage /> },
       { path: "settings", element: <SettingsPage /> },
       { path: "*", element: <NotFoundPage /> },

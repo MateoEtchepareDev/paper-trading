@@ -9,10 +9,11 @@ export const SECTIONS = [
   "compare",
   "live",
   "agents",
+  "bots",
   "data",
   "settings",
 ] as const;
 
-export const LATER_SECTIONS = ["futures", "bots"] as const;
+export const LATER_SECTIONS = ["futures"] as const;
 
 export type Section = (typeof SECTIONS)[number];

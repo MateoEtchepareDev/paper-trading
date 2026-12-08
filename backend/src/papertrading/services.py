@@ -8,6 +8,7 @@ from papertrading.application.agent_runner import AgentRunner
 from papertrading.application.agent_tokens import AgentTokens
 from papertrading.application.agents import AgentService
 from papertrading.application.alerts import AlertService
+from papertrading.application.bots import BotService
 from papertrading.application.briefing import BriefingService
 from papertrading.application.events import EventFeed
 from papertrading.application.fee_settings import FeeSettings
@@ -23,8 +24,20 @@ from papertrading.application.run_backtest import RunBacktest
 from papertrading.application.runs import RunRegistry
 from papertrading.application.strategies import StrategyService, ValidateStrategy
 from papertrading.application.supervisor import Supervisor
+from papertrading.application.tickers import TickerService
 from papertrading.application.trading import Trading
 from papertrading.application.wallets import WalletService
+
+
+def build_bot_service(services: "Services") -> BotService:
+    return BotService(
+        services.strategies,
+        services.backtests,
+        services.live,
+        services.market,
+        services.agents,
+        services.tickers,
+    )
 
 
 @dataclass(frozen=True)
@@ -58,3 +71,4 @@ class Services:
     reports: AgentReports | None = None
     model_settings: ModelSettingsService | None = None
     exchange_closers: tuple[Callable[[], Awaitable[None]], ...] = ()
+    tickers: TickerService | None = None

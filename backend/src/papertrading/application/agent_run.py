@@ -26,6 +26,14 @@ from papertrading.application.ports import (
     LedgerRow,
     StreamState,
 )
+from papertrading.bots.rebalance import (
+    Plan,
+    Setup,
+    ioc_request,
+    is_decision_wake,
+    plan_rebalance,
+    setup_from_json,
+)
 from papertrading.domain.agent.journal import NON_DECISIONS, DecisionInput
 from papertrading.domain.agent.limits import (
     Allowed,
@@ -41,6 +49,7 @@ from papertrading.domain.agent.limits import (
 )
 from papertrading.domain.agent.session import (
     DRIVER_BUILTIN,
+    DRIVER_REBALANCE,
     KIND_SUPERVISE,
     PERSON,
     SILENT_PAUSE,
@@ -351,7 +360,9 @@ class AgentRun:
             return
         if total_loss_hit(self.limits, self.config.start_value, equity):
             detail = f"equity {fmt_decimal(equity)} reached the total loss limit"
-            self._stop_pending = Action("stop", "risk_stop:total_loss", detail)
+            self._stop_pending = Action("stop", "risk_stop:total_loss", detail, self._stop_close())
+        elif (action := self._equity_stop(equity)) is not None:
+            self._stop_pending = action
         elif daily_loss_hit(self.limits, self.state.day_equity, equity):
             self._pause(PauseReason.DAILY_LOSS, now, "daily loss limit reached")
 
@@ -378,14 +389,42 @@ class AgentRun:
             return None
         if total_loss_hit(self.limits, self.config.start_value, equity):
             detail = f"equity {fmt_decimal(equity)} reached the total loss limit"
-            return Action("stop", "risk_stop:total_loss", detail)
-        if self.config.take_profit_pct is not None:
-            hit = equity_hit(_profit(self.config.take_profit_pct), self.config.start_value, equity)
-            if hit is not None:
-                return Action("stop", f"risk_stop:{hit.reason}", hit.detail)
+            return Action("stop", "risk_stop:total_loss", detail, self._stop_close())
+        action = self._equity_stop(equity)
+        if action is not None:
+            return action
         if daily_loss_hit(self.limits, self.state.day_equity, equity):
             return Action("pause", PauseReason.DAILY_LOSS, "daily loss limit reached", close=False)
         return None
+
+    def _equity_stop(self, equity: Decimal) -> Action | None:
+        """The profit target or loss limit of the session, against its starting value."""
+        setup = self.setup
+        if setup is not None:
+            stops = RiskStops(
+                stop_loss_pct=setup.stop_loss_pct, take_profit_pct=setup.take_profit_pct
+            )
+        elif self.config.take_profit_pct is not None:
+            stops = _profit(self.config.take_profit_pct)
+        else:
+            return None
+        hit = equity_hit(stops, self.config.start_value, equity)
+        if hit is None:
+            return None
+        return Action("stop", f"risk_stop:{hit.reason}", hit.detail, close=self._stop_close())
+
+    def _stop_close(self) -> bool:
+        """Whether a stop sells the coins first: always, except a rebalance session with
+        sell-all off, whose coins go back to spot."""
+        setup = self.setup
+        return True if setup is None else setup.sell_all
+
+    @property
+    def setup(self) -> Setup | None:
+        """The rebalance setup of a bot.rebalance session, else None."""
+        if self.config.rebalance is None:
+            return None
+        return setup_from_json(self.config.rebalance)
 
     def queue_wake(self, symbol: str, now: int) -> bool:
         """A price alert fired on one of this session's symbols: queue a wake. True when one was
@@ -942,7 +981,7 @@ class AgentRun:
             self._reload()
             raise
         self._mark(change.state, _snapshot(self._wallet))
-        if self.config.driver == DRIVER_BUILTIN and self.wake_ready():
+        if self.config.driver in (DRIVER_BUILTIN, DRIVER_REBALANCE) and self.wake_ready():
             self._env.wakeup(self.agent_id)
 
     def wake_ready(self) -> bool:
@@ -962,6 +1001,53 @@ class AgentRun:
             finally:
                 self._busy = False
             return True
+
+    def rebalance_plan(self) -> Plan:
+        """The rebalance orders for the holdings and prices now (no order is placed here)."""
+        setup = self.setup
+        if setup is None:
+            raise DomainError(ErrorInfo(code="not_rebalance", message="not a rebalance session"))
+        infos = {s: self._env.info[s] for s in setup.symbols}
+        holdings = {s: self._wallet.balance(infos[s].base_asset).total for s in setup.symbols}
+        prices = {s: self.state.prices[s] for s in setup.symbols}
+        return plan_rebalance(
+            setup.targets,
+            holdings,
+            prices,
+            infos,
+            self._wallet.balance(setup.quote).free,
+            setup.threshold,
+            self._env.fees[setup.symbols[0]].taker,
+            force=all(qty == _ZERO for qty in holdings.values()),
+        )
+
+    async def rebalance_step(self, now: int) -> DecisionInput:
+        """One wake of a bot.rebalance session: on a decision wake, place the IOC orders of the
+        plan through the normal order path (limits, sub-wallet, journal); return the reason."""
+        setup = self.setup
+        if setup is None:
+            raise DomainError(ErrorInfo(code="not_rebalance", message="not a rebalance session"))
+        if "wake" not in (self.state.thinking or "").split("+"):
+            return _rebalance_note(
+                "hold", "event wake (own fill or alert): the next candle decides"
+            )
+        if not is_decision_wake(self.state.wakes - 1, setup.every):
+            return _rebalance_note("hold", f"wake {self.state.wakes}: between decisions")
+        plan = self.rebalance_plan()
+        if not plan.triggered:
+            return _rebalance_note("hold", plan.reason)
+        placed = 0
+        refused: list[str] = []
+        for order in plan.orders:
+            try:
+                await self.place(ioc_request(order), now)
+                placed += 1
+            except DomainError as exc:
+                refused.append(f"{order.symbol} {order.side}: {exc.info.code}")
+        reason = f"{plan.reason}; {placed} of {len(plan.orders)} IOC orders placed"
+        if refused:
+            reason += "; refused " + ", ".join(refused)
+        return _rebalance_note("adjust" if placed else "hold", reason)
 
     async def close_wake(self, data: DecisionInput, now: int) -> DecisionRecord:
         """Journal a wake that ends without a decision (a model failure, a timeout, a skipped
@@ -1035,6 +1121,18 @@ class AgentRun:
         self._account.restore(record.state.account)
         self._env.live.restore_of(self.key, record.state.matcher)
         self._mark(record.state, _snapshot(self._wallet))
+
+
+def _rebalance_note(action: str, reason: str) -> DecisionInput:
+    return DecisionInput(
+        action=action,
+        reasoning=reason[:500],
+        confidence=None,
+        next_check=None,
+        model=None,
+        tokens_in=None,
+        tokens_out=None,
+    )
 
 
 def _levels(config: AgentConfig, symbol: str) -> RiskStops:

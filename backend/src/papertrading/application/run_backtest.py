@@ -1,6 +1,6 @@
 """U5: run a strategy over stored candles, through the sandbox and the exchange engine."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import replace
 from decimal import Decimal
 from secrets import token_hex
@@ -78,10 +78,21 @@ class RunBacktest:
 
     async def start(self, req: BacktestRequest) -> RunRecord:
         """Validate the request, clip it to the holdout, and register a queued run."""
+        return await self.start_multi(req, [req.symbol])
+
+    async def start_multi(self, req: BacktestRequest, symbols: Sequence[str]) -> RunRecord:
+        """As start, for a run over several symbols (F21 Rebalancing). Every symbol's frozen
+        holdout cutoff clips the period, so the earliest cutoff wins."""
         check_request(req)
-        await self._market.symbol_info(req.symbol)
-        clipped, note = await self._guard.guard_request(req)
-        return await self._queue(clipped, KIND_BACKTEST, None, note)
+        for symbol in symbols:
+            await self._market.symbol_info(symbol)
+        clipped, notes = req, []
+        for symbol in symbols:
+            candidate, note = await self._guard.guard_request(replace(req, symbol=symbol))
+            clipped = replace(clipped, end=min(clipped.end, candidate.end))
+            if note is not None:
+                notes.append(note)
+        return await self._queue(clipped, KIND_BACKTEST, None, "; ".join(notes) or None)
 
     async def start_holdout(self, req: BacktestRequest, source_run_id: str) -> RunRecord:
         """Register the look made by validate_on_holdout. The caller picks the holdout period."""
@@ -123,11 +134,18 @@ class RunBacktest:
         return record
 
     async def run(self, record: RunRecord) -> RunRecord:
+        return await self.run_with(record, self._execute)
+
+    async def run_with(
+        self, record: RunRecord, body: Callable[[RunRecord], Awaitable[None]]
+    ) -> RunRecord:
+        """Run `body` as the run's work, with the same status, errors, attempt count and save as
+        `run`. The body fills the record's candles, fills, equity and metrics."""
         record.status = RunStatus.RUNNING
         record.timings["started"] = self._clock()
         await self._registry.save(record)
         try:
-            await self._execute(record)
+            await body(record)
             record.status = RunStatus.DONE
         except DomainError as exc:
             record.status = RunStatus.FAILED

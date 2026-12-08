@@ -13,6 +13,7 @@ from fastapi import FastAPI
 
 from papertrading import __version__
 from papertrading.adapters.inbound.mcp.agent_tools import AgentTools, BriefingTools
+from papertrading.adapters.inbound.mcp.bot_tools import BotTools
 from papertrading.adapters.inbound.mcp.event_tools import EventTools
 from papertrading.adapters.inbound.mcp.live_tools import LiveTools
 from papertrading.adapters.inbound.mcp.server import build_mcp_server
@@ -81,7 +82,7 @@ from papertrading.application.wallets import WalletService
 from papertrading.config import Settings, get_settings
 from papertrading.domain.agent.builtin import SUPERVISE_PROMPT_VERSION
 from papertrading.domain.live.events import stream_draft
-from papertrading.services import Services
+from papertrading.services import Services, build_bot_service
 from pt_protocol.address import TcpAddress, parse_address
 
 logger = logging.getLogger("papertrading")
@@ -145,7 +146,8 @@ def build_services(settings: Settings) -> Services:
         agent_store, market, source, live, backtests, strategies, registry, clock
     )
     agents.add_poll_hook(reports.fill_all)
-    trading = Trading(paper, TickerService(ticker, clock, source), agents)
+    tickers = TickerService(ticker, clock, source)
+    trading = Trading(paper, tickers, agents)
     briefing = BriefingService(trading, WalletService(paper), clock)
     model_settings = ModelSettingsService(
         SqliteSettingsStore(db), SecretsStore(settings.data_dir), _model_client
@@ -172,6 +174,7 @@ def build_services(settings: Settings) -> Services:
         fees=fees,
         wallets=WalletService(paper),
         market=market,
+        tickers=tickers,
         sandbox=sandbox,
         registry=registry,
         jobs=JobRunner(),
@@ -266,6 +269,10 @@ def build_live_tools(services: Services) -> LiveTools | None:
     return LiveTools(services.live, services.supervisor)
 
 
+def build_bot_tools(services: Services) -> BotTools:
+    return BotTools(build_bot_service(services))
+
+
 def build_briefing_tools(services: Services) -> BriefingTools | None:
     if services.briefing is None:
         return None
@@ -309,6 +316,7 @@ def create_app(services: Services | None = None, web_dist: Path | None = None) -
         build_event_tools(deps),
         build_briefing_tools(deps),
         build_agent_tools(deps),
+        build_bot_tools(deps),
     )
     mcp_app = mcp_server.streamable_http_app()
 

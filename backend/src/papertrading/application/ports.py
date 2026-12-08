@@ -620,6 +620,7 @@ class AgentConfig:
     kind: str = "trade"
     allowed: tuple[Allowed, ...] = ()
     supervisor: SupervisorLimits = field(default_factory=SupervisorLimits)
+    rebalance: Mapping[str, Any] | None = None  # F21: the setup of a bot.rebalance session
 
 
 @dataclass(frozen=True, slots=True)

@@ -49,6 +49,7 @@ from papertrading.domain.agent.journal import DecisionInput
 from papertrading.domain.agent.limits import strategy_ref, whole_number
 from papertrading.domain.agent.session import (
     DRIVER_BUILTIN,
+    DRIVER_REBALANCE,
     KIND_SUPERVISE,
     PauseReason,
     utc_day_start,
@@ -388,6 +389,9 @@ class AgentRunner:
         return current[1]
 
     async def _one(self, run: AgentRun) -> None:
+        if run.config.driver == DRIVER_REBALANCE:
+            await self._rebalance_wake(run)
+            return
         settings = self._settings.current()
         if not self.usable():
             if run.wake_ready():
@@ -411,6 +415,18 @@ class AgentRunner:
                 await self._answer(run, settings)
         finally:
             gate.release()
+
+    async def _rebalance_wake(self, run: AgentRun) -> None:
+        """A bot.rebalance session's wake: no model; the planner decides and the decision is
+        journaled with its reason."""
+        if not await run.begin_wake():
+            return
+        now = self._clock()
+        try:
+            data = await run.rebalance_step(now)
+        except Exception as exc:  # a wake never stays thinking: it is journaled
+            data = _skip("internal", type(exc).__name__)
+        await run.close_wake(data, self._clock())
 
     async def _capped(self, run: AgentRun, settings: ModelSettings) -> bool:
         now = self._clock()

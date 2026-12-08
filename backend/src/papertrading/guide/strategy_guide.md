@@ -237,6 +237,38 @@ A rule that looks good on one history can be luck. If you try many parameter set
 candles and keep the best, the result is biased upward. Use a holdout period that you did not
 tune on, and check the result there. Whether to keep a holdout is your choice.
 
+## Bots
+
+Three preset bots use Binance's settings. You do not write their code: call `list_bots` for the
+parameters, ranges and defaults, `preview_bot` to see the levels and funds before anything runs,
+`backtest_bot` to test them on stored candles, and `start_bot` to run one live with reserved funds.
+`get_live` and `stop_live` watch and stop them.
+
+- `grid` (Spot Grid): investment, lower and upper price, grids (2 to 150, arithmetic or
+  geometric), optional trigger, stop-loss and take-profit prices, sell base on stop. It buys the
+  base above the price at market, then rests a limit buy on each level below and a limit sell on
+  each level above. A fill refills one level up (after a buy) or one level down (after a sell).
+  Outside the range nothing new is placed.
+- `dca` (Spot DCA): base order, DCA order (quote), price deviation (0.1 to 15 %), max DCA orders,
+  deviation and size multipliers, take profit (fixed or trailing), optional stop-loss, trigger
+  price, lower and upper price, cooldown. Each DCA order is a limit buy at its trigger price;
+  outside the range only the base order runs.
+- `rebalance` (Rebalancing): 2 to 10 coins with target percentages (sum 100) and a quote
+  currency, investment, a trigger (threshold, or time with an interval) and optional stop-loss and
+  take-profit on portfolio value. It runs as an agent session with no model: at each wake it
+  compares every coin's share with its target and, when the drift is above the threshold, sells
+  then buys with IOC limits at the market. It is not a strategy: `preview_bot` takes `prices` (one
+  per coin, by symbol), `backtest_bot` and `start_bot` take the coins from `params`, and the live
+  run is an agent session (`get_agent`, `stop_agent`).
+
+Bot numbers come with each backtest and live run: grid profit (completed buy-sell pairs after
+fees), floating P&L, total P&L, APR, runtime and matched trades for grid; rounds completed,
+average entry and DCA orders in the open round for DCA.
+
+The bots' versions are named `bot.grid` and `bot.dca`. They are written by the app only:
+`save_strategy` refuses those names. You can read them, for example `get_guide` or `run_backtest`
+with `strategy="bot.grid"`.
+
 ## Agents
 
 An agent session is a driver outside the app that trades a sub-wallet of its own under hard
