@@ -27,15 +27,15 @@ from mcp import ClientSession
 from mcp.client.streamable_http import streamablehttp_client
 from mcp.types import CallToolResult, Tool
 
-from papertrading.config import Settings
+from llm.process_job import kill_children_with_this_process
 
 MAX_TOOL_CALLS = 25
 NUM_CTX = 16384
 LOG_PATH = Path(__file__).with_name("last_run.log")
 RUN_ID = re.compile(r"\br-[0-9a-f]{8}\b")
-_DEFAULTS = Settings()
-LLM_URL = _DEFAULTS.llm_url
-LLM_MODEL = _DEFAULTS.llm_model
+# The team's local model (test configuration only; the app has no model address of its own).
+LLM_URL = os.environ.get("PT_TEST_LLM_URL", "http://10.1.1.52:11434")
+LLM_MODEL = os.environ.get("PT_TEST_LLM_MODEL", "qwen3.5:27b")
 
 
 @dataclass
@@ -55,6 +55,7 @@ def free_port() -> int:
 
 @asynccontextmanager
 async def sandbox_process(port: int) -> AsyncIterator[None]:
+    kill_children_with_this_process()
     process = subprocess.Popen(
         [sys.executable, "-m", "pt_sandbox", "--listen", f"tcp:127.0.0.1:{port}"]
     )
@@ -95,6 +96,7 @@ async def app_process(port: int, sandbox_port: int, data_dir: Path) -> AsyncIter
     holdout = os.environ.get("LLM_TEST_HOLDOUT_PCT")
     if holdout:
         env["PT_HOLDOUT_PCT"] = holdout
+    kill_children_with_this_process()
     process = subprocess.Popen(
         [
             sys.executable,

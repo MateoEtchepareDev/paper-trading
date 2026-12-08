@@ -89,6 +89,9 @@ def _config_json(config: AgentConfig) -> str:
             "stop_above": {s: str(v) for s, v in config.stop_above.items()},
             "silent_pause": config.silent_pause,
             "driver": config.driver,
+            "wake_timeout_s": config.wake_timeout_s,
+            "call_cap": config.call_cap,
+            "token_cap": config.token_cap,
         }
     )
 
@@ -109,6 +112,9 @@ def _config_from(raw: Mapping[str, Any]) -> AgentConfig:
         stop_above={s: Decimal(v) for s, v in raw["stop_above"].items()},
         silent_pause=bool(raw["silent_pause"]),
         driver=str(raw["driver"]),
+        wake_timeout_s=int(raw.get("wake_timeout_s", 180)),
+        call_cap=int(raw.get("call_cap", 100)),
+        token_cap=int(raw.get("token_cap", 1_500_000)),
     )
 
 
@@ -151,6 +157,7 @@ def _state_json(state: AgentState) -> str:
                 str(i): {str(p): str(q) for p, q in levels.items()}
                 for i, levels in matcher.crossed.items()
             },
+            "thinking": state.thinking,
         }
     )
 
@@ -201,6 +208,7 @@ def _state_from(raw: Mapping[str, Any], orders: list[Order], fills: list[Fill]) 
         wallet={a: (Decimal(v[0]), Decimal(v[1])) for a, v in raw["wallet"].items()},
         account=account,
         matcher=matcher,
+        thinking=raw.get("thinking"),
     )
 
 
@@ -220,8 +228,11 @@ def _decision_row(decision: DecisionRecord, agent_id: str) -> tuple[Any, ...]:
         json.dumps([dict(r) for r in decision.refusals]),
         decision.tokens_in,
         decision.tokens_out,
+        decision.latency_ms,
         decision.briefing_hash,
         decision.briefing_text,
+        decision.model_calls,
+        decision.tool_calls,
     )
 
 
@@ -243,6 +254,9 @@ def _decision_from(row: Any) -> DecisionRecord:
         briefing_hash=row["briefing_hash"],
         briefing_text=row["briefing_text"],
         decision_id=int(row["decision_id"]),
+        latency_ms=row["latency_ms"],
+        model_calls=int(row["model_calls"]),
+        tool_calls=row["tool_calls"],
     )
 
 
@@ -353,6 +367,19 @@ class SqliteAgentStore:
         )
         return [_decision_from(r) for r in rows]
 
+    def builtin_usage(self, since: int, agent_id: str | None) -> tuple[int, int]:
+        sql = (
+            "SELECT COALESCE(SUM(model_calls), 0) AS calls, "
+            "COALESCE(SUM(COALESCE(tokens_in, 0) + COALESCE(tokens_out, 0)), 0) AS tokens "
+            "FROM agent_decisions WHERE driver = 'builtin' AND time >= ?"
+        )
+        params: tuple[Any, ...] = (since,)
+        if agent_id is not None:
+            sql += " AND agent_id = ?"
+            params = (since, agent_id)
+        row = self._db.query(sql, params)[0]
+        return int(row["calls"]), int(row["tokens"])
+
     def get_max_agents(self) -> int | None:
         rows = self._db.query("SELECT value FROM trading_meta WHERE key = ?", (MAX_AGENTS_KEY,))
         return int(rows[0]["value"]) if rows else None
@@ -419,8 +446,8 @@ class SqliteAgentStore:
         conn.executemany(
             "INSERT INTO agent_decisions (agent_id, time, trigger, action, reasoning, confidence, "
             "next_check, model, driver, orders_placed, orders_cancelled, refusals, tokens_in, "
-            "tokens_out, latency_ms, briefing_hash, briefing_text) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)",
+            "tokens_out, latency_ms, briefing_hash, briefing_text, model_calls, tool_calls) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             [_decision_row(d, agent_id) for d in change.decisions],
         )
         insert_feed(conn, change.feed)

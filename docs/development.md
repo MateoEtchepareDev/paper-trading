@@ -80,7 +80,7 @@ The end-to-end tests where an LLM drives the app through MCP use the team's loca
 - Ollama at `http://10.1.1.52:11434`, model `qwen3.5:27b` (RTX 3090, 16k context, tool calling works).
 - The test harness (`backend/tests/llm/`) lists the MCP tools, passes them to Ollama's `/api/chat` as tools, runs the tool calls against the app and loops until the model answers.
 - The server is shared with the ebook project's hunts: run LLM tests one at a time, do not load other models on it, and never touch that project's n8n or containers.
-- LLM tests are marked `llm` and are not part of the normal test run. Settings: `PT_LLM_URL`, `PT_LLM_MODEL`.
+- LLM tests are marked `llm` and are not part of the normal test run. Settings: `PT_TEST_LLM_URL`, `PT_TEST_LLM_MODEL`.
 - The 16k context is a good stress test of principle 4: tool results must stay short.
 
 ## Resuming in a new session

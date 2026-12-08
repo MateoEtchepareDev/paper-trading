@@ -14,8 +14,6 @@ class Settings(BaseSettings):
     data_dir: Path = Path("./data")
     backtest_max_wait_s: int = 600
     max_live_runs: int = 3
-    llm_url: str = "http://10.1.1.52:11434"
-    llm_model: str = "qwen3.5:27b"
     sandbox_address: str = "unix:/run/pt/sandbox.sock"
     # A sandbox on this host's loopback port; when set it replaces sandbox_address.
     sandbox_port: int | None = None

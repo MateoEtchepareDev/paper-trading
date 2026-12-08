@@ -13,6 +13,7 @@ import uuid
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
+from typing import Protocol
 
 from papertrading.application.agent_run import AgentEnv, AgentRun, agent_key
 from papertrading.application.candle_poller import CandlePoller, closed_time
@@ -30,10 +31,20 @@ from papertrading.application.ports import (
     DecisionRecord,
     LedgerRow,
 )
+from papertrading.domain.agent.builtin import (
+    DEFAULT_CALL_CAP,
+    DEFAULT_TOKEN_CAP,
+    DEFAULT_WAKE_TIMEOUT_S,
+    MAX_WAKE_TIMEOUT_S,
+    MIN_WAKE_TIMEOUT_S,
+)
 from papertrading.domain.agent.journal import DecisionInput, check_decision
 from papertrading.domain.agent.limits import DEFAULT_LIMITS, Limits, loosen, tighten
 from papertrading.domain.agent.session import (
     DEFAULT_TIMEFRAME,
+    DRIVER_BUILTIN,
+    DRIVER_EXTERNAL,
+    DRIVERS,
     LLM,
     PERSON,
     PauseReason,
@@ -82,6 +93,22 @@ class StartRequest:
     stop_above: Mapping[str, Decimal] = field(default_factory=dict[str, Decimal])
     silent_pause: bool = True
     by: str = LLM
+    driver: str | None = None
+    wake_timeout_s: int | None = None
+    call_cap: int | None = None
+    token_cap: int | None = None
+
+
+class BuiltinDriver(Protocol):
+    """The built-in driver as the service sees it: whether it can run, and the wake-up hook."""
+
+    def usable(self) -> bool: ...
+
+    def require(self) -> None:
+        """Raise a DomainError when built-in sessions cannot start."""
+        ...
+
+    def wakeup(self, agent_id: str) -> None: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -239,6 +266,17 @@ class AgentService:
         self._released: dict[str, dict[str, Decimal]] = {}
         self._hooked = False
         self._background = False
+        self._driver: BuiltinDriver | None = None
+
+    def attach_driver(self, driver: BuiltinDriver) -> None:
+        self._driver = driver
+
+    def live_run(self, agent_id: str) -> AgentRun | None:
+        return self._runs.get(agent_id)
+
+    def _wakeup(self, agent_id: str) -> None:
+        if self._driver is not None:
+            self._driver.wakeup(agent_id)
 
     # Limits on the number of sessions
 
@@ -283,6 +321,7 @@ class AgentService:
         limits = _limits_for(req)
         _check_stops(req, symbols)
         quote_asset = self._quote_asset(symbols)
+        driver, wake_timeout_s, call_cap, token_cap = self._driver_settings(req)
         self._check_caps()
         step = TIMEFRAME_MS[timeframe]
         now = self._clock()
@@ -316,6 +355,10 @@ class AgentService:
             stop_below={s.upper(): v for s, v in req.stop_below.items()},
             stop_above={s.upper(): v for s, v in req.stop_above.items()},
             silent_pause=req.silent_pause,
+            driver=driver,
+            wake_timeout_s=wake_timeout_s,
+            call_cap=call_cap,
+            token_cap=token_cap,
         )
         starting = _initial_state(now, last, req.quote, prices)
         self._store.create(config, AgentChange(agent_id, starting, [], [], [], [], []))
@@ -382,6 +425,30 @@ class AgentService:
         names = ", ".join(sorted(changes)) or "none"
         await run.set_limits(updated, by, self._clock(), f"changed {names}")
         return await self.view(agent_id)
+
+    def _driver_settings(self, req: StartRequest) -> tuple[str, int, int, int]:
+        """The driver and its limits. The LLM may lower the caps and never raise them."""
+        driver = req.driver or (
+            DRIVER_BUILTIN
+            if self._driver is not None and self._driver.usable()
+            else DRIVER_EXTERNAL
+        )
+        if driver not in DRIVERS:
+            raise shape_error("driver", f"driver must be one of {', '.join(DRIVERS)}")
+        if driver != DRIVER_BUILTIN:
+            return driver, DEFAULT_WAKE_TIMEOUT_S, DEFAULT_CALL_CAP, DEFAULT_TOKEN_CAP
+        if self._driver is None:
+            raise shape_error("driver", "built-in agents are not available in this build")
+        self._driver.require()
+        timeout = DEFAULT_WAKE_TIMEOUT_S if req.wake_timeout_s is None else req.wake_timeout_s
+        if not MIN_WAKE_TIMEOUT_S <= timeout <= MAX_WAKE_TIMEOUT_S:
+            raise shape_error(
+                "wake_timeout_s",
+                f"wake_timeout_s must be from {MIN_WAKE_TIMEOUT_S} to {MAX_WAKE_TIMEOUT_S}",
+            )
+        calls = _cap_value("call_cap", req.call_cap, DEFAULT_CALL_CAP, req.by)
+        tokens = _cap_value("token_cap", req.token_cap, DEFAULT_TOKEN_CAP, req.by)
+        return driver, timeout, calls, tokens
 
     def _live_run(self, agent_id: str) -> AgentRun:
         run = self._runs.get(agent_id)
@@ -594,7 +661,12 @@ class AgentService:
             run.attach()
             self._runs[agent_id] = run
             await self._watch(run)
+            await run.interrupted(self._clock())
             recovered.append(agent_id)
+        for agent_id in recovered:
+            run = self._runs[agent_id]
+            if run.wake_ready():
+                self._wakeup(agent_id)
         return recovered
 
     def _held(self, key: str) -> dict[str, Decimal]:
@@ -666,6 +738,7 @@ class AgentService:
             finish=self._finish,
             hold=self._paper.hold,
             on_finish=self._finished,
+            wakeup=self._wakeup,
         )
 
     async def _watch(self, run: AgentRun) -> None:
@@ -771,6 +844,14 @@ class AgentService:
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await task
         self._poll_tasks = {}
+
+
+def _cap_value(name: str, value: int | None, default: int, by: str) -> int:
+    if value is None:
+        return default
+    if value < 1:
+        raise shape_error(name, f"{name} must be at least 1")
+    return min(value, default) if by == LLM else value
 
 
 def _limits_for(req: StartRequest) -> Limits:

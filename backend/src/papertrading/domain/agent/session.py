@@ -32,6 +32,12 @@ class PauseReason(StrEnum):
     LIMIT_HITS = "limit_hits"
     DRIVER_SILENT = "driver_silent"
     CAPS = "caps"
+    MODEL_FAILURES = "model_failures"
+
+
+DRIVER_EXTERNAL = "external"
+DRIVER_BUILTIN = "builtin"
+DRIVERS = (DRIVER_EXTERNAL, DRIVER_BUILTIN)
 
 
 def new_agent_id(token: str) -> str:
@@ -81,7 +87,11 @@ def may_resume(reason: str, by: str) -> bool:
     driver pause. A daily-loss pause ends by itself at 00:00 UTC."""
     if by == PERSON:
         return True
-    return by == LLM and reason in (PauseReason.LLM, PauseReason.DRIVER_SILENT)
+    return by == LLM and reason in (
+        PauseReason.LLM,
+        PauseReason.DRIVER_SILENT,
+        PauseReason.MODEL_FAILURES,
+    )
 
 
 def resume_refusal(reason: str, by: str) -> DomainError:

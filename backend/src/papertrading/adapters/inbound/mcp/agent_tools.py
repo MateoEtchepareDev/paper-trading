@@ -14,6 +14,7 @@ from papertrading.adapters.inbound.mcp.tools import (
     reports_failures,
     tool_errors,
 )
+from papertrading.application.agent_runner import AgentRunner
 from papertrading.application.agents import AgentService, AgentView, StartRequest, StopResult
 from papertrading.application.briefing import DEFAULT_MAX_TOKENS, BriefingService
 from papertrading.domain.agent.session import LLM
@@ -103,11 +104,22 @@ def _decisions_block(view: AgentView, count: int) -> list[str]:
     return out
 
 
+def _builtin_line(status: dict[str, object]) -> str:
+    return (
+        f"driver builtin, model {status['model']} at {status['model_host']}: "
+        f"calls today {status['calls_today']} of {status['call_cap']} (session), "
+        f"tokens {status['tokens_today']} of {status['token_cap']}, "
+        f"last latency {status['last_latency_ms'] or '-'} ms, "
+        f"model failures in a row {status['failures_in_row']}"
+    )
+
+
 def _structured(view: AgentView) -> dict[str, Any]:
     config = view.record.config
     state = view.record.state
     return {
         "agent_id": config.agent_id,
+        "driver": config.driver,
         "status": state.status,
         "pause_reason": state.pause_reason,
         "stop_reason": state.stop_reason,
@@ -122,8 +134,9 @@ def _structured(view: AgentView) -> dict[str, Any]:
 
 
 class AgentTools:
-    def __init__(self, agents: AgentService) -> None:
+    def __init__(self, agents: AgentService, runner: AgentRunner | None = None) -> None:
         self._agents = agents
+        self._runner = runner
 
     def register(self, server: FastMCP) -> None:
         server.add_tool(
@@ -137,8 +150,12 @@ class AgentTools:
             "orders_per_hour 6, min_gap_s 60, max_open_orders 5, price_band_pct 5, "
             "daily_loss_pct 5, total_loss_pct 20, limit_hits 5). stops: take_profit_pct, and "
             "stop_below / stop_above maps of symbol to price. silent_pause: pause after 6 "
-            "wake-ups without a decision (default true). Read get_briefing(agent_id) before "
-            "each decision and record it with log_decision.",
+            "wake-ups without a decision (default true). driver: external (you call the "
+            "tools yourself, the default) or builtin (the app's own model answers each wake; "
+            "only when the person has set a model). For builtin, wake_timeout_s (30 to 600, "
+            "default 180), call_cap and token_cap per UTC day may be lower than the defaults "
+            "(100 calls, 1500000 tokens). Read get_briefing(agent_id) before each decision and "
+            "record it with log_decision.",
         )
         server.add_tool(
             self.get_agent,
@@ -174,6 +191,10 @@ class AgentTools:
         limits: dict[str, Any] | None = None,
         stops: dict[str, Any] | None = None,
         silent_pause: bool = True,
+        driver: str | None = None,
+        wake_timeout_s: int | None = None,
+        call_cap: int | None = None,
+        token_cap: int | None = None,
     ) -> CallToolResult:
         with tool_errors():
             take, below, above = _stops(stops)
@@ -188,6 +209,10 @@ class AgentTools:
                 stop_above=above,
                 silent_pause=silent_pause,
                 by=LLM,
+                driver=driver,
+                wake_timeout_s=wake_timeout_s,
+                call_cap=call_cap,
+                token_cap=token_cap,
             )
             view = await self._agents.start(req)
         agent_id = view.record.config.agent_id
@@ -211,8 +236,14 @@ class AgentTools:
                     "\n".join(rows), {"sessions": [v.record.config.agent_id for v in views]}
                 )
             view = await self._agents.view(agent_id)
-        text = "\n".join([_summary(view), *_decisions_block(view, journal)])
-        return _text(text, _structured(view))
+        status = None if self._runner is None else self._runner.status(agent_id)
+        lines = [_summary(view), *_decisions_block(view, journal)]
+        if status is not None:
+            lines.insert(1, _builtin_line(status))
+        structured = _structured(view)
+        if status is not None:
+            structured["builtin"] = status
+        return _text("\n".join(lines), structured)
 
     @reports_failures
     async def stop_agent(

@@ -30,6 +30,10 @@ class StartAgentIn(Body):
     stop_below: dict[str, str] | None = None
     stop_above: dict[str, str] | None = None
     silent_pause: bool = True
+    driver: str | None = None
+    wake_timeout_s: int | None = None
+    call_cap: int | None = None
+    token_cap: int | None = None
 
 
 class StopAgentIn(Body):
@@ -79,6 +83,8 @@ class AgentOut(BaseModel):
     pending: str | None
     limits: dict[str, str]
     positions: list[dict[str, str | None]]
+    driver: str = "external"
+    builtin: dict[str, Any] | None = None
 
 
 class DecisionOut(BaseModel):
@@ -97,6 +103,8 @@ class DecisionOut(BaseModel):
     tokens_in: int | None
     tokens_out: int | None
     briefing_hash: str | None
+    latency_ms: int | None = None
+    model_calls: int = 0
 
 
 class EquityOut(BaseModel):
@@ -142,11 +150,17 @@ def _agents(api: ApiContext) -> AgentService:
     return agents
 
 
+def _builtin(api: ApiContext, agent_id: str) -> dict[str, Any] | None:
+    runner = api.services.runner
+    return None if runner is None else runner.status(agent_id)
+
+
 def _agent_out(view: AgentView) -> AgentOut:
     config = view.record.config
     state = view.record.state
     pnl = None if view.equity is None else fmt_decimal(view.equity - config.start_value)
     return AgentOut(
+        driver=config.driver,
         agent_id=config.agent_id,
         status=state.status,
         pause_reason=state.pause_reason,
@@ -219,6 +233,8 @@ def _decision_out(record: Any) -> DecisionOut:
         tokens_in=record.tokens_in,
         tokens_out=record.tokens_out,
         briefing_hash=record.briefing_hash,
+        latency_ms=record.latency_ms,
+        model_calls=record.model_calls,
     )
 
 
@@ -254,13 +270,21 @@ async def start_agent(api: ApiDep, body: StartAgentIn) -> AgentOut:
         stop_above=_stop_levels(body.stop_above, "stop_above"),
         silent_pause=body.silent_pause,
         by=PERSON,
+        driver=body.driver,
+        wake_timeout_s=body.wake_timeout_s,
+        call_cap=body.call_cap,
+        token_cap=body.token_cap,
     )
-    return _agent_out(await _agents(api).start(request))
+    out = _agent_out(await _agents(api).start(request))
+    out.builtin = _builtin(api, out.agent_id)
+    return out
 
 
 @router.get("/agents/{agent_id}", response_model=AgentOut, summary="One agent session")
 async def get_agent(api: ApiDep, agent_id: str) -> AgentOut:
-    return _agent_out(await _agents(api).view(agent_id))
+    out = _agent_out(await _agents(api).view(agent_id))
+    out.builtin = _builtin(api, agent_id)
+    return out
 
 
 @router.get(

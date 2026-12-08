@@ -26,11 +26,13 @@ from papertrading.adapters.inbound.rest.security import (
 )
 from papertrading.adapters.inbound.rest.static import default_web_dist, install_web, served_root
 from papertrading.adapters.outbound.admin_token import load_or_create_admin_token
+from papertrading.adapters.outbound.agent_prompts import load_agent_prompt
 from papertrading.adapters.outbound.guide_files import load_examples, load_guide
 from papertrading.adapters.outbound.market_data.ccxt_source import CcxtBinanceSource
 from papertrading.adapters.outbound.market_data.ccxt_stream import CcxtBinanceStream
 from papertrading.adapters.outbound.market_data.ccxt_ticker import CcxtBinanceTicker
 from papertrading.adapters.outbound.market_data.fake_market import FakeMarket
+from papertrading.adapters.outbound.model import make_client
 from papertrading.adapters.outbound.notify.webhook import HttpxNotifier
 from papertrading.adapters.outbound.sandbox.session import SandboxPortAdapter
 from papertrading.adapters.outbound.storage.agent_store import SqliteAgentStore
@@ -40,10 +42,12 @@ from papertrading.adapters.outbound.storage.event_store import SqliteFeedStore
 from papertrading.adapters.outbound.storage.guard_store import SqliteGuardStore
 from papertrading.adapters.outbound.storage.live_store import SqliteLiveStore
 from papertrading.adapters.outbound.storage.run_store import SqliteRunStore
+from papertrading.adapters.outbound.storage.secrets_store import SecretsStore
 from papertrading.adapters.outbound.storage.settings_store import SqliteSettingsStore
 from papertrading.adapters.outbound.storage.strategy_store import SqliteStrategyStore
 from papertrading.adapters.outbound.storage.symbol_store import JsonSymbolInfoStore
 from papertrading.adapters.outbound.storage.trading_store import SqliteTradingStore
+from papertrading.application.agent_runner import AgentRunner
 from papertrading.application.agents import AgentService
 from papertrading.application.alerts import AlertService, WebhookSender
 from papertrading.application.briefing import BriefingService
@@ -54,10 +58,12 @@ from papertrading.application.guard import GuardService
 from papertrading.application.jobs import JobRunner
 from papertrading.application.live_control import LiveControl
 from papertrading.application.market_data import MarketDataService
+from papertrading.application.model_settings import ModelSettings, ModelSettingsService
 from papertrading.application.paper_book import Catalog, PaperBook
 from papertrading.application.ports import (
     MarketDataSource,
     MarketStream,
+    ModelClient,
     StreamState,
     StreamStatus,
     TickerSource,
@@ -125,13 +131,28 @@ def build_services(settings: Settings) -> Services:
         clock,
         settings.max_live_runs,
     )
-    agents = AgentService(paper, SqliteAgentStore(db), source, clock, live)
+    agent_store = SqliteAgentStore(db)
+    agents = AgentService(paper, agent_store, source, clock, live)
     alerts.add_on_fire(agents.on_price_alert)
     trading = Trading(paper, TickerService(ticker, clock, source), agents)
+    briefing = BriefingService(trading, WalletService(paper), clock)
+    model_settings = ModelSettingsService(
+        SqliteSettingsStore(db), SecretsStore(settings.data_dir), _model_client
+    )
+    runner = AgentRunner(
+        agents,
+        briefing,
+        trading,
+        agent_store,
+        model_settings,
+        clock,
+        load_agent_prompt(),
+    )
+    agents.attach_driver(runner)
     return Services(
         paper=paper,
         trading=trading,
-        briefing=BriefingService(trading, WalletService(paper), clock),
+        briefing=briefing,
         exchange_closers=_exchange_closers(source, ticker),
         fees=fees,
         wallets=WalletService(paper),
@@ -153,6 +174,20 @@ def build_services(settings: Settings) -> Services:
         feed=feed,
         alerts=alerts,
         agents=agents,
+        runner=runner,
+        model_settings=model_settings,
+    )
+
+
+def _model_client(settings: ModelSettings, key: str | None) -> ModelClient:
+    return make_client(
+        settings.provider or "",
+        settings.base_url or "",
+        settings.model or "",
+        key,
+        settings.context,
+        settings.temperature,
+        settings.timeout_s,
     )
 
 
@@ -222,7 +257,7 @@ def build_briefing_tools(services: Services) -> BriefingTools | None:
 def build_agent_tools(services: Services) -> AgentTools | None:
     if services.agents is None:
         return None
-    return AgentTools(services.agents)
+    return AgentTools(services.agents, services.runner)
 
 
 def build_event_tools(services: Services) -> EventTools | None:
@@ -286,6 +321,8 @@ def create_app(services: Services | None = None, web_dist: Path | None = None) -
             await close()
         if deps.alerts is not None:
             await deps.alerts.close()
+        if deps.runner is not None:
+            await deps.runner.close()
         if deps.agents is not None:
             await deps.agents.close()
         if deps.live is not None:

@@ -13,8 +13,6 @@ def test_defaults() -> None:
     assert settings.data_dir == Path("./data")
     assert settings.backtest_max_wait_s == 600
     assert settings.max_live_runs == 3
-    assert settings.llm_url == "http://10.1.1.52:11434"
-    assert settings.llm_model == "qwen3.5:27b"
 
 
 def test_port_is_read_from_environment(monkeypatch: pytest.MonkeyPatch) -> None:

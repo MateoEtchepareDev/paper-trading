@@ -26,7 +26,7 @@ from papertrading.application.ports import (
     LedgerRow,
     StreamState,
 )
-from papertrading.domain.agent.journal import DecisionInput
+from papertrading.domain.agent.journal import NON_DECISIONS, DecisionInput
 from papertrading.domain.agent.limits import (
     Facts,
     Limits,
@@ -39,6 +39,7 @@ from papertrading.domain.agent.limits import (
     total_loss_hit,
 )
 from papertrading.domain.agent.session import (
+    DRIVER_BUILTIN,
     PERSON,
     SILENT_PAUSE,
     SILENT_WARN,
@@ -101,6 +102,7 @@ class AgentEnv:
     finish: Callable[[str, AgentChange], dict[str, Decimal]]
     hold: Callable[[], AbstractContextManager[None]]
     on_finish: Callable[["AgentRun"], None]
+    wakeup: Callable[[str], None]
 
 
 @dataclass(frozen=True, slots=True)
@@ -305,11 +307,11 @@ class AgentRun:
     def _daily_resume(self, now: int) -> None:
         if (
             self.state.status == Status.PAUSED
-            and self.state.pause_reason == PauseReason.DAILY_LOSS
+            and self.state.pause_reason in (PauseReason.DAILY_LOSS, PauseReason.CAPS)
             and self.state.resume_at is not None
             and now >= self.state.resume_at
         ):
-            self._resume_state(now, "the daily loss window reset at 00:00 UTC")
+            self._resume_state(now, "the daily window reset at 00:00 UTC")
 
     def _sample(self, now: int) -> None:
         """Record the equity, roll the day's reference, and check the loss limits."""
@@ -493,7 +495,7 @@ class AgentRun:
         recent = (*kept, now)
         self.state = replace(self.state, recent_refusals=recent)
         self._event("refused", f"{refusal.limit}: {refusal.message}")
-        if self.state.pending is None:
+        if self.state.pending is None and self.state.thinking is None:
             self._decisions.append(
                 DecisionRecord(
                     time=now,
@@ -516,37 +518,51 @@ class AgentRun:
         """Record a decision with the orders placed and cancelled since the last one, and the
         refusals and briefing it followed. The caller saves it under the lock."""
         state = self.state
+        non_decision = data.action in NON_DECISIONS
         placed = tuple(
             o.order_id for o in self._account.state().orders if o.order_id >= state.decision_mark
         )
         briefing = state.briefing or {}
         record = DecisionRecord(
             time=now,
-            trigger=_decision_trigger(state.pending),
+            trigger=_decision_trigger(state.thinking or state.pending),
             action=data.action,
             reasoning=data.reasoning,
             driver=self.config.driver,
             confidence=data.confidence,
             next_check=data.next_check,
             model=data.model,
-            orders_placed=placed,
-            orders_cancelled=state.cancelled,
-            refusals=state.open_refusals,
+            orders_placed=() if non_decision else placed,
+            orders_cancelled=() if non_decision else state.cancelled,
+            refusals=() if non_decision else state.open_refusals,
             tokens_in=data.tokens_in,
             tokens_out=data.tokens_out,
             briefing_hash=briefing.get("hash"),
             briefing_text=briefing.get("text"),
+            latency_ms=data.latency_ms,
+            model_calls=data.model_calls,
+            tool_calls=data.tool_calls,
         )
-        self.state = replace(
-            state,
-            pending=None,
-            unanswered=0,
-            open_refusals=(),
-            cancelled=(),
-            briefing=None,
-            decision_mark=self._account.state().next_order_id,
-        )
-        self._event("decision", f"{data.action}: {data.reasoning[:100]}")
+        if non_decision:
+            self.state = replace(
+                state,
+                thinking=None,
+                pending=None if data.action == "skipped" else state.pending,
+                briefing=None,
+            )
+            self._event(data.action, data.reasoning[:100])
+        else:
+            self.state = replace(
+                state,
+                thinking=None,
+                pending=state.pending if state.thinking is not None else None,
+                unanswered=0,
+                open_refusals=(),
+                cancelled=(),
+                briefing=None,
+                decision_mark=self._account.state().next_order_id,
+            )
+            self._event("decision", f"{data.action}: {data.reasoning[:100]}")
         self._decisions.append(record)
         return record
 
@@ -576,7 +592,8 @@ class AgentRun:
     def _pause(self, reason: str, now: int, detail: str) -> None:
         if not self.running:
             return
-        resume_at = next_utc_midnight(now) if reason == PauseReason.DAILY_LOSS else None
+        midnight = reason in (PauseReason.DAILY_LOSS, PauseReason.CAPS)
+        resume_at = next_utc_midnight(now) if midnight else None
         self.state = replace(
             self.state, status=Status.PAUSED, pause_reason=reason, resume_at=resume_at
         )
@@ -680,7 +697,12 @@ class AgentRun:
             await self._cancel_open()
             now = self._env.clock()
             self.state = replace(
-                self.state, status=Status.STOPPED, ended=now, stop_reason=reason, pending=None
+                self.state,
+                status=Status.STOPPED,
+                ended=now,
+                stop_reason=reason,
+                pending=None,
+                thinking=None,
             )
             self._event("stopped", detail)
             self._finish()
@@ -825,6 +847,59 @@ class AgentRun:
             self._reload()
             raise
         self._mark(change.state, _snapshot(self._wallet))
+        if self.config.driver == DRIVER_BUILTIN and self.wake_ready():
+            self._env.wakeup(self.agent_id)
+
+    def wake_ready(self) -> bool:
+        """A built-in wake waits: the session runs, a trigger is queued and no wake is thinking."""
+        return self.running and self.state.pending is not None and self.state.thinking is None
+
+    async def begin_wake(self) -> bool:
+        """The built-in driver takes the queued triggers. The wake is thinking until its decision
+        or its no-decision row is written. Triggers that come meanwhile form the next wake."""
+        async with self._lock:
+            if not self.wake_ready():
+                return False
+            self._busy = True
+            try:
+                self.state = replace(self.state, thinking=self.state.pending, pending=None)
+                self._save("wake")
+            finally:
+                self._busy = False
+            return True
+
+    async def close_wake(self, data: DecisionInput, now: int) -> DecisionRecord:
+        """Journal a wake that ends without a decision (a model failure, a timeout, a skipped
+        wake): nothing it did is lost, and the orders stay for the next decision."""
+        async with self._lock:
+            self._busy = True
+            try:
+                record = self.log(data, now)
+                self._save("decision")
+                return record
+            finally:
+                self._busy = False
+
+    async def interrupted(self, now: int) -> None:
+        """Recovery: a wake that was thinking when the app stopped is journaled once."""
+        if self.state.thinking is None:
+            return
+        data = DecisionInput(
+            action="no_decision",
+            reasoning="interrupted: the app stopped while the wake was thinking",
+            confidence=None,
+            next_check=None,
+            model=None,
+            tokens_in=None,
+            tokens_out=None,
+        )
+        async with self._lock:
+            self._busy = True
+            try:
+                self.log(data, now)
+                self._save("recover")
+            finally:
+                self._busy = False
 
     def _ledger(
         self, kind: str, wallet: dict[str, tuple[Decimal, Decimal]], traded: bool, now: int

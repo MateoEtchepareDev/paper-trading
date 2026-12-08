@@ -604,6 +604,9 @@ class AgentConfig:
     stop_above: Mapping[str, Decimal]
     silent_pause: bool
     driver: str = "external"
+    wake_timeout_s: int = 180
+    call_cap: int = 100
+    token_cap: int = 1_500_000
 
 
 @dataclass(frozen=True, slots=True)
@@ -632,6 +635,7 @@ class AgentState:
     wallet: Mapping[str, tuple[Decimal, Decimal]]
     account: AccountState
     matcher: MatcherState
+    thinking: str | None = None  # the trigger of the wake being answered by the built-in driver
 
 
 @dataclass(frozen=True, slots=True)
@@ -660,6 +664,9 @@ class DecisionRecord:
     briefing_hash: str | None = None
     briefing_text: str | None = None
     decision_id: int = 0
+    latency_ms: int | None = None
+    model_calls: int = 0
+    tool_calls: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -717,6 +724,65 @@ class AgentStore(Protocol):
         """The newest decisions first."""
         ...
 
+    def builtin_usage(self, since: int, agent_id: str | None) -> tuple[int, int]:
+        """Model calls and tokens of the built-in driver since `since`, for one session or all."""
+        ...
+
     def get_max_agents(self) -> int | None: ...
 
     def set_max_agents(self, value: int) -> None: ...
+
+
+@dataclass(frozen=True, slots=True)
+class ToolCall:
+    """One tool call the model asked for; `arguments` is a dict whatever the provider sent."""
+
+    id: str
+    name: str
+    arguments: Mapping[str, Any]
+
+
+@dataclass(frozen=True, slots=True)
+class ModelMessage:
+    """The one message shape inside the app. Adapters convert it to each provider's format."""
+
+    role: str  # system, user, assistant or tool
+    content: str = ""
+    tool_calls: tuple[ToolCall, ...] = ()
+    tool_call_id: str | None = None
+    tool_name: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ToolSpec:
+    name: str
+    description: str
+    parameters: Mapping[str, Any]  # a JSON schema of the arguments
+
+
+@dataclass(frozen=True, slots=True)
+class ModelReply:
+    text: str
+    tool_calls: tuple[ToolCall, ...]
+    tokens_in: int
+    tokens_out: int
+    latency_ms: int
+
+
+class ModelError(Exception):
+    """A model call that failed. `code` is one of model_unreachable, model_timeout,
+    model_bad_reply or model_refused; `message` never carries an API key."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+class ModelClient(Protocol):
+    async def chat(
+        self,
+        messages: Sequence[ModelMessage],
+        tools: Sequence[ToolSpec],
+        max_tokens: int,
+    ) -> ModelReply: ...

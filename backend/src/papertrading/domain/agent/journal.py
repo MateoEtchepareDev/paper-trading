@@ -21,6 +21,12 @@ class DecisionInput:
     model: str | None
     tokens_in: int | None
     tokens_out: int | None
+    latency_ms: int | None = None
+    model_calls: int = 0
+    tool_calls: str | None = None
+
+
+NON_DECISIONS = ("no_decision", "skipped")
 
 
 def _text(name: str, raw: str | None, limit: int) -> str | None:

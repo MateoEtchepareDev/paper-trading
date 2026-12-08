@@ -1,11 +1,14 @@
 """Settings: the holdout share, frozen cutoffs, attempt epoch and limits. Reading needs no token;
 changing the share and resetting attempts are person-only and need the admin token."""
 
+from typing import Any
+
 from fastapi import APIRouter, Depends, Request
 
 from papertrading.adapters.inbound.rest.context import ApiContext, ApiDep
 from papertrading.adapters.inbound.rest.paper import fee_settings
 from papertrading.adapters.inbound.rest.schemas import (
+    Body,
     CutoffOut,
     FeeSettingIn,
     FeesOut,
@@ -14,7 +17,8 @@ from papertrading.adapters.inbound.rest.schemas import (
     SettingsOut,
 )
 from papertrading.adapters.inbound.rest.security import is_admin_cookie, require_admin
-from papertrading.domain.errors import fmt_decimal
+from papertrading.application.model_settings import ModelSettingsService
+from papertrading.domain.errors import DomainError, ErrorInfo, fmt_decimal
 from papertrading.domain.exchange.fees import FeeSchedule
 
 router = APIRouter()
@@ -84,3 +88,54 @@ def set_fees(api: ApiDep, body: FeeSettingIn, request: Request) -> SettingsOut:
 def reset_attempts(api: ApiDep, request: Request) -> SettingsOut:
     api.guard.reset_attempts()
     return _settings(api, request)
+
+
+class ModelSettingsIn(Body):
+    provider: str | None = None
+    base_url: str | None = None
+    model: str | None = None
+    context: int | None = None
+    temperature: float | None = None
+    timeout_s: float | None = None
+    max_concurrent: int | None = None
+    calls_per_day: int | None = None
+    tokens_per_day: int | None = None
+    builtin_enabled: bool | None = None
+    api_key: str | None = None
+
+
+def _model(api: ApiContext) -> ModelSettingsService:
+    service = api.services.model_settings
+    if service is None:
+        raise DomainError(
+            ErrorInfo(
+                code="model_unavailable",
+                message="The model connection is not configured.",
+                hint="start the app with its database",
+            )
+        )
+    return service
+
+
+@router.get("/settings/model", summary="Model connection (no key; the key shows as set or none)")
+def get_model(api: ApiDep) -> dict[str, Any]:
+    return _model(api).view()
+
+
+@router.put(
+    "/settings/model",
+    dependencies=[Depends(require_admin)],
+    summary='Change the model connection (admin, person only); api_key "" clears the key',
+)
+def put_model(api: ApiDep, body: ModelSettingsIn) -> dict[str, Any]:
+    changes = body.model_dump(exclude_none=True)
+    return _model(api).update(changes)
+
+
+@router.post(
+    "/settings/model/test",
+    dependencies=[Depends(require_admin)],
+    summary="Probe the model: latency and whether tool calling works (admin)",
+)
+async def test_model(api: ApiDep) -> dict[str, Any]:
+    return await _model(api).probe()

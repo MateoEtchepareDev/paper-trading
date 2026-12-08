@@ -322,6 +322,10 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
         )""",
         "CREATE INDEX agent_decisions_agent ON agent_decisions(agent_id, decision_id)",
     ),
+    (
+        "ALTER TABLE agent_decisions ADD COLUMN model_calls INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE agent_decisions ADD COLUMN tool_calls TEXT",
+    ),
 )
 SCHEMA_VERSION = len(MIGRATIONS)
 

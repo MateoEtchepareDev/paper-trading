@@ -3,6 +3,7 @@
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
+from papertrading.application.agent_runner import AgentRunner
 from papertrading.application.agents import AgentService
 from papertrading.application.alerts import AlertService
 from papertrading.application.briefing import BriefingService
@@ -13,6 +14,7 @@ from papertrading.application.guard import GuardService
 from papertrading.application.jobs import JobRunner
 from papertrading.application.live_control import LiveControl
 from papertrading.application.market_data import MarketDataService
+from papertrading.application.model_settings import ModelSettingsService
 from papertrading.application.paper_book import PaperBook
 from papertrading.application.ports import SandboxPort
 from papertrading.application.run_backtest import RunBacktest
@@ -47,4 +49,6 @@ class Services:
     fees: FeeSettings | None = None
     briefing: BriefingService | None = None
     agents: AgentService | None = None
+    runner: AgentRunner | None = None
+    model_settings: ModelSettingsService | None = None
     exchange_closers: tuple[Callable[[], Awaitable[None]], ...] = ()
