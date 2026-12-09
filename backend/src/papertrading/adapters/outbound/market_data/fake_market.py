@@ -9,6 +9,7 @@ import asyncio
 import math
 from collections.abc import AsyncIterator, Callable
 from decimal import Decimal
+from typing import Any
 
 from papertrading.application.ports import StreamEvent, StreamState, StreamStatus, Ticker
 from papertrading.domain.errors import unknown_symbol_error
@@ -202,3 +203,43 @@ class FakeMarket:
             low=_quantize(base * _D("0.98"), MARKETS[symbol][3]),
             quote_volume=_D("1234567.89"),
         )
+
+
+def fake_yahoo_downloader(ticker: str, interval: str, start: int, end: int) -> Any:
+    """An offline stand-in for the yfinance download (PT_FAKE_MARKET): deterministic bars on
+    weekdays, at the session open for daily and in the New York session for intraday, so tests
+    and the e2e run never reach Yahoo."""
+    import pandas as pd
+
+    from papertrading.domain.market.calendar import NEW_YORK, session_opens
+
+    days = pd.date_range(
+        pd.Timestamp(start, unit="ms", tz="UTC").date(),
+        pd.Timestamp(end - 1, unit="ms", tz="UTC").date(),
+        freq="B",
+    )
+    seed = sum(ord(ch) for ch in ticker)
+    rows: list[dict[str, float]] = []
+    stamps: list[Any] = []
+    for index, day in enumerate(days):
+        base = 100.0 + seed % 50 + index * 0.5
+        if interval == "1d":
+            stamps.append(pd.Timestamp(day.date()))
+            rows.append(_bar(base, index))
+            continue
+        for ms_open in session_opens(day.date(), interval):
+            stamps.append(pd.Timestamp(ms_open, unit="ms", tz="UTC").tz_convert(NEW_YORK))
+            rows.append(_bar(base, index))
+    frame = pd.DataFrame(rows, index=pd.DatetimeIndex(stamps))
+    return frame[["Open", "High", "Low", "Close", "Volume"]]
+
+
+def _bar(base: float, index: int) -> dict[str, float]:
+    close = base + (index % 5) * 0.4
+    return {
+        "Open": base,
+        "High": max(base, close) + 1.0,
+        "Low": min(base, close) - 1.0,
+        "Close": close,
+        "Volume": 1_000_000.0 + index * 1000.0,
+    }

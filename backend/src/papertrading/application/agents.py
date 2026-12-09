@@ -92,6 +92,7 @@ from papertrading.domain.exchange.positions import build_positions
 from papertrading.domain.exchange.symbols import SymbolInfo
 from papertrading.domain.exchange.wallet import Wallet
 from papertrading.domain.live.events import EventKind, draft
+from papertrading.domain.market.stocks import refuse_live
 from papertrading.domain.models import Candle, Fill, Order, OrderRequest, OrderStatus
 
 MAX_AGENTS_DEFAULT = 2
@@ -386,6 +387,8 @@ class AgentService:
             raise shape_error("quote", "quote must be greater than 0")
         instructions = check_instructions(req.instructions)
         limits = _limits_for(req) if setup is None else _rebalance_limits(_limits_for(req))
+        for symbol in symbols:
+            refuse_live(self._paper.symbols.get(symbol))
         _check_stops(req, symbols)
         quote_asset = self._quote_asset(symbols)
         driver, wake_timeout_s, call_cap, token_cap = self._driver_settings(req)

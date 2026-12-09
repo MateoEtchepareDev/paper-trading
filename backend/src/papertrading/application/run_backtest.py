@@ -26,6 +26,8 @@ from papertrading.domain.errors import DomainError, ErrorInfo
 from papertrading.domain.exchange.fees import FeeSchedule
 from papertrading.domain.exchange.symbols import SymbolInfo
 from papertrading.domain.guard.warnings import Notice, run_notices
+from papertrading.domain.market.calendar import days_per_year as asset_days_per_year
+from papertrading.domain.market.calendar import periods_per_year
 from papertrading.domain.metrics.report import MetricsInput, compute_metrics
 from papertrading.domain.metrics.returns import period_returns
 from papertrading.domain.metrics.round_trips import Assets, build_round_trips
@@ -342,8 +344,8 @@ def _collect(record: RunRecord, engine: Engine, bars: Sequence[Candle], info: Sy
                 candles=processed,
                 fills=fills,
                 initial_equity=float(req.initial_quote),
-                periods_per_year=DAYS_PER_YEAR * DAY_MS / step,
-                days_per_year=DAYS_PER_YEAR,
+                periods_per_year=periods_per_year(info.asset_class, req.timeframe, step),
+                days_per_year=asset_days_per_year(info.asset_class),
                 base_asset=info.base_asset,
                 quote_asset=info.quote_asset,
                 dust_qty=float(info.lot_size.step_size),

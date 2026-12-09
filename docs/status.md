@@ -34,8 +34,8 @@ Updated by the lead at the end of each loop (see [development.md](development.md
 | F21 | Bots: Spot Grid, DCA, Rebalancing | R22 | **done** | [F21](specs/F21-bots.md) | 2026-12-08 |
 | F22 | Parameter sweeps | R15 | **done** | [F22](specs/F22-parameter-sweeps.md) | 2026-12-08 |
 | F23 | Bar magnifier | R3 | **done** | [F23](specs/F23-bar-magnifier.md) | 2026-12-08 |
-| F24 | Traditional markets (yfinance) | R1 | in progress | [F24](specs/F24-traditional-markets.md) | |
-| F25 | USDⓈ-M futures | R21 | todo | | |
+| F24 | Traditional markets (yfinance) | R1 | **done** | [F24](specs/F24-traditional-markets.md) | 2026-12-08 |
+| F25 | USDⓈ-M futures | R21 | in progress (phase A) | [F25](specs/F25-usdm-futures.md) | |
 | F26 | OTO, OTOCO, take-profit orders, Futures Grid, TWAP, VP | R17, R22 | todo | | |
 | F27 | Bar replay | R14 | todo | | |
 | F28 | Margin and funding arbitrage | R17, R22 | todo | | |
@@ -73,13 +73,14 @@ Each entry: date, how to test it, how it was tested, known limits.
 - **F21 Bots** (2026-12-08): `uv run pytest -q backend/tests -k f21`; the web page is at `/bots`. Spot Grid, Spot DCA and Rebalancing, with Binance's settings: preview, backtest (counted as attempts), live with reserved funds, restart recovery and bot numbers; MCP and REST. Rebalancing runs as an agent session with a deterministic driver. [Details](specs/F21-bots.md#result).
 - **F22 Parameter sweeps** (2026-12-08): `uv run pytest -q backend/tests -k f22`. Sweep a strategy over up to 200 combinations, each counted as an attempt first, with a ranked table, a heatmap and an isolated-peak warning; MCP, REST and the web Sweep page. [Details](specs/F22-parameter-sweeps.md#result).
 - **F23 Bar magnifier** (2026-12-08): `uv run pytest -q backend/tests -k f23`. An optional backtest setting that resolves candles where both OCO exits trigger from smaller candles (fetched only for those), with counts on the run. [Details](specs/F23-bar-magnifier.md#result).
+- **F24 Traditional markets** (2026-12-08): `uv run pytest -q backend/tests -k f24`. Stocks, ETFs and indexes from Yahoo (yfinance), stored, charted and backtested with sessions, half days, 252-day annualisation and stock rules. Backtest only: live trading is refused. [Details](specs/F24-traditional-markets.md#result).
 
 ## Resume here (2026-12-08, paused for a PC restart)
 
-- F21, F22 and F23 are done.
+- F21 to F24 are done.
 - **F36 n8n:** blocked until Docker Desktop starts (the user is fixing it).
   - Then check that `docker ps -a --filter name=pt-n8n` and `docker volume ls --filter name=pt-n8n` are empty (remove only those exact names), and run `uv run pytest -m n8n -q -s backend/tests/n8n`.
   - The 405 fix for GET and DELETE `/mcp` is untested end to end. See the F36 Progress section.
-- **Now:** F24 traditional markets (yfinance).
+- **Now:** F25 USDⓈ-M futures, phase A (domain and backtests), then B (live), then C (web).
 - Test policy: builders run only their feature's e2e; the lead runs the full e2e once at feature close, alone (memory).
 - Then F23 to F29, then the whole-project test.

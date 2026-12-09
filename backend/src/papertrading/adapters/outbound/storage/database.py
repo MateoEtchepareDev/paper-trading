@@ -377,6 +377,16 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
         "CREATE INDEX runs_sweep ON runs(sweep_id)",
     ),
     ("ALTER TABLE runs ADD COLUMN bar_magnifier INTEGER NOT NULL DEFAULT 0",),
+    (
+        """CREATE TABLE fetched_ranges (
+            venue TEXT NOT NULL,
+            symbol TEXT NOT NULL,
+            timeframe TEXT NOT NULL,
+            start_ms INTEGER NOT NULL,
+            end_ms INTEGER NOT NULL,
+            PRIMARY KEY (venue, symbol, timeframe, start_ms)
+        )""",
+    ),
 )
 SCHEMA_VERSION = len(MIGRATIONS)
 

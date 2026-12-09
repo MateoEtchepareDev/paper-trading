@@ -374,6 +374,12 @@
     "low": "Mínimo 24 h",
     "volume": "Volumen 24 h ({{quote}})"
   },
+  "assets": {
+    "crypto": "Cripto",
+    "stock": "Acción",
+    "etf": "ETF",
+    "index": "Índice"
+  },
   "timeframes": {
     "1m": "1m",
     "5m": "5m",
@@ -466,7 +472,13 @@
       "progress": "Descarga en curso",
       "range": "Rango",
       "result": "Se descargaron {{downloaded}} velas nuevas; {{stored}} ya estaban guardadas; quedan {{gaps}} hueco(s).",
-      "table": "Datos guardados"
+      "table": "Datos guardados",
+      "addTitle": "Añadir un símbolo de Yahoo",
+      "addSymbol": "Ticker de Yahoo",
+      "assetClass": "Clase de activo",
+      "add": "Añadir símbolo",
+      "added": "{{symbol}} añadido como {{assetClass}}.",
+      "yahooNote": "Los datos de Yahoo llegan con retraso y no tienen libro de órdenes: solo pruebas, sin ejecuciones en vivo."
     },
     "direction": {
       "long": "Larga",

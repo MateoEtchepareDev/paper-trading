@@ -273,7 +273,10 @@ export function useDownload() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (body: Schemas["DownloadIn"]) => postJson<Download>("/api/data/download", body),
-    onSuccess: () => client.invalidateQueries({ queryKey: researchKeys.data }),
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: researchKeys.data });
+      await client.refetchQueries({ queryKey: researchKeys.data, type: "all" });
+    },
   });
 }
 
@@ -288,3 +291,21 @@ export function useStoredCandles(symbol: string, timeframe: string, start: strin
   });
 }
 
+
+export type SymbolRow = Schemas["SymbolOut"];
+export type AddSymbolBody = Schemas["AddSymbolIn"];
+
+export function useSymbols(assetClass?: string) {
+  return useQuery({
+    queryKey: ["research", "symbols", assetClass ?? "all"] as const,
+    queryFn: () => getJson<SymbolRow[]>(`/api/symbols${query({ asset_class: assetClass })}`),
+  });
+}
+
+export function useAddSymbol() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: AddSymbolBody) => postJson<SymbolRow>("/api/symbols", body),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["research", "symbols"] }),
+  });
+}

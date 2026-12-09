@@ -85,6 +85,14 @@ class MarketStream(Protocol):
     async def close(self) -> None: ...
 
 
+class FetchedRangeStore(Protocol):
+    def fetched(self, venue: str, symbol: str, timeframe: str) -> list[tuple[int, int]]: ...
+
+    def mark_fetched(
+        self, venue: str, symbol: str, timeframe: str, start: int, end: int
+    ) -> None: ...
+
+
 class CandleStore(Protocol):
     def read(
         self, exchange: str, symbol: str, timeframe: str, start: int, end: int

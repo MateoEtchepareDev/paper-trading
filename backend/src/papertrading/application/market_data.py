@@ -1,22 +1,53 @@
 import difflib
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from typing import Protocol
 
 from papertrading.application.ports import (
     TIMEFRAME_MS,
     CandleStore,
     DatasetInfo,
+    FetchedRangeStore,
     MarketDataSource,
     SymbolInfoStore,
 )
 from papertrading.domain.errors import DomainError, ErrorCode, ErrorInfo, shape_error
 from papertrading.domain.exchange.fees import FeeSchedule
 from papertrading.domain.exchange.symbols import SymbolInfo
+from papertrading.domain.market.calendar import (
+    has_session_time,
+    is_session_time,
+    session_gaps,
+)
+from papertrading.domain.market.stocks import (
+    FEE_STOCK_ZERO,
+    seed_symbols,
+    stock_fee,
+    stock_symbol,
+    valid_ticker,
+)
 from papertrading.domain.models import Candle
 
 _BINANCE_UNKNOWN_SYMBOL = -1121
 _SUGGESTIONS = 5
 _DEFAULT_MAX_AGE_MS = 24 * 3600 * 1000
+_STOCK_CLASSES = ("stock", "etf", "index")
+
+
+SETTLE_STEPS = 2  # crypto: the last two candles may still change at the exchange
+EQUITY_SETTLE_MS = 24 * 60 * 60 * 1000  # Yahoo intraday data can arrive hours late
+
+
+class CandleSource(Protocol):
+    """What the service needs from a venue: its name, its clock and its candles."""
+
+    exchange: str
+
+    async def fetch_candles(
+        self, symbol: str, timeframe: str, start: int, end: int
+    ) -> list[Candle]: ...
+
+    async def now(self) -> int: ...
 
 
 @dataclass(frozen=True)
@@ -55,6 +86,15 @@ def find_gaps(times: Sequence[int], timeframe: str, start: int, end: int) -> lis
     return gaps
 
 
+def gaps_for(
+    times: Sequence[int], timeframe: str, start: int, end: int, equity: bool
+) -> list[tuple[int, int]]:
+    """Gaps of a market: every step for crypto, missing session candles for equities."""
+    if not equity:
+        return find_gaps(times, timeframe, start, end)
+    return session_gaps(times, timeframe, start, end, TIMEFRAME_MS[timeframe])
+
+
 def subtract_ranges(
     start: int, end: int, covered: Sequence[tuple[int, int]]
 ) -> list[tuple[int, int]]:
@@ -74,14 +114,14 @@ def subtract_ranges(
 
 
 def clean_candles(
-    candles: Sequence[Candle], timeframe: str, start: int, end: int
+    candles: Sequence[Candle], timeframe: str, start: int, end: int, equity: bool = False
 ) -> tuple[list[Candle], list[str]]:
     step = TIMEFRAME_MS[timeframe]
     kept: list[Candle] = []
     dropped: dict[str, int] = {}
     last_t = start - 1
     for candle in candles:
-        reason = _candle_problem(candle, step, start, end, last_t)
+        reason = _candle_problem(candle, (step, timeframe, equity), start, end, last_t)
         if reason is not None:
             dropped[reason] = dropped.get(reason, 0) + 1
             continue
@@ -91,8 +131,12 @@ def clean_candles(
     return kept, warnings
 
 
-def _candle_problem(candle: Candle, step: int, start: int, end: int, last_t: int) -> str | None:
-    if candle.t % step != 0:
+def _candle_problem(
+    candle: Candle, bar: tuple[int, str, bool], start: int, end: int, last_t: int
+) -> str | None:
+    step, timeframe, equity = bar
+    aligned = is_session_time(candle.t, timeframe) if equity else candle.t % step == 0
+    if not aligned:
         return "time not aligned to timeframe"
     if not start <= candle.t < end:
         return "time outside requested range"
@@ -112,6 +156,9 @@ def _round_down(value: int, step: int) -> int:
 
 
 class MarketDataService:
+    """Candles, symbols and fees of every venue: Binance (crypto, the default) and Yahoo
+    (stocks, ETFs and indexes, read-only for live trading). A symbol's venue decides its source."""
+
     def __init__(
         self,
         source: MarketDataSource,
@@ -119,18 +166,22 @@ class MarketDataService:
         symbols: SymbolInfoStore,
         clock: Callable[[], int],
         symbol_max_age_ms: int = _DEFAULT_MAX_AGE_MS,
+        yahoo: CandleSource | None = None,
+        fetched: FetchedRangeStore | None = None,
     ) -> None:
         self._source = source
         self._candles = candles
         self._symbols = symbols
         self._clock = clock
         self._max_age_ms = symbol_max_age_ms
+        self._yahoo = yahoo
+        self._fetched = fetched
 
     async def symbols(self) -> dict[str, SymbolInfo]:
-        return (await self._catalog())[0]
+        return {**(await self._catalog())[0], **self._yahoo_registry()[0]}
 
     async def fees(self) -> dict[str, FeeSchedule]:
-        return (await self._catalog())[1]
+        return {**(await self._catalog())[1], **self._yahoo_registry()[1]}
 
     async def symbol_info(self, symbol: str) -> SymbolInfo:
         known = await self.symbols()
@@ -138,26 +189,42 @@ class MarketDataService:
         return known[symbol]
 
     async def download(self, symbol: str, timeframe: str, start: int, end: int) -> DownloadReport:
+        source = self._route(symbol)
+        equity = self._is_equity(source)
         step = _timeframe_ms(timeframe)
         self._check_symbol(symbol, await self.symbols())
         start = _round_down(start, step)
-        end = min(_round_down(end, step), _round_down(await self._source.now(), step))
-        exchange = self._source.exchange
+        end = min(_round_down(end, step), _round_down(await source.now(), step))
+        exchange = source.exchange
         if end <= start:
             return DownloadReport(symbol, timeframe, start, end, 0, 0, [], [])
         already = len(self._candles.read(exchange, symbol, timeframe, start, end))
         warnings: list[str] = []
         downloaded = 0
-        holes = subtract_ranges(start, end, self._candles.coverage(exchange, symbol, timeframe))
+        covered = self._candles.coverage(exchange, symbol, timeframe)
+        if self._fetched is not None:
+            covered += self._fetched.fetched(exchange, symbol, timeframe)
+        holes = subtract_ranges(start, end, covered)
+        if equity:
+            # Nights and weekends hold no session candle, so they are never fetched.
+            holes = [hole for hole in holes if has_session_time(hole[0], hole[1], timeframe)]
+        # Recent data may still arrive late (Yahoo is delayed), so only ranges older than the
+        # settle window are remembered as fetched; newer holes are fetched again next time.
+        settled = _round_down(await source.now(), step) - (
+            EQUITY_SETTLE_MS if equity else SETTLE_STEPS * step
+        )
         for h_start, h_end in holes:
-            fetched = await self._source.fetch_candles(symbol, timeframe, h_start, h_end)
-            good, problems = clean_candles(fetched, timeframe, h_start, h_end)
+            fetched = await source.fetch_candles(symbol, timeframe, h_start, h_end)
+            good, problems = clean_candles(fetched, timeframe, h_start, h_end, equity)
             warnings.extend(problems)
             if good:
                 self._candles.write(exchange, symbol, timeframe, good)
                 downloaded += len(good)
+            mark_end = min(h_end, settled)
+            if self._fetched is not None and mark_end > h_start:
+                self._fetched.mark_fetched(exchange, symbol, timeframe, h_start, mark_end)
         stored = self._candles.read(exchange, symbol, timeframe, start, end)
-        gaps = find_gaps([c.t for c in stored], timeframe, start, end)
+        gaps = gaps_for([c.t for c in stored], timeframe, start, end, equity)
         return DownloadReport(
             symbol=symbol,
             timeframe=timeframe,
@@ -170,20 +237,23 @@ class MarketDataService:
         )
 
     def load(self, symbol: str, timeframe: str, start: int, end: int) -> LoadedCandles:
+        source = self._route(symbol)
+        equity = self._is_equity(source)
         step = _timeframe_ms(timeframe)
         start = _round_down(start, step)
         end = _round_down(end, step)
-        exchange = self._source.exchange
+        exchange = source.exchange
         candles = self._candles.read(exchange, symbol, timeframe, start, end)
+        fingerprint = self._candles.fingerprint(exchange, symbol, timeframe, start, end)
         return LoadedCandles(
             candles=candles,
-            fingerprint=self._candles.fingerprint(exchange, symbol, timeframe, start, end),
-            gaps=find_gaps([c.t for c in candles], timeframe, start, end),
+            fingerprint=f"adjusted:{fingerprint}" if equity else fingerprint,
+            gaps=gaps_for([c.t for c in candles], timeframe, start, end, equity),
         )
 
     def read_stored(self, symbol: str, timeframe: str, start: int, end: int) -> list[Candle]:
         """Stored candles in [start, end) with no download, for the charts."""
-        return self._candles.read(self._source.exchange, symbol, timeframe, start, end)
+        return self._candles.read(self._route(symbol).exchange, symbol, timeframe, start, end)
 
     def list(self) -> list[DatasetInfo]:
         return self._candles.list()
@@ -194,10 +264,84 @@ class MarketDataService:
 
     def stored_range(self, symbol: str, timeframe: str) -> tuple[int, int] | None:
         """Open times of the first and the last stored candle, or None when nothing is stored."""
-        spans = self._candles.coverage(self._source.exchange, symbol, timeframe)
+        spans = self._candles.coverage(self._route(symbol).exchange, symbol, timeframe)
         if not spans:
             return None
         return spans[0][0], spans[-1][1] - _timeframe_ms(timeframe)
+
+    async def add_yahoo_symbol(self, ticker: str, asset_class: str) -> SymbolInfo:
+        """Add a Yahoo ticker (stock, ETF or index) to the registry. Indexes are read-only."""
+        if self._yahoo is None:
+            raise DomainError(
+                ErrorInfo(
+                    code="invalid_request",
+                    message="Invalid 'venue'.",
+                    hint="Yahoo data is not configured on this server",
+                    location="venue",
+                )
+            )
+        if not valid_ticker(ticker):
+            raise DomainError(
+                ErrorInfo(
+                    code="invalid_request",
+                    message="Invalid 'symbol'.",
+                    hint="use a Yahoo ticker such as SPY, AAPL or ^GSPC",
+                    location="symbol",
+                )
+            )
+        if asset_class not in _STOCK_CLASSES:
+            raise DomainError(
+                ErrorInfo(
+                    code="invalid_request",
+                    message="Invalid 'asset_class'.",
+                    hint="asset_class must be one of stock, etf, index",
+                    location="asset_class",
+                )
+            )
+        if ticker in await self.symbols():
+            raise DomainError(
+                ErrorInfo(
+                    code="invalid_request",
+                    message="Invalid 'symbol'.",
+                    hint=f"{ticker} is already a symbol",
+                    location="symbol",
+                )
+            )
+        info = stock_symbol(ticker, asset_class)
+        symbols, fees = self._yahoo_registry()
+        symbols = {**symbols, ticker: info}
+        fees = {**fees, ticker: stock_fee(FEE_STOCK_ZERO)}
+        self._symbols.save(self._yahoo.exchange, symbols, fees, self._clock())
+        return info
+
+    def exchange_of(self, symbol: str) -> str:
+        """The venue that stores a symbol's candles (binance or yahoo)."""
+        return self._route(symbol).exchange
+
+    async def list_symbols(self, asset_class: str | None = None) -> Sequence[SymbolInfo]:
+        """Every symbol of every venue, by symbol, optionally of one asset class."""
+        infos = (await self.symbols()).values()
+        return sorted(
+            (info for info in infos if asset_class is None or info.asset_class == asset_class),
+            key=lambda info: info.symbol,
+        )
+
+    def _route(self, symbol: str) -> CandleSource:
+        if self._yahoo is not None and symbol in self._yahoo_registry()[0]:
+            return self._yahoo
+        return self._source
+
+    def _is_equity(self, source: CandleSource) -> bool:
+        return self._yahoo is not None and source is self._yahoo
+
+    def _yahoo_registry(self) -> tuple[dict[str, SymbolInfo], dict[str, FeeSchedule]]:
+        if self._yahoo is None:
+            return {}, {}
+        loaded = self._symbols.load(self._yahoo.exchange)
+        if loaded is None:
+            seeds = seed_symbols()
+            return seeds, {symbol: stock_fee(FEE_STOCK_ZERO) for symbol in seeds}
+        return dict(loaded[0]), dict(loaded[1])
 
     async def _catalog(self) -> tuple[dict[str, SymbolInfo], dict[str, FeeSchedule]]:
         exchange = self._source.exchange
@@ -210,14 +354,14 @@ class MarketDataService:
         self._symbols.save(exchange, symbols, fees, now)
         return symbols, fees
 
-    def _check_symbol(self, symbol: str, known: dict[str, SymbolInfo]) -> None:
+    def _check_symbol(self, symbol: str, known: Mapping[str, SymbolInfo]) -> None:
         if symbol in known:
             return
         close = difflib.get_close_matches(symbol, list(known), n=_SUGGESTIONS, cutoff=0.5)
         hint = (
             f"{symbol} is not a known symbol; did you mean {', '.join(close)}?"
             if close
-            else f"{symbol} is not a known symbol; check the spelling, e.g. BTCUSDT"
+            else f"{symbol} is not a known symbol; check the spelling, e.g. BTCUSDT or SPY"
         )
         raise DomainError(
             ErrorInfo(

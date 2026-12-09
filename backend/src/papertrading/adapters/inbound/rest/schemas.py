@@ -529,3 +529,20 @@ class CandleOut(BaseModel):
     low: str
     close: str
     volume: str
+
+
+class SymbolOut(BaseModel):
+    symbol: str
+    venue: str
+    asset_class: str
+    status: str
+    base_asset: str
+    quote_asset: str
+    tick_size: str
+    lot_step: str
+    min_notional: str | None
+
+
+class AddSymbolIn(Body):
+    symbol: str
+    asset_class: str

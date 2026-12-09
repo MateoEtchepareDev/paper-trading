@@ -3,7 +3,7 @@ origin guard, and logs the admin link at startup."""
 
 import logging
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from pathlib import Path
@@ -34,7 +34,8 @@ from papertrading.adapters.outbound.guide_files import load_examples, load_guide
 from papertrading.adapters.outbound.market_data.ccxt_source import CcxtBinanceSource
 from papertrading.adapters.outbound.market_data.ccxt_stream import CcxtBinanceStream
 from papertrading.adapters.outbound.market_data.ccxt_ticker import CcxtBinanceTicker
-from papertrading.adapters.outbound.market_data.fake_market import FakeMarket
+from papertrading.adapters.outbound.market_data.fake_market import FakeMarket, fake_yahoo_downloader
+from papertrading.adapters.outbound.market_data.yfinance_source import YahooSource
 from papertrading.adapters.outbound.model import make_client
 from papertrading.adapters.outbound.notify.webhook import HttpxNotifier
 from papertrading.adapters.outbound.sandbox.session import SandboxPortAdapter
@@ -42,6 +43,7 @@ from papertrading.adapters.outbound.storage.agent_store import SqliteAgentStore
 from papertrading.adapters.outbound.storage.candle_store import ParquetCandleStore
 from papertrading.adapters.outbound.storage.database import Database
 from papertrading.adapters.outbound.storage.event_store import SqliteFeedStore
+from papertrading.adapters.outbound.storage.fetched_ranges import SqliteFetchedRanges
 from papertrading.adapters.outbound.storage.guard_store import SqliteGuardStore
 from papertrading.adapters.outbound.storage.live_store import SqliteLiveStore
 from papertrading.adapters.outbound.storage.run_store import SqliteRunStore
@@ -84,6 +86,7 @@ from papertrading.application.trading import Trading
 from papertrading.application.wallets import WalletService
 from papertrading.config import Settings, get_settings
 from papertrading.domain.agent.builtin import SUPERVISE_PROMPT_VERSION
+from papertrading.domain.exchange.symbols import SymbolInfo
 from papertrading.domain.live.events import stream_draft
 from papertrading.services import Services, build_bot_service
 from pt_protocol.address import TcpAddress, parse_address
@@ -98,11 +101,14 @@ def _now_ms() -> int:
 def build_services(settings: Settings) -> Services:
     clock = _now_ms
     source, ticker, stream_factory = _exchange(settings, clock)
+    db = Database(settings.data_dir / "papertrading.db")
     market = MarketDataService(
         source,
         ParquetCandleStore(settings.data_dir),
         JsonSymbolInfoStore(settings.data_dir),
         clock=clock,
+        yahoo=_yahoo(settings, clock),
+        fetched=SqliteFetchedRanges(db),
     )
     sandbox_address = (
         TcpAddress("127.0.0.1", settings.sandbox_port)
@@ -110,7 +116,6 @@ def build_services(settings: Settings) -> Services:
         else parse_address(settings.sandbox_address)
     )
     sandbox = SandboxPortAdapter(sandbox_address)
-    db = Database(settings.data_dir / "papertrading.db")
     settings_store = SqliteSettingsStore(db)
     registry = RunRegistry(store=SqliteRunStore(db))
     guard = GuardService(
@@ -250,13 +255,29 @@ def _exchange_closers(*adapters: object) -> tuple[Callable[[], Awaitable[None]],
     return tuple(closers)
 
 
+def _yahoo(settings: Settings, clock: Callable[[], int]) -> YahooSource:
+    """Yahoo candles: offline bars when the offline market is on, else yfinance."""
+    if settings.fake_market:
+        return YahooSource(downloader=fake_yahoo_downloader, clock=clock)
+    return YahooSource(clock=clock)
+
+
+def _is_stock(symbols: Mapping[str, SymbolInfo], symbol: str) -> bool:
+    """BNB fee discounts apply to crypto symbols only; stocks pay their own fee preset."""
+    info = symbols.get(symbol)
+    return info is not None and info.asset_class != "crypto"
+
+
 def _catalog(
     market: MarketDataService, settings_store: PersonSettingStore
 ) -> Callable[[], Awaitable[Catalog]]:
     async def load() -> Catalog:
         symbols = await market.symbols()
         use_bnb = load_use_bnb(settings_store)
-        fees = {s: replace(fee, use_bnb=use_bnb) for s, fee in (await market.fees()).items()}
+        fees = {
+            s: fee if _is_stock(symbols, s) else replace(fee, use_bnb=use_bnb)
+            for s, fee in (await market.fees()).items()
+        }
         return symbols, fees
 
     return load

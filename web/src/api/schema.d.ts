@@ -1308,6 +1308,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/symbols": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Symbols of every venue; asset_class is crypto, stock, etf or index */
+        get: operations["list_symbols_api_symbols_get"];
+        put?: never;
+        /** Add a Yahoo stock, ETF or index ticker (read-only for live trading) */
+        post: operations["add_symbol_api_symbols_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/wallet": {
         parameters: {
             query?: never;
@@ -1448,6 +1466,13 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AddSymbolIn */
+        AddSymbolIn: {
+            /** Asset Class */
+            asset_class: string;
+            /** Symbol */
+            symbol: string;
+        };
         /** AgentOut */
         AgentOut: {
             /** Agent Id */
@@ -3106,6 +3131,27 @@ export interface components {
             symbol: string;
             /** Timeframe */
             timeframe: string;
+        };
+        /** SymbolOut */
+        SymbolOut: {
+            /** Asset Class */
+            asset_class: string;
+            /** Base Asset */
+            base_asset: string;
+            /** Lot Step */
+            lot_step: string;
+            /** Min Notional */
+            min_notional: string | null;
+            /** Quote Asset */
+            quote_asset: string;
+            /** Status */
+            status: string;
+            /** Symbol */
+            symbol: string;
+            /** Tick Size */
+            tick_size: string;
+            /** Venue */
+            venue: string;
         };
         /** TickerOut */
         TickerOut: {
@@ -6198,6 +6244,70 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_symbols_api_symbols_get: {
+        parameters: {
+            query?: {
+                asset_class?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SymbolOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_symbol_api_symbols_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddSymbolIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SymbolOut"];
                 };
             };
             /** @description Validation Error */

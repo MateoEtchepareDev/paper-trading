@@ -1,6 +1,25 @@
 {
   "components": {
     "schemas": {
+      "AddSymbolIn": {
+        "additionalProperties": false,
+        "properties": {
+          "asset_class": {
+            "title": "Asset Class",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "asset_class"
+        ],
+        "title": "AddSymbolIn",
+        "type": "object"
+      },
       "AgentOut": {
         "properties": {
           "agent_id": {
@@ -5349,6 +5368,66 @@
         "title": "SweepIn",
         "type": "object"
       },
+      "SymbolOut": {
+        "properties": {
+          "asset_class": {
+            "title": "Asset Class",
+            "type": "string"
+          },
+          "base_asset": {
+            "title": "Base Asset",
+            "type": "string"
+          },
+          "lot_step": {
+            "title": "Lot Step",
+            "type": "string"
+          },
+          "min_notional": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Notional"
+          },
+          "quote_asset": {
+            "title": "Quote Asset",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "tick_size": {
+            "title": "Tick Size",
+            "type": "string"
+          },
+          "venue": {
+            "title": "Venue",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "venue",
+          "asset_class",
+          "status",
+          "base_asset",
+          "quote_asset",
+          "tick_size",
+          "lot_step",
+          "min_notional"
+        ],
+        "title": "SymbolOut",
+        "type": "object"
+      },
       "TickerOut": {
         "properties": {
           "change_pct": {
@@ -10462,6 +10541,92 @@
           }
         },
         "summary": "Cancel a sweep; unstarted runs never run"
+      }
+    },
+    "/api/symbols": {
+      "get": {
+        "operationId": "list_symbols_api_symbols_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "asset_class",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Asset Class"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SymbolOut"
+                  },
+                  "title": "Response List Symbols Api Symbols Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Symbols of every venue; asset_class is crypto, stock, etf or index"
+      },
+      "post": {
+        "operationId": "add_symbol_api_symbols_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddSymbolIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SymbolOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add a Yahoo stock, ETF or index ticker (read-only for live trading)"
       }
     },
     "/api/wallet": {

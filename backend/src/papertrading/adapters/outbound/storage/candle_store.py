@@ -11,6 +11,8 @@ import pyarrow as pa  # type: ignore[import-untyped]
 import pyarrow.parquet as pq  # type: ignore[import-untyped]
 
 from papertrading.application.ports import TIMEFRAME_MS, DatasetInfo
+from papertrading.domain.market.calendar import session_gaps
+from papertrading.domain.market.stocks import VENUE_YAHOO
 from papertrading.domain.models import Candle
 
 _SCHEMA = pa.schema(
@@ -91,7 +93,7 @@ class ParquetCandleStore:
                     start=runs[0][0],
                     end=runs[-1][1],
                     candles=len(candles),
-                    gaps=len(runs) - 1,
+                    gaps=_count_gaps(exchange, candles, timeframe, runs),
                 )
             )
         return infos
@@ -132,3 +134,13 @@ def _to_table(candles: Sequence[Candle]) -> pa.Table:
         "v": [c.v for c in candles],
     }
     return pa.table(columns, schema=_SCHEMA)
+
+
+def _count_gaps(
+    exchange: str, candles: Sequence[Candle], timeframe: str, runs: list[tuple[int, int]]
+) -> int:
+    """Gaps of a stored dataset: between runs for crypto, missing session candles for stocks."""
+    if exchange != VENUE_YAHOO:
+        return len(runs) - 1
+    times = [c.t for c in candles]
+    return len(session_gaps(times, timeframe, runs[0][0], runs[-1][1], TIMEFRAME_MS[timeframe]))

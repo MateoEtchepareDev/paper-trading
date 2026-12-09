@@ -374,6 +374,12 @@
     "low": "24 h low",
     "volume": "24 h volume ({{quote}})"
   },
+  "assets": {
+    "crypto": "Crypto",
+    "stock": "Stock",
+    "etf": "ETF",
+    "index": "Index"
+  },
   "timeframes": {
     "1m": "1m",
     "5m": "5m",
@@ -467,7 +473,13 @@
       "progress": "Download in progress",
       "range": "Range",
       "result": "Downloaded {{downloaded}} new candles; {{stored}} were already stored; {{gaps}} gap(s) remain.",
-      "table": "Stored datasets"
+      "table": "Stored datasets",
+      "addTitle": "Add a Yahoo symbol",
+      "addSymbol": "Yahoo ticker",
+      "assetClass": "Asset class",
+      "add": "Add symbol",
+      "added": "{{symbol}} added as {{assetClass}}.",
+      "yahooNote": "Yahoo data is delayed and has no order book: backtests only, no live runs."
     },
     "direction": {
       "long": "Long",

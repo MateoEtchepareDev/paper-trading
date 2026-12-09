@@ -42,3 +42,5 @@ class SymbolInfo:
     lot_size: LotSizeFilter
     market_lot_size: LotSizeFilter | None
     notional: NotionalFilter | None
+    venue: str = "binance"
+    asset_class: str = "crypto"

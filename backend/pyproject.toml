@@ -12,6 +12,7 @@ dependencies = [
     "pandas>=2",
     "pyarrow>=16",
     "mcp>=1.20,<2",
+    "yfinance>=1.7.0",
 ]
 
 [build-system]

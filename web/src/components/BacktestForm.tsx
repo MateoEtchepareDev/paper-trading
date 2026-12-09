@@ -4,8 +4,10 @@ import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ApiError } from "../api/client";
-import { useStartRun, type Run, type RunInput } from "../api/research";
+import { useStartRun, useSymbols, type Run, type RunInput } from "../api/research";
 import { TIMEFRAME_OPTIONS } from "../research/options";
+import { assetClassOf } from "../research/assets";
+import { AssetClassBadge } from "./AssetClassBadge";
 import { ErrorNotice } from "./ErrorNotice";
 
 export interface BacktestPrefill {
@@ -41,6 +43,7 @@ export function BacktestForm({
 }) {
   const { t } = useTranslation();
   const start = useStartRun();
+  const symbols = useSymbols();
   const [strategy, setStrategy] = useState(prefill.strategy ?? "");
   const [symbol, setSymbol] = useState(prefill.symbol ?? "BTCUSDT");
   const [timeframe, setTimeframe] = useState(prefill.timeframe ?? "1h");
@@ -102,6 +105,7 @@ export function BacktestForm({
         <input value={symbol} onChange={(e) => setSymbol(e.target.value)} />
         {message(F.symbol)}
       </label>
+      <AssetClassBadge assetClass={assetClassOf(symbols.data, symbol)} />
       <label className="field">
         <span>{t("research.form.timeframe")}</span>
         <select value={timeframe} onChange={(e) => setTimeframe(e.target.value)}>

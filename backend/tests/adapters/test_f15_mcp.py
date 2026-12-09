@@ -132,11 +132,11 @@ def paper_server(tmp_path: Path) -> tuple[FastMCP, PaperBook]:
     return server, book
 
 
-async def test_twenty_seven_tools_and_no_top_up_or_reset(tmp_path: Path) -> None:
+async def test_twenty_nine_tools_and_no_top_up_or_reset(tmp_path: Path) -> None:
     server, book = paper_server(tmp_path)
     async with create_connected_server_and_client_session(server) as client:
         names = {tool.name for tool in (await client.list_tools()).tools}
-    assert len(names) == 27
+    assert len(names) == 29  # F24 adds list_symbols and get_candles
     assert names >= NEW_TOOLS | {"get_briefing", "start_agent", "log_decision"}
     assert {"start_live", "get_live", "stop_live"} <= names
     assert not {n for n in names if "top_up" in n or "reset" in n}

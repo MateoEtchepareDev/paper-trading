@@ -30,6 +30,8 @@ TOOLS = {
     "list_runs",
     "compare_runs",
     "validate_on_holdout",
+    "list_symbols",
+    "get_candles",
 }
 GUIDE = "# Writing a strategy\n\nFake guide text."
 RUN_ID = re.compile(r"r-[0-9a-f]{8}")

@@ -82,6 +82,8 @@ def _encode_symbol(info: SymbolInfo) -> dict[str, Any]:
     notional = info.notional
     return {
         "symbol": info.symbol,
+        "venue": info.venue,
+        "asset_class": info.asset_class,
         "base_asset": info.base_asset,
         "quote_asset": info.quote_asset,
         "status": info.status,
@@ -138,6 +140,8 @@ def _decode_symbol(data: dict[str, Any]) -> SymbolInfo:
             apply_max_to_market=bool(notional["apply_max_to_market"]),
             avg_price_mins=int(notional["avg_price_mins"]),
         ),
+        venue=str(data.get("venue", "binance")),
+        asset_class=str(data.get("asset_class", "crypto")),
     )
 
 

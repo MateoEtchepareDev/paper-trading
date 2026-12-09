@@ -51,6 +51,7 @@ from papertrading.domain.exchange.wallet import Wallet
 from papertrading.domain.live.events import EventKind, draft
 from papertrading.domain.live.performance import Performance, performance
 from papertrading.domain.live.risk import RiskStops, equity_hit, price_hit, validate_stops
+from papertrading.domain.market.stocks import refuse_live
 from papertrading.domain.models import Fill, Order, OrderStatus
 
 _DAY_MS = 86_400_000
@@ -247,6 +248,7 @@ class LiveControl:
             raise shape_error("base", "child runs take quote only from the session's free balance")
         validate_stops(req.stops)
         info = self._paper.symbols.get(req.symbol)
+        refuse_live(info)
         if info is None:
             raise unknown_symbol_error(req.symbol)
         if len(self._runs) >= self.limit():

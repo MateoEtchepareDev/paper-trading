@@ -50,7 +50,8 @@ from papertrading.application.runs import (
 from papertrading.application.strategies import StrategyService, ValidateStrategy
 from papertrading.application.times import parse_time
 from papertrading.application.validate_holdout import ValidateOnHoldout
-from papertrading.domain.errors import DomainError, ErrorInfo
+from papertrading.domain.errors import DomainError, ErrorInfo, shape_error
+from papertrading.domain.market.calendar import ASSET_CLASSES
 
 DETAILS = ("summary", "metrics", "trades", "logs", "request")
 
@@ -240,10 +241,22 @@ class BacktestTools:
             description="Stored candle datasets: exchange, symbol, timeframe, range, gaps.",
         )
         server.add_tool(
+            self.list_symbols,
+            name="list_symbols",
+            description="Symbols by venue and asset class: crypto (Binance), or stock, etf and "
+            "index (Yahoo, read-only for live trading). Pass asset_class to filter.",
+        )
+        server.add_tool(
+            self.get_candles,
+            name="get_candles",
+            description="Stored candles of a symbol for a timeframe and period: the count and "
+            "the last 20.",
+        )
+        server.add_tool(
             self.download_data,
             name="download_data",
-            description="Download and store candles from Binance for a symbol, timeframe and "
-            "period. Start and end are ISO dates or milliseconds.",
+            description="Download and store candles for a symbol (Binance crypto or Yahoo stocks, "
+            "ETFs by ticker), timeframe and period. Start and end are ISO dates or milliseconds.",
         )
         server.add_tool(
             self.validate_strategy,
@@ -322,6 +335,40 @@ class BacktestTools:
         ]
         structured = {"datasets": [asdict(d) for d in datasets]}
         return _text("\n".join(lines), structured)
+
+    async def list_symbols(self, asset_class: str | None = None) -> CallToolResult:
+        """Symbols of every venue, optionally of one asset class."""
+        with tool_errors():
+            if asset_class is not None and asset_class not in ASSET_CLASSES:
+                raise shape_error(
+                    "asset_class", f"asset_class must be one of {', '.join(ASSET_CLASSES)}"
+                )
+            infos = await self._market.list_symbols(asset_class)
+        rows = [
+            {"symbol": info.symbol, "venue": info.venue, "asset_class": info.asset_class}
+            for info in infos
+        ]
+        lines = [f"{r['symbol']} {r['asset_class']} ({r['venue']})" for r in rows]
+        return _text("\n".join(lines) or "no symbols", {"symbols": rows})
+
+    @reports_failures
+    async def get_candles(
+        self, symbol: str, timeframe: str, start: str | int, end: str | int
+    ) -> CallToolResult:
+        """The stored candles of a symbol in a period: the count and the last 20, to stay short."""
+        with tool_errors():
+            first = parse_time(start, "start")
+            last = parse_time(end, "end")
+            await self._market.symbol_info(symbol)
+            candles = self._market.read_stored(symbol, timeframe, first, last)
+        shown = candles[-20:]
+        lines = [f"{symbol} {timeframe}: {len(candles)} stored candle(s), last {len(shown)}:"]
+        lines += [f"{c.t} o={c.o} h={c.h} l={c.l} c={c.c} v={c.v}" for c in shown]
+        rows = [
+            {"time": c.t, "open": c.o, "high": c.h, "low": c.l, "close": c.c, "volume": c.v}
+            for c in shown
+        ]
+        return _text("\n".join(lines), {"count": len(candles), "candles": rows})
 
     @reports_failures
     async def download_data(

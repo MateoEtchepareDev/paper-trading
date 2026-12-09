@@ -47,6 +47,7 @@ from papertrading.domain.exchange.fees import FeeSchedule
 from papertrading.domain.exchange.symbols import SymbolInfo
 from papertrading.domain.guard.warnings import Notice
 from papertrading.domain.live.risk import RiskStops
+from papertrading.domain.market.stocks import VENUE_YAHOO, live_refusal
 from papertrading.domain.metrics.report import MetricsInput, compute_metrics
 from papertrading.domain.metrics.returns import pct_change
 from papertrading.domain.models import Candle
@@ -360,6 +361,9 @@ class BotService:
     async def rebalance_start(self, raw: Mapping[str, object], by: str = PERSON) -> AgentView:
         """Start the rebalance as an agent session with the deterministic driver."""
         if self._agents is None:
+            for symbol in rebalance_setup(raw).targets:
+                if self._market.exchange_of(symbol) == VENUE_YAHOO:
+                    raise live_refusal(symbol)
             raise DomainError(
                 ErrorInfo(
                     code="live_unavailable",
