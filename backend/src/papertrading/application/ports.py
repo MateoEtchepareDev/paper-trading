@@ -85,6 +85,28 @@ class MarketStream(Protocol):
     async def close(self) -> None: ...
 
 
+@dataclass(frozen=True, slots=True)
+class MarkUpdate:
+    """One public mark price update of a USDⓈ-M contract, with the funding rate it reports."""
+
+    symbol: str
+    mark: Decimal
+    funding_rate: Decimal
+    time: int
+
+
+class MarkPriceStream(Protocol):
+    """Public mark prices and funding rates (F25) for subscribed symbols."""
+
+    async def subscribe(self, symbol: str) -> None: ...
+
+    async def unsubscribe(self, symbol: str) -> None: ...
+
+    def updates(self) -> AsyncIterator[MarkUpdate]: ...
+
+    async def close(self) -> None: ...
+
+
 class FetchedRangeStore(Protocol):
     def fetched(self, venue: str, symbol: str, timeframe: str) -> list[tuple[int, int]]: ...
 
@@ -467,6 +489,7 @@ class LiveRunConfig:
     start_value: Decimal
     stops: RiskStops
     parent_agent_id: str | None = None  # a supervisor session's child run (F33): funded from it
+    market: str = "spot"  # F25: "futures" runs trade USDⓈ-M contracts from the futures wallet
 
 
 @dataclass(frozen=True, slots=True)
@@ -670,6 +693,7 @@ class AgentConfig:
     allowed: tuple[Allowed, ...] = ()
     supervisor: SupervisorLimits = field(default_factory=SupervisorLimits)
     rebalance: Mapping[str, Any] | None = None  # F21: the setup of a bot.rebalance session
+    market: str = "spot"  # F25: "futures" sessions trade USDⓈ-M contracts from the futures wallet
 
 
 @dataclass(frozen=True, slots=True)

@@ -19,6 +19,10 @@ class PositionLine:
     quantity: Decimal
     avg_entry: Decimal | None
     unrealised: Decimal | None
+    side: str | None = None  # F25 futures: LONG or SHORT; None for a spot holding
+    mark: Decimal | None = None
+    liquidation: Decimal | None = None
+    margin_ratio: Decimal | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,7 +62,19 @@ def _money(value: Decimal) -> str:
 def _position(line: PositionLine) -> str:
     entry = "-" if line.avg_entry is None else fmt_decimal(line.avg_entry)
     pnl = "-" if line.unrealised is None else _money(line.unrealised)
-    return f"  {line.symbol} {fmt_decimal(line.quantity)} avg {entry} unrealised {pnl}"
+    if line.side is None:
+        return f"  {line.symbol} {fmt_decimal(line.quantity)} avg {entry} unrealised {pnl}"
+    mark = "-" if line.mark is None else fmt_decimal(line.mark)
+    liquidation = "-" if line.liquidation is None else fmt_decimal(line.liquidation)
+    ratio = "-" if line.margin_ratio is None else _percent(line.margin_ratio)
+    return (
+        f"  {line.symbol} {line.side} {fmt_decimal(abs(line.quantity))} avg {entry} "
+        f"mark {mark} liq {liquidation} margin ratio {ratio} unrealised {pnl}"
+    )
+
+
+def _percent(ratio: Decimal) -> str:
+    return fmt_decimal((ratio * 100).quantize(Decimal("0.1"))) + "%"
 
 
 def _decision(line: DecisionLine, chars: int) -> str:

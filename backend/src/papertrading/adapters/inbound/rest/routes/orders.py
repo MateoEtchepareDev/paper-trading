@@ -13,14 +13,23 @@ from papertrading.adapters.inbound.rest.paper import (
 from papertrading.adapters.inbound.rest.schemas import (
     CancelOut,
     FillOut,
+    FuturesPositionOut,
     OrderOut,
     PlaceOrderIn,
     PositionOut,
 )
+from papertrading.application import futures_requests as futures
 from papertrading.application.parsing import parse_member, parse_optional
 from papertrading.application.trading import PlaceArgs
-from papertrading.domain.errors import fmt_decimal
-from papertrading.domain.models import OrderSource, OrderType, Side, TimeInForce
+from papertrading.domain.errors import fmt_decimal, shape_error
+from papertrading.domain.exchange.futures_account import PositionView
+from papertrading.domain.models import (
+    OrderRequest,
+    OrderSource,
+    OrderType,
+    Side,
+    TimeInForce,
+)
 
 router = APIRouter()
 STATUSES = ("open", "history", "trades")
@@ -44,35 +53,69 @@ def _args(body: PlaceOrderIn) -> PlaceArgs:
     )
 
 
+def _futures_request(body: PlaceOrderIn) -> OrderRequest:
+    refused = (body.quote, body.percent, body.take_profit, body.trailing_bips)
+    if any(value is not None for value in refused):
+        raise shape_error("quote", "futures orders take quantity, price and stop")
+    return futures.build_request(
+        body.symbol,
+        body.side,
+        body.type,
+        parse_decimal("quantity", body.quantity),
+        parse_decimal("price", body.price),
+        parse_decimal("stop", body.stop),
+        body.tif,
+        body.reduce_only,
+        body.position_side,
+    )
+
+
+def _futures(api: ApiDep) -> futures.FuturesMatching:
+    return futures.service(api.services.futures)
+
+
 @router.post("/orders", response_model=list[OrderOut], summary="Place a paper order")
 async def place_order(api: ApiDep, body: PlaceOrderIn) -> list[OrderOut]:
+    if futures.check_market(body.market) == "futures":
+        request = _futures_request(body)
+        order = await _futures(api).place(futures.FUTURES_OWNER, request)
+        return [order_out(order, None)]
     trading, _ = paper_trading(api)
     orders = await trading.place(_args(body))
     return [order_out(o, trading.lock_of(o.order_id)) for o in orders]
 
 
-@router.get("/orders", response_model=list[OrderOut], summary="Open orders, history or trades")
+@router.get("/orders", response_model=list[OrderOut], summary="Open orders or history")
 async def list_orders(
     api: ApiDep,
     status: str = Query("open", pattern="^(open|history)$"),
     symbol: str | None = None,
     limit: int = Query(50, ge=1, le=500),
     offset: int = Query(0, ge=0),
+    market: str = "spot",
 ) -> list[OrderOut]:
+    if futures.check_market(market) == "futures":
+        listed = futures.open_or_closed(_futures(api), status, symbol and symbol.upper())
+        return [order_out(o, None) for o in listed[offset : offset + limit]]
     trading, _ = paper_trading(api)
     orders = await trading.orders(status, symbol and symbol.upper(), limit, offset)
     return [order_out(o, trading.lock_of(o.order_id)) for o in orders]
 
 
 @router.get("/orders/{order_id}", response_model=OrderOut, summary="One order by id")
-async def get_order(api: ApiDep, order_id: int) -> OrderOut:
+async def get_order(api: ApiDep, order_id: int, market: str = "spot") -> OrderOut:
+    if futures.check_market(market) == "futures":
+        return order_out(_futures(api).account(futures.FUTURES_OWNER).order(order_id), None)
     trading, _ = paper_trading(api)
     order = await trading.order(order_id)
     return order_out(order, trading.lock_of(order_id))
 
 
 @router.delete("/orders/{order_id}", response_model=CancelOut, summary="Cancel one order")
-async def cancel_order(api: ApiDep, order_id: int) -> CancelOut:
+async def cancel_order(api: ApiDep, order_id: int, market: str = "spot") -> CancelOut:
+    if futures.check_market(market) == "futures":
+        canceled = await _futures(api).cancel(futures.FUTURES_OWNER, order_id)
+        return CancelOut(canceled=[order_out(canceled, None)], released={})
     trading, _ = paper_trading(api)
     result = await trading.cancel(order_id)
     return CancelOut(
@@ -82,7 +125,9 @@ async def cancel_order(api: ApiDep, order_id: int) -> CancelOut:
 
 
 @router.delete("/orders", response_model=CancelOut, summary="Cancel all open orders")
-async def cancel_all(api: ApiDep, symbol: str | None = None) -> CancelOut:
+async def cancel_all(api: ApiDep, symbol: str | None = None, market: str = "spot") -> CancelOut:
+    if futures.check_market(market) == "futures":
+        raise shape_error("market", "futures: cancel one order by order_id")
     trading, _ = paper_trading(api)
     result = await trading.cancel_all(symbol and symbol.upper())
     return CancelOut(
@@ -103,7 +148,33 @@ async def list_fills(
     return [fill_out(f) for f in fills]
 
 
-@router.get("/positions", response_model=list[PositionOut], summary="Spot positions")
-async def list_positions(api: ApiDep) -> list[PositionOut]:
+@router.get(
+    "/positions",
+    response_model=list[PositionOut] | list[FuturesPositionOut],
+    summary="Spot positions, or live futures positions with market=futures",
+)
+async def list_positions(
+    api: ApiDep, market: str = "spot", symbol: str | None = None
+) -> list[PositionOut] | list[FuturesPositionOut]:
+    if futures.check_market(market) == "futures":
+        views = _futures(api).position_views(futures.FUTURES_OWNER, symbol and symbol.upper())
+        return [futures_position_out(v) for v in views]
     trading, _ = paper_trading(api)
     return [position_out(row) for row in await trading.positions()]
+
+
+def futures_position_out(view: PositionView) -> FuturesPositionOut:
+    return FuturesPositionOut(
+        symbol=view.symbol,
+        side=str(view.side),
+        size=fmt_decimal(view.size),
+        entry_price=fmt_decimal(view.entry),
+        mark_price=fmt_decimal(view.mark),
+        liquidation_price=None
+        if view.liquidation_price is None
+        else fmt_decimal(view.liquidation_price),
+        margin_ratio=fmt_decimal(view.margin_ratio),
+        margin=fmt_decimal(view.margin),
+        leverage=view.leverage,
+        unrealized_usdt=fmt_decimal(view.unrealised),
+    )

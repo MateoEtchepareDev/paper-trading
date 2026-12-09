@@ -13,6 +13,8 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass, replace
 from decimal import Decimal
 
+from papertrading.application.agent_run import FuturesPort
+from papertrading.application.futures_requests import closing_request
 from papertrading.application.live_matching import LiveMatchingService
 from papertrading.application.ports import (
     TIMEFRAME_MS,
@@ -28,7 +30,7 @@ from papertrading.application.ports import (
 )
 from papertrading.application.recovery import plan_candles
 from papertrading.application.run_backtest import WARMUP_CANDLES
-from papertrading.domain.engine.step import EquityPoint, PortfolioView, to_request
+from papertrading.domain.engine.step import EquityPoint, FuturesView, PortfolioView, to_request
 from papertrading.domain.errors import (
     DomainError,
     ErrorInfo,
@@ -37,6 +39,7 @@ from papertrading.domain.errors import (
 )
 from papertrading.domain.exchange.account import Account
 from papertrading.domain.exchange.fees import FeeSchedule
+from papertrading.domain.exchange.futures import PositionMode
 from papertrading.domain.exchange.rules import round_qty
 from papertrading.domain.exchange.symbols import SymbolInfo
 from papertrading.domain.exchange.wallet import Wallet
@@ -156,6 +159,7 @@ class LiveRun:
         record: LiveRunRecord,
         wallet: Wallet,
         session: SandboxSession | None,
+        futures: FuturesPort | None = None,
     ) -> None:
         self._env = env
         self.config = record.config
@@ -164,6 +168,7 @@ class LiveRun:
         self._account = Account(wallet, env.symbols, env.fees, owner_id=record.config.run_id)
         self._account.restore(record.state.account)
         self._session = session
+        self._futures = futures
         self._lock = asyncio.Lock()
         self._busy = False
         self._events: list[AccountEventRow] = []
@@ -171,6 +176,8 @@ class LiveRun:
         self._equity: list[EquityPoint] = []
         self._rejected: list[ErrorInfo] = []
         self._view_fills = len(record.state.account.fills)
+        if futures is not None:
+            self._view_fills = len(futures.account(record.config.run_id).fills())
         self._persisted_orders = _copies(record.state.account.orders)
         self._persisted_fills = len(record.state.account.fills)
         self._persisted_wallet = _snapshot(wallet)
@@ -198,7 +205,12 @@ class LiveRun:
         return self.state.last_candle
 
     def attach(self) -> None:
-        """Put the run's account on the shared matcher, with the matcher state it was saved with."""
+        """Put the run's account on the shared matcher, with the matcher state it was saved with.
+        A futures run is attached to its futures account instead."""
+        if self._futures is not None:
+            self._futures.attach(self.run_id)
+            self._attached = True
+            return
         self._env.live.attach(self.run_id, self._account, self.persist)
         self._env.live.restore_of(self.run_id, self.state.matcher)
         self._attached = True
@@ -311,6 +323,8 @@ class LiveRun:
             )
 
     def _view(self, candle: Candle) -> PortfolioView:
+        if self._futures is not None:
+            return self._futures_view(candle)
         info = self._env.info
         quote = self._wallet.balance(info.quote_asset)
         base = self._wallet.balance(info.base_asset)
@@ -330,7 +344,38 @@ class LiveRun:
             rejected=rejected,
         )
 
+    def _futures_view(self, candle: Candle) -> PortfolioView:
+        """A futures run's view: the net size of its symbol is ctx.position, its legs and P&L come
+        from its futures account, valued at the latest mark the account has seen (the candle's
+        close only until the first mark tick arrives)."""
+        futures = self._futures
+        if futures is None:
+            raise RuntimeError("the run is not a futures run")
+        account = futures.account(self.run_id)
+        symbol = self._env.info.symbol
+        mark = account.marks().get(symbol, Decimal(str(candle.c)))
+        fills = account.fills()
+        new_fills = fills[self._view_fills :]
+        self._view_fills = len(fills)
+        rejected = self._rejected
+        self._rejected = []
+        net = account.net_size(symbol)
+        return PortfolioView(
+            time=candle.t,
+            quote_free=account.wallet.balance(account.quote_asset).free,
+            base_total=net,
+            base_free=net,
+            equity=account.equity({symbol: mark}),
+            open_orders=account.open_orders(symbol),
+            new_fills=list(new_fills),
+            rejected=rejected,
+            futures=FuturesView(account.views(symbol, mark), Decimal(0), []),
+        )
+
     def _equity_at(self, price: float) -> Decimal:
+        if self._futures is not None:
+            symbol = self._env.info.symbol
+            return self._futures.account(self.run_id).equity({symbol: Decimal(str(price))})
         info = self._env.info
         quote = self._wallet.balance(info.quote_asset).total
         base = self._wallet.balance(info.base_asset).total
@@ -349,10 +394,12 @@ class LiveRun:
         symbol = self._env.info.symbol
         if "cancel" in intent:
             order_id = _order_id(intent["cancel"])
-            self._account.order(order_id)
-            await live.cancel_for(self.run_id, order_id)
+            self._order_of(order_id)
+            await self._cancel(order_id)
             return
         if "oco" in intent:
+            if self._futures is not None:
+                raise shape_error("oco", "OCO orders are not available for futures yet (F26)")
             pair = _mapping(intent["oco"], "oco")
             if "above" not in pair or "below" not in pair:
                 raise shape_error("oco", "oco needs an 'above' and a 'below' intent")
@@ -364,7 +411,24 @@ class LiveRun:
             return
         req = self._tag(to_request(intent, symbol))
         self._check_symbol(req)
-        await live.place_for(self.run_id, req)
+        await self._place(req)
+
+    async def _place(self, req: OrderRequest) -> None:
+        if self._futures is not None:
+            await self._futures.place(self.run_id, req)
+            return
+        await self._env.live.place_for(self.run_id, req)
+
+    async def _cancel(self, order_id: int) -> None:
+        if self._futures is not None:
+            await self._futures.cancel(self.run_id, order_id)
+            return
+        await self._env.live.cancel_for(self.run_id, order_id)
+
+    def _order_of(self, order_id: int) -> Order:
+        if self._futures is not None:
+            return self._futures.account(self.run_id).order(order_id)
+        return self._account.order(order_id)
 
     def _tag(self, req: OrderRequest) -> OrderRequest:
         return replace(req, source=OrderSource.STRATEGY, source_id=self.run_id)
@@ -410,11 +474,34 @@ class LiveRun:
         await self._close()
 
     async def _cancel_open(self) -> None:
-        for order in self._account.open_orders():
-            if self._account.order(order.order_id).status in _OPEN:
-                await self._env.live.cancel_for(self.run_id, order.order_id)
+        for order in self._open_orders():
+            if self._order_of(order.order_id).status in _OPEN:
+                await self._cancel(order.order_id)
+
+    def _open_orders(self) -> list[Order]:
+        if self._futures is not None:
+            return self._futures.account(self.run_id).open_orders(self._env.info.symbol)
+        return self._account.open_orders()
+
+    async def _close_positions(self) -> None:
+        """A futures run's close: its open leg is closed by a reduce-only market order."""
+        futures = self._futures
+        if futures is None:
+            return
+        account = futures.account(self.run_id)
+        one_way = account.position_mode is PositionMode.ONE_WAY
+        for position in account.positions(self._env.info.symbol):
+            req = closing_request(position, one_way, OrderSource.STRATEGY, self.run_id)
+            try:
+                await futures.place(self.run_id, req)
+                self._event("sell", f"market {req.side} {req.quantity} {position.symbol} (close)")
+            except DomainError as exc:
+                self._event("sell_failed", f"{exc.info.code}: {exc.info.message}")
 
     async def _sell_base(self) -> None:
+        if self._futures is not None:
+            await self._close_positions()
+            return
         info = self._env.info
         qty = round_qty(self._wallet.balance(info.base_asset).free, info.lot_size)
         if qty <= _ZERO:
@@ -438,7 +525,8 @@ class LiveRun:
             self._event("sell_failed", f"{exc.info.code}: {exc.info.message}")
 
     async def _close(self) -> None:
-        self._env.live.detach(self.run_id)
+        if self._futures is None:
+            self._env.live.detach(self.run_id)
         self._attached = False
         await self._env.live.unwatch(self._env.info.symbol)
         await self._drop_session()
@@ -531,7 +619,10 @@ class LiveRun:
         self._mark_saved(state, wallet)
 
     def _current_state(self, wallet: dict[str, tuple[Decimal, Decimal]]) -> LiveRunState:
-        matcher = self._env.live.snapshot_of(self.run_id) if self._attached else self.state.matcher
+        if self._futures is None and self._attached:
+            matcher = self._env.live.snapshot_of(self.run_id)
+        else:
+            matcher = self.state.matcher
         return replace(
             self.state,
             wallet=wallet,

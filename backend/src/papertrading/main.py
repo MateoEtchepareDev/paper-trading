@@ -32,12 +32,14 @@ from papertrading.adapters.outbound.admin_token import load_or_create_admin_toke
 from papertrading.adapters.outbound.agent_prompts import load_agent_prompt
 from papertrading.adapters.outbound.guide_files import load_examples, load_guide
 from papertrading.adapters.outbound.market_data.ccxt_futures import CcxtFuturesSource
+from papertrading.adapters.outbound.market_data.ccxt_mark import CcxtMarkStream
 from papertrading.adapters.outbound.market_data.ccxt_source import CcxtBinanceSource
 from papertrading.adapters.outbound.market_data.ccxt_stream import CcxtBinanceStream
 from papertrading.adapters.outbound.market_data.ccxt_ticker import CcxtBinanceTicker
 from papertrading.adapters.outbound.market_data.fake_market import (
     FakeFutures,
     FakeMarket,
+    FakeMarkStream,
     fake_yahoo_downloader,
 )
 from papertrading.adapters.outbound.market_data.yfinance_source import YahooSource
@@ -50,6 +52,7 @@ from papertrading.adapters.outbound.storage.candle_store import ParquetCandleSto
 from papertrading.adapters.outbound.storage.database import Database
 from papertrading.adapters.outbound.storage.event_store import SqliteFeedStore
 from papertrading.adapters.outbound.storage.fetched_ranges import SqliteFetchedRanges
+from papertrading.adapters.outbound.storage.futures_journal import SqliteFuturesJournal
 from papertrading.adapters.outbound.storage.guard_store import SqliteGuardStore
 from papertrading.adapters.outbound.storage.live_store import SqliteLiveStore
 from papertrading.adapters.outbound.storage.run_store import SqliteRunStore
@@ -67,6 +70,7 @@ from papertrading.application.alerts import AlertService, WebhookSender
 from papertrading.application.briefing import BriefingService
 from papertrading.application.events import EventFeed
 from papertrading.application.fee_settings import FeeSettings, PersonSettingStore, load_use_bnb
+from papertrading.application.futures_matching import FuturesLive
 from papertrading.application.futures_settings import FuturesSettingsService
 from papertrading.application.get_guide import GetGuide
 from papertrading.application.guard import GuardService
@@ -191,6 +195,19 @@ def build_services(settings: Settings) -> Services:
         supervise_prompt=load_agent_prompt(SUPERVISE_PROMPT_VERSION),
     )
     agents.attach_driver(runner)
+    futures_live = FuturesLive(
+        SqliteFuturesJournal(db),
+        market.symbols,
+        lambda: load_brackets(settings.data_dir),
+        stream_factory,
+        FakeMarkStream([]) if settings.fake_market else CcxtMarkStream(),
+        futures,
+        paper.wallets,
+        clock,
+        paper.persist,
+    )
+    agents.attach_futures(futures_live)
+    live.attach_futures(futures_live)
     return Services(
         paper=paper,
         trading=trading,
@@ -226,7 +243,20 @@ def build_services(settings: Settings) -> Services:
         reports=reports,
         agent_tokens=agent_tokens,
         sweeps=sweeps,
+        futures=futures_live,
     )
+
+
+async def _start_futures(futures: FuturesLive) -> None:
+    """Replay the futures journal, recover the funding, and start the mark loop. A failure is
+    logged: the app starts without live futures, and the futures tools report that it is off."""
+    try:
+        drafts = await futures.start()
+    except Exception:
+        logger.exception("live futures did not start")
+        return
+    if drafts:
+        logger.info("Live futures: charged %d funding event(s) since the last start", len(drafts))
 
 
 def _model_client(settings: ModelSettings, key: str | None) -> ModelClient:
@@ -305,7 +335,7 @@ def _catalog(
 def build_trading_tools(services: Services) -> TradingTools | None:
     if services.trading is None or services.wallets is None:
         return None
-    return TradingTools(services.trading, services.wallets)
+    return TradingTools(services.trading, services.wallets, services.futures)
 
 
 def build_live_tools(services: Services) -> LiveTools | None:
@@ -354,6 +384,8 @@ def build_tools(services: Services) -> BacktestTools:
         services.strategies,
         services.guard,
         services.futures_settings,
+        services.futures,
+        build_trading_tools(services),
     )
 
 
@@ -380,9 +412,13 @@ def create_app(services: Services | None = None, web_dist: Path | None = None) -
             await deps.sweeps.recover()
         if deps.paper is not None:
             await deps.paper.resume_if_open()
+        if deps.futures is not None:
+            # Futures first: a futures session reattaches to its futures account, which the
+            # futures service replays from its journal.
+            await _start_futures(deps.futures)
         if deps.agents is not None:
-            # Sessions first: a child run that settles after a restart returns its funds to its
-            # session's sub-wallet, which must be back in place.
+            # Sessions before the live runs: a child run that settles after a restart returns its
+            # funds to its session's sub-wallet, which must be back in place.
             resumed = await deps.agents.recover()
             if resumed:
                 logger.info("Recovered %d agent session(s)", len(resumed))
@@ -409,6 +445,8 @@ def create_app(services: Services | None = None, web_dist: Path | None = None) -
             await deps.runner.close()
         if deps.agents is not None:
             await deps.agents.close()
+        if deps.futures is not None:
+            await deps.futures.close()
         if deps.live is not None:
             await deps.live.close()
         if deps.paper is not None:

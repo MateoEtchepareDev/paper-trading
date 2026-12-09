@@ -2,6 +2,7 @@ from collections import deque
 from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
+from typing import Protocol
 
 from papertrading.domain.errors import (
     DomainError,
@@ -9,7 +10,6 @@ from papertrading.domain.errors import (
     no_market_data_error,
     would_take_error,
 )
-from papertrading.domain.exchange.account import Account
 from papertrading.domain.exchange.book import (
     Level,
     OrderBook,
@@ -35,6 +35,7 @@ from papertrading.domain.models import (
 )
 
 _ZERO = Decimal("0")
+_MARK = "MARK"
 _BPS = Decimal("10000")
 _OPEN = frozenset({OrderStatus.NEW, OrderStatus.PARTIALLY_FILLED})
 _STOP_LOSS_TYPES = frozenset({OrderType.STOP_LOSS, OrderType.STOP_LOSS_LIMIT})
@@ -68,6 +69,33 @@ class MatcherState:
     crossed: dict[int, dict[Decimal, Decimal]]
 
 
+class MatchingAccount(Protocol):
+    """What the matcher needs from an account: the spot `Account` or one owner's futures account
+    (F25), which routes every change through its journal."""
+
+    def place(self, req: OrderRequest, ref_price: Decimal, now: int) -> Order: ...
+
+    def place_oco(
+        self, above: OrderRequest, below: OrderRequest, ref_price: Decimal, now: int
+    ) -> tuple[Order, Order]: ...
+
+    def cancel(self, order_id: int, now: int) -> Order: ...
+
+    def order(self, order_id: int) -> Order: ...
+
+    def open_orders(self, symbol: str | None = None) -> list[Order]: ...
+
+    def apply_fill(
+        self, order_id: int, price: Decimal, qty: Decimal, is_maker: bool, now: int
+    ) -> Fill: ...
+
+    def expire(self, order_id: int, now: int) -> Order: ...
+
+    def mark_triggered(self, order_id: int, now: int) -> None: ...
+
+    def drain_events(self) -> list[Event]: ...
+
+
 def _is_open(order: Order) -> bool:
     return order.status in _OPEN
 
@@ -79,7 +107,7 @@ def _new_trail(order: Order, price: Decimal) -> TrailState:
 class BookMatcher:
     def __init__(
         self,
-        account: Account,
+        account: MatchingAccount,
         settings: BookSettings,
         symbols: Mapping[str, SymbolInfo],
     ) -> None:
@@ -88,6 +116,7 @@ class BookMatcher:
         self._symbols = symbols
         self._books: dict[str, OrderBook] = {}
         self._last: dict[str, Decimal] = {}
+        self._marks: dict[str, Decimal] = {}
         self._trail: dict[int, TrailState] = {}
         self._triggered: set[int] = set()
         self._pending: dict[int, int] = {}
@@ -132,13 +161,17 @@ class BookMatcher:
     def last_price(self, symbol: str) -> Decimal | None:
         return self._last.get(symbol)
 
+    def mark_price(self, symbol: str) -> Decimal | None:
+        return self._marks.get(symbol)
+
     def place(self, req: OrderRequest, now: int) -> Order:
         ref = self._reference_price(req)
         if req.type is OrderType.LIMIT_MAKER and req.price is not None:
             self._check_would_take(req, now)
         order = self._account.place(req, ref, now)
-        if order.trailing_delta is not None and req.symbol in self._last:
-            self._trail[order.order_id] = _new_trail(order, self._last[req.symbol])
+        seen = self._stop_price_of(order)
+        if order.trailing_delta is not None and seen is not None:
+            self._trail[order.order_id] = _new_trail(order, seen)
         if req.type is OrderType.MARKET:
             self._start_market(order, now)
         elif req.type is OrderType.LIMIT:
@@ -187,9 +220,24 @@ class BookMatcher:
             if not _is_open(order) or order.time >= trade.time:
                 continue
             if order.type in STOP_TYPES and order.order_id not in self._triggered:
-                fills += self._on_trade_stop(order, trade)
+                if order.trigger_price_type != _MARK:
+                    fills += self._on_stop(order, trade.price, trade.time)
             elif self._is_resting(order):
                 fills += self._trade_through(order, trade)
+        return fills
+
+    def on_mark(self, symbol: str, mark: Decimal, now: int) -> list[Fill]:
+        """A mark price update (F25): the stops whose trigger is MARK see it. Stops on LAST
+        ignore it, and the trade stream decides them."""
+        self._marks[symbol] = mark
+        fills: list[Fill] = []
+        for order in self._account.open_orders(symbol):
+            if not _is_open(order) or order.time >= now:
+                continue
+            if order.type not in STOP_TYPES or order.order_id in self._triggered:
+                continue
+            if order.trigger_price_type == _MARK:
+                fills += self._on_stop(order, mark, now)
         return fills
 
     def on_tick(self, now: int) -> list[Order]:
@@ -270,14 +318,19 @@ class BookMatcher:
             return False
         return order.type not in STOP_TYPES or order.order_id in self._triggered
 
-    def _on_trade_stop(self, order: Order, trade: PublicTrade) -> list[Fill]:
-        if not self._stop_hit(order, trade.price):
+    def _stop_price_of(self, order: Order) -> Decimal | None:
+        if order.trigger_price_type == _MARK:
+            return self._marks.get(order.symbol)
+        return self._last.get(order.symbol)
+
+    def _on_stop(self, order: Order, price: Decimal, now: int) -> list[Fill]:
+        if not self._stop_hit(order, price):
             return []
         self._triggered.add(order.order_id)
-        self._account.mark_triggered(order.order_id, trade.time)
+        self._account.mark_triggered(order.order_id, now)
         if order.type in _MARKET_STOPS:
-            return self._start_market(order, trade.time)
-        return self._taker_limit(order, trade.time)
+            return self._start_market(order, now)
+        return self._taker_limit(order, now)
 
     def _stop_hit(self, order: Order, price: Decimal) -> bool:
         if order.trailing_delta is not None:

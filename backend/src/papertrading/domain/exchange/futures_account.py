@@ -20,6 +20,7 @@ from papertrading.domain.errors import (
     unknown_symbol_error,
 )
 from papertrading.domain.exchange.brackets import BracketBook, BracketTable
+from papertrading.domain.exchange.events import Event
 from papertrading.domain.exchange.fees import FeeSchedule
 from papertrading.domain.exchange.futures import (
     FuturesPosition,
@@ -102,6 +103,15 @@ class PositionView:
     margin: Decimal
 
 
+@dataclass(frozen=True, slots=True)
+class FuturesPreview:
+    """What an opening order would leave: the leverage (gross notional at the marks over the
+    equity; infinite when the equity is not positive) and the liquidation price of its leg."""
+
+    leverage: Decimal
+    liquidation_price: Decimal | None
+
+
 def _check_positive(value: Decimal, name: str) -> None:
     if value <= _ZERO:
         raise shape_error(name, f"{name} must be greater than 0")
@@ -176,10 +186,13 @@ class FuturesAccount:
         self._margin: dict[str, MarginMode] = {}
         self._position_mode = position_mode
         self._trigger = trigger_price_type
+        self._triggers: dict[str, str] = {}
         self._legs: dict[tuple[str, PositionSide], _Leg] = {}
+        self._marks: dict[str, Decimal] = {}  # the latest mark per symbol the account has seen
         self._orders: dict[int, Order] = {}
         self._open: dict[int, Order] = {}
         self._locks: dict[int, Decimal] = {}
+        self._fired: set[int] = set()
         self._fills: list[Fill] = []
         self._ledger: list[LedgerRow] = []
         self._liquidations: list[Liquidation] = []
@@ -201,9 +214,16 @@ class FuturesAccount:
     def position_mode(self) -> PositionMode:
         return self._position_mode
 
-    @property
-    def trigger_price_type(self) -> str:
-        return self._trigger
+    def trigger_price_type(self, symbol: str) -> str:
+        """The trigger of new stop orders on `symbol`: LAST unless the account chose MARK."""
+        return self._triggers.get(symbol, self._trigger)
+
+    def set_trigger_price_type(self, symbol: str, trigger: str) -> None:
+        """Applies to the stops placed from now on; a stop keeps the trigger it was placed with."""
+        if trigger not in _TRIGGERS:
+            raise shape_error("trigger_price_type", "trigger_price_type must be LAST or MARK")
+        self._info(symbol)
+        self._triggers[symbol] = trigger
 
     @property
     def bad_debt(self) -> Decimal:
@@ -271,17 +291,61 @@ class FuturesAccount:
                 total += unrealised_pnl(self._as_position(leg), mark)
         return total
 
+    def record_mark(self, symbol: str, mark: Decimal) -> None:
+        """The latest mark of `symbol`: the cross legs of every symbol are valued at these."""
+        self._info(symbol)
+        self._marks[symbol] = mark
+
+    def marks(self) -> dict[str, Decimal]:
+        return dict(self._marks)
+
+    def held_symbols(self) -> list[str]:
+        return sorted({leg.symbol for leg in self.legs()})
+
+    def _cross_balance(self) -> Decimal:
+        """The cross wallet balance: the wallet less the margin locked in isolated legs."""
+        isolated = sum(
+            (
+                leg.margin
+                for leg in self.legs()
+                if self.margin_mode(leg.symbol) is MarginMode.ISOLATED
+            ),
+            _ZERO,
+        )
+        return self._wallet.balance(self._quote).total - isolated
+
+    def _cross_other(self, symbol: str) -> tuple[Decimal, Decimal]:
+        """TMM1 and UPNL1: the maintenance margin and unrealised P&L of the cross legs of the
+        symbols other than `symbol`, at their latest marks (their entry price when unseen)."""
+        tmm = _ZERO
+        upnl = _ZERO
+        for leg in self.legs():
+            if leg.symbol == symbol or self.margin_mode(leg.symbol) is not MarginMode.CROSS:
+                continue
+            mark = self._marks.get(leg.symbol, leg.entry)
+            tmm += maintenance_margin(self.table(leg.symbol), notional(leg.size, mark))
+            upnl += unrealised_pnl(self._as_position(leg), mark)
+        return tmm, upnl
+
     def views(self, symbol: str, mark: Decimal) -> list[PositionView]:
         table = self.table(symbol)
         legs = self.legs(symbol)
         positions = [self._as_position(leg) for leg in legs]
         isolated = self.margin_mode(symbol) is MarginMode.ISOLATED
-        balance = self._wallet.balance(self._quote).total
-        upnl_all = sum((unrealised_pnl(p, mark) for p in positions), _ZERO)
-        mm_all = sum((maintenance_margin(table, notional(p.size, mark)) for p in positions), _ZERO)
-        cross_lp = (
-            None if isolated else liquidation_price(table, positions, balance, MarginMode.CROSS)
-        )
+        if not isolated and positions:
+            other_tmm, other_upnl = self._cross_other(symbol)
+            own_mm = sum(
+                (maintenance_margin(table, notional(p.size, mark)) for p in positions), _ZERO
+            )
+            own_upnl = sum((unrealised_pnl(p, mark) for p in positions), _ZERO)
+            balance = self._cross_balance()
+            cross_lp = liquidation_price(
+                table, positions, balance, MarginMode.CROSS, other_tmm, other_upnl
+            )
+            cross_ratio = margin_ratio(other_tmm + own_mm, balance + other_upnl + own_upnl)
+        else:
+            cross_lp = None
+            cross_ratio = _ZERO
         views: list[PositionView] = []
         for leg, position in zip(legs, positions, strict=True):
             upnl = unrealised_pnl(position, mark)
@@ -291,7 +355,7 @@ class FuturesAccount:
                 ratio = margin_ratio(mm, leg.margin + upnl)
             else:
                 lp = cross_lp
-                ratio = margin_ratio(mm_all, balance + upnl_all)
+                ratio = cross_ratio
             views.append(
                 PositionView(
                     symbol=symbol,
@@ -424,7 +488,7 @@ class FuturesAccount:
             source_id=req.source_id,
             reduce_only=req.reduce_only,
             position_side=side.value,
-            trigger_price_type=self._trigger,
+            trigger_price_type=self.trigger_price_type(req.symbol),
         )
         self._next_order_id += 1
         self._orders[order_id] = order
@@ -432,6 +496,47 @@ class FuturesAccount:
         if lock > _ZERO:
             self._locks[order_id] = lock
         return order
+
+    def preview_open(
+        self, req: OrderRequest, ref_price: Decimal, marks: Mapping[str, Decimal]
+    ) -> FuturesPreview | None:
+        """The leverage and liquidation price an opening order would leave, at its fill price and
+        the marks given (the order's symbol at `ref_price`). None for an order that only reduces
+        the position. The leg is one-way or the order's own side; the other sides are not
+        previewed."""
+        side = self._leg_side(req.symbol, req.position_side)
+        leg = self._leg(req.symbol, side)
+        quantity = req.quantity if req.quantity is not None else _ZERO
+        reducing = _reducing_part(leg.size, req.side, quantity)
+        opening = quantity - reducing
+        if opening <= _ZERO:
+            return None
+        price = _margin_price(req, ref_price)
+        post_size = leg.size + _sign(req.side) * quantity
+        if leg.size == _ZERO or reducing > _ZERO:
+            post_entry = price
+        else:
+            post_entry = (abs(leg.size) * leg.entry + opening * price) / (abs(leg.size) + opening)
+        isolated = self.margin_mode(req.symbol) is MarginMode.ISOLATED
+        need = initial_margin(opening * price, self.leverage(req.symbol))
+        margin = need if reducing > _ZERO else leg.margin + need
+        balance = margin if isolated else self._wallet.balance(self._quote).total
+        mode = MarginMode.ISOLATED if isolated else MarginMode.CROSS
+        after = FuturesPosition(
+            req.symbol,
+            PositionSide.LONG if post_size > _ZERO else PositionSide.SHORT,
+            post_size,
+            post_entry,
+            margin if isolated else _ZERO,
+        )
+        lp = liquidation_price(self.table(req.symbol), [after], balance, mode)
+        gross = abs(post_size) * ref_price
+        for other in self.legs():
+            if other.symbol != req.symbol and other.size != _ZERO:
+                gross += abs(other.size) * marks.get(other.symbol, other.entry)
+        equity = self.equity(marks)
+        leverage = gross / equity if equity > _ZERO else Decimal("Infinity")
+        return FuturesPreview(leverage, lp)
 
     def place_oco(
         self, above: OrderRequest, below: OrderRequest, ref_price: Decimal, now: int
@@ -450,6 +555,14 @@ class FuturesAccount:
 
     def mark_triggered(self, order_id: int, now: int) -> None:
         self._require_open(order_id)
+        self._fired.add(order_id)
+
+    def triggered_ids(self) -> frozenset[int]:
+        """The open stop orders that already fired; the matcher must not fire them again."""
+        return frozenset(i for i in self._fired if i in self._open)
+
+    def drain_events(self) -> list[Event]:
+        return []
 
     def _require_open(self, order_id: int) -> Order:
         order = self._orders.get(order_id)
@@ -670,6 +783,12 @@ class FuturesAccount:
         """The margin locked in the quote asset, the only asset futures locks (spot's shape)."""
         return {self._quote: self._wallet.balance(self._quote).locked}
 
+    def liquidation_candidates(
+        self, symbol: str, mark_high: Decimal, mark_low: Decimal
+    ) -> list[PositionSide]:
+        """The legs that check_liquidation would close on this mark range (no change made)."""
+        return [leg.side for leg, _ in self._triggered(symbol, mark_high, mark_low)]
+
     def check_liquidation(
         self, symbol: str, mark_high: Decimal, mark_low: Decimal, now: int
     ) -> list[Liquidation]:
@@ -703,8 +822,9 @@ class FuturesAccount:
                     hits.append((leg, lp))
             return hits
         positions = [self._as_position(leg) for leg in legs]
+        other_tmm, other_upnl = self._cross_other(symbol)
         lp = liquidation_price(
-            table, positions, self._wallet.balance(self._quote).total, MarginMode.CROSS
+            table, positions, self._cross_balance(), MarginMode.CROSS, other_tmm, other_upnl
         )
         if lp is None:
             return []

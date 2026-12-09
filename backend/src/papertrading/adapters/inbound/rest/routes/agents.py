@@ -61,6 +61,7 @@ class StartAgentIn(Body):
     min_run_hours: int | None = None
     max_starts_per_day: int | None = None
     max_children: int | None = None
+    market: str = "spot"  # F25: spot, or futures (funded from the futures wallet)
 
 
 class StopAgentIn(Body):
@@ -362,6 +363,7 @@ async def start_agent(api: ApiDep, body: StartAgentIn) -> AgentOut:
         min_run_hours=body.min_run_hours,
         max_starts_per_day=body.max_starts_per_day,
         max_children=body.max_children,
+        market=body.market,
         instructions=body.instructions,
         limits=body.limits,
         take_profit_pct=parse_decimal("take_profit_pct", body.take_profit_pct),
@@ -527,6 +529,16 @@ async def agent_fills(
 @router.post("/agents/{agent_id}/stop", response_model=StopOut, summary="Stop a session")
 async def stop_agent(api: ApiDep, agent_id: str, body: StopAgentIn) -> StopOut:
     return _stop_out(await _agents(api).stop(agent_id, body.close))
+
+
+@router.post(
+    "/agents/{agent_id}/futures/close",
+    response_model=StopOut,
+    dependencies=[Depends(require_admin)],
+    summary="Close a stopped futures session's leftover positions at market (admin, person only)",
+)
+async def close_agent_futures(api: ApiDep, agent_id: str) -> StopOut:
+    return _stop_out(await _agents(api).close_futures(agent_id))
 
 
 @router.post("/agents/{agent_id}/pause", response_model=AgentOut, summary="Pause a session")

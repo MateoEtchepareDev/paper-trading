@@ -17,10 +17,21 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from decimal import Decimal
 
-from papertrading.application.ports import MarketStream, StreamEvent, StreamState, StreamStatus
+from papertrading.application.ports import (
+    MarketStream,
+    MarkUpdate,
+    StreamEvent,
+    StreamState,
+    StreamStatus,
+)
 from papertrading.domain.exchange.account import Account
 from papertrading.domain.exchange.book import OrderBook, PublicTrade
-from papertrading.domain.exchange.book_matcher import BookMatcher, BookSettings, MatcherState
+from papertrading.domain.exchange.book_matcher import (
+    BookMatcher,
+    BookSettings,
+    MatcherState,
+    MatchingAccount,
+)
 from papertrading.domain.exchange.events import Event
 from papertrading.domain.exchange.symbols import SymbolInfo
 from papertrading.domain.models import Fill, Order, OrderRequest
@@ -35,7 +46,7 @@ def _wall_clock_ms() -> int:
 
 @dataclass(slots=True)
 class _Attached:
-    account: Account
+    account: MatchingAccount
     matcher: BookMatcher
     on_change: Callable[[], None] | None
 
@@ -80,7 +91,7 @@ class LiveMatchingService:
         self._trade_hooks.append(callback)
 
     def attach(
-        self, key: str, account: Account, on_change: Callable[[], None] | None = None
+        self, key: str, account: MatchingAccount, on_change: Callable[[], None] | None = None
     ) -> None:
         """Give an account its own matcher on this stream. Events reach it after the paper one."""
         if key in self._runs:
@@ -218,6 +229,15 @@ class LiveMatchingService:
         else:
             self._watchers.pop(symbol, None)
         await self._release_if_idle(symbol)
+
+    def on_mark(self, update: MarkUpdate, now: int) -> None:
+        """A futures mark price (F25): every matcher sees it, and the MARK stops fire on it. The
+        change callbacks run only when a stop filled, so a quiet mark stream saves nothing."""
+        fills = self._matcher.on_mark(update.symbol, update.mark, now)
+        for attached in self._runs.values():
+            fills += attached.matcher.on_mark(update.symbol, update.mark, now)
+        if fills:
+            self._changed()
 
     async def handle(self, event: StreamEvent) -> list[Fill]:
         if isinstance(event, StreamStatus):

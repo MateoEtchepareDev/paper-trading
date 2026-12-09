@@ -11,6 +11,7 @@ from typing import Any
 from mcp.server.fastmcp import FastMCP
 from mcp.types import CallToolResult
 
+from papertrading.adapters.inbound.mcp import futures_tools as futures
 from papertrading.adapters.inbound.mcp.formatters import iso_time
 from papertrading.adapters.inbound.mcp.tools import (
     ToolFailure,
@@ -18,9 +19,10 @@ from papertrading.adapters.inbound.mcp.tools import (
     reports_failures,
     tool_errors,
 )
+from papertrading.application.futures_matching import FuturesLive
 from papertrading.application.parsing import parse_member, parse_optional
 from papertrading.application.ports import LedgerRow, Ticker
-from papertrading.application.trading import PlaceArgs, PositionRow, Trading
+from papertrading.application.trading import QUOTE_ASSETS, PlaceArgs, PositionRow, Trading
 from papertrading.application.wallets import WalletService
 from papertrading.domain.errors import fmt_decimal, shape_error
 from papertrading.domain.exchange.wallet import WalletKind
@@ -191,10 +193,27 @@ def _position_line(row: PositionRow) -> str:
     )
 
 
+def _upper(symbol: str | None) -> str | None:
+    return None if symbol is None else symbol.upper()
+
+
+def _base_of(symbol: str) -> str:
+    for quote in QUOTE_ASSETS:
+        if symbol.endswith(quote):
+            return symbol[: -len(quote)]
+    return symbol
+
+
 class TradingTools:
-    def __init__(self, trading: Trading, wallets: WalletService) -> None:
+    def __init__(
+        self,
+        trading: Trading,
+        wallets: WalletService,
+        live_futures: FuturesLive | None = None,
+    ) -> None:
         self._trading = trading
         self._wallets = wallets
+        self._futures = live_futures
 
     def register(self, server: FastMCP) -> None:
         server.add_tool(
@@ -225,12 +244,6 @@ class TradingTools:
             name="get_orders",
             description="status: open, history (closed orders and paused-matching events) or "
             "trades (fills). Filter by symbol. Newest first, paged by limit and offset.",
-        )
-        server.add_tool(
-            self.get_positions,
-            name="get_positions",
-            description="Each asset held: quantity, average cost, last price, value in USDT, "
-            "unrealised and realised P&L, and a total.",
         )
         server.add_tool(
             self.get_wallet,
@@ -313,8 +326,30 @@ class TradingTools:
         trailing_bips: int | None = None,
         tif: str | None = None,
         agent_id: str | None = None,
+        market: str = "spot",
+        reduce_only: bool = False,
+        position_side: str = "BOTH",
     ) -> CallToolResult:
         with tool_errors():
+            if futures.check_market(market) == "futures":
+                if quote is not None or percent is not None or take_profit is not None:
+                    raise shape_error("quote", "futures orders take quantity, price and stop")
+                futures.refuse_agent(agent_id)
+                request = futures.build_request(
+                    symbol,
+                    side,
+                    type,
+                    _dec("quantity", quantity),
+                    _dec("price", price),
+                    _dec("stop", stop),
+                    tif,
+                    reduce_only,
+                    position_side,
+                )
+                order = await futures.service(self._futures).place(futures.FUTURES_OWNER, request)
+                return _text(futures.order_text(order), order_dict(order, None))
+            if reduce_only or position_side != "BOTH":
+                raise shape_error("reduce_only", "reduce_only and position_side are futures only")
             args = PlaceArgs(
                 symbol=symbol.upper(),
                 side=parse_member(Side, "side", side),
@@ -340,8 +375,17 @@ class TradingTools:
         order_id: int | None = None,
         all: bool = False,
         agent_id: str | None = None,
+        market: str = "spot",
     ) -> CallToolResult:
         with tool_errors():
+            if futures.check_market(market) == "futures":
+                futures.refuse_agent(agent_id)
+                if order_id is None:
+                    raise shape_error("order_id", "futures: give order_id")
+                canceled = await futures.service(self._futures).cancel(
+                    futures.FUTURES_OWNER, order_id
+                )
+                return _text(f"canceled {futures.order_text(canceled)}", {"canceled": [order_id]})
             if order_id is not None:
                 result = await self._trading.cancel(order_id, agent_id)
             elif all:
@@ -365,8 +409,20 @@ class TradingTools:
         limit: int = 20,
         offset: int = 0,
         agent_id: str | None = None,
+        market: str = "spot",
     ) -> CallToolResult:
         with tool_errors():
+            if futures.check_market(market) == "futures":
+                if status not in ("open", "history"):
+                    raise shape_error("status", "futures orders: status open or history")
+                listed = futures.open_or_closed(
+                    futures.service(self._futures),
+                    status,
+                    None if symbol is None else symbol.upper(),
+                )
+                lines = [futures.order_text(o) for o in listed[:PAGE_MAX]]
+                text = "\n".join(lines) or f"no {status} futures orders"
+                return _text(text, {"orders": len(listed)})
             if status not in ORDER_STATUSES:
                 raise ToolFailure(shape_error("status", "status: open, history or trades").info)
             size = max(1, min(limit, PAGE_MAX))
@@ -388,10 +444,12 @@ class TradingTools:
             structured = {"orders": [order_dict(o, None) for o in orders]}
             return _text("\n".join(lines) or f"no {status} orders", structured)
 
-    @reports_failures
-    async def get_positions(self) -> CallToolResult:
+    async def spot_positions(self, symbol: str | None = None) -> CallToolResult:
+        """The spot assets held (the symbol's base asset when given), with value and P&L."""
         with tool_errors():
             rows = await self._trading.positions()
+        if symbol is not None:
+            rows = [r for r in rows if _base_of(symbol) == r.asset]
         if not rows:
             return _text("no positions", {"positions": []})
         lines = [_position_line(r) for r in rows]

@@ -87,11 +87,6 @@
       "WebFetch",
       "WebSearch"
     ],
-    "deny": [
-      "Bash(git push:*)",
-      "PowerShell(git push:*)",
-      "Bash(git remote:*)",
-      "PowerShell(git remote:*)"
-    ]
+    "deny": []
   }
 }

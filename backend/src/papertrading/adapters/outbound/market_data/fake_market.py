@@ -11,7 +11,13 @@ from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from decimal import Decimal
 from typing import Any
 
-from papertrading.application.ports import StreamEvent, StreamState, StreamStatus, Ticker
+from papertrading.application.ports import (
+    MarkUpdate,
+    StreamEvent,
+    StreamState,
+    StreamStatus,
+    Ticker,
+)
 from papertrading.domain.engine.settings import FundingPoint
 from papertrading.domain.errors import unknown_symbol_error
 from papertrading.domain.exchange.book import OrderBook, PublicTrade
@@ -282,3 +288,24 @@ class FakeFutures:
             first = -(-start // FUNDING_EVERY_MS) * FUNDING_EVERY_MS
             return [FundingPoint(t, FAKE_FUNDING_RATE) for t in range(first, end, FUNDING_EVERY_MS)]
         return [p for p in self._funding.get(symbol, ()) if start <= p.time < end]
+
+
+class FakeMarkStream:
+    """F25 offline live mark stream: the scripted updates in order, then the stream ends."""
+
+    def __init__(self, script: Sequence[MarkUpdate]) -> None:
+        self._script = list(script)
+        self.subscribed: list[str] = []
+
+    async def subscribe(self, symbol: str) -> None:
+        self.subscribed.append(symbol)
+
+    async def unsubscribe(self, symbol: str) -> None:
+        self.subscribed = [s for s in self.subscribed if s != symbol]
+
+    async def updates(self) -> AsyncIterator[MarkUpdate]:
+        for update in self._script:
+            yield update
+
+    async def close(self) -> None:
+        return None

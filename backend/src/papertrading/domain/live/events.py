@@ -44,6 +44,9 @@ class EventKind(StrEnum):
     AGENT_DRIVER_SILENT = "agent_driver_silent"
     AGENT_LIMITS = "agent_limits"
     AGENT_DECISION = "agent_decision"
+    LIQUIDATION = "liquidation"
+    FUNDING = "funding"
+    MARGIN_CALL = "margin_call"
 
 
 class Severity(StrEnum):
@@ -78,6 +81,9 @@ DEFAULT_SEVERITY: dict[EventKind, Severity] = {
     EventKind.AGENT_DRIVER_SILENT: Severity.WARNING,
     EventKind.AGENT_LIMITS: Severity.INFO,
     EventKind.AGENT_DECISION: Severity.INFO,
+    EventKind.LIQUIDATION: Severity.CRITICAL,
+    EventKind.FUNDING: Severity.INFO,
+    EventKind.MARGIN_CALL: Severity.WARNING,
 }
 
 RULE_KINDS: frozenset[str] = frozenset({*(k.value for k in EventKind), LIVE_FILL})
@@ -87,6 +93,8 @@ DEFAULT_NOTIFY_KINDS: frozenset[str] = frozenset(
         EventKind.RUN_FAILED.value,
         EventKind.GAP.value,
         EventKind.PRICE_ALERT.value,
+        EventKind.LIQUIDATION.value,
+        EventKind.MARGIN_CALL.value,
         LIVE_FILL,
     }
 )

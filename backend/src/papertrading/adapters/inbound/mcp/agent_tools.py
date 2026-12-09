@@ -281,6 +281,7 @@ class AgentTools:
         min_run_hours: int | None = None,
         max_starts_per_day: int | None = None,
         max_children: int | None = None,
+        market: str = "spot",
     ) -> CallToolResult:
         with tool_errors():
             take, below, above = _stops(stops)
@@ -288,6 +289,7 @@ class AgentTools:
                 symbols=symbols,
                 quote=_decimal("quote", quote),
                 timeframe=timeframe,
+                market=market,
                 instructions=instructions,
                 limits=limits,
                 take_profit_pct=take,

@@ -6,11 +6,12 @@ from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import asdict
 from decimal import Decimal
-from typing import Any
+from typing import Any, Protocol
 
 from mcp.server.fastmcp import FastMCP
 from mcp.types import CallToolResult, TextContent
 
+from papertrading.adapters.inbound.mcp import futures_tools as live_futures
 from papertrading.adapters.inbound.mcp.formatters import (
     PAGE_SIZE,
     backtest_summary,
@@ -33,6 +34,7 @@ from papertrading.adapters.inbound.mcp.formatters import (
     validation_rejected,
 )
 from papertrading.application.futures_backtest import run_futures_report
+from papertrading.application.futures_matching import FuturesLive
 from papertrading.application.futures_settings import (
     FuturesDefaults,
     FuturesSettingsService,
@@ -210,6 +212,12 @@ def _compare_dict(record: RunRecord) -> dict[str, Any]:
     }
 
 
+class PositionSource(Protocol):
+    """The spot paper positions the merged get_positions tool reads (TradingTools)."""
+
+    async def spot_positions(self, symbol: str | None = None) -> CallToolResult: ...
+
+
 class BacktestTools:
     def __init__(
         self,
@@ -223,7 +231,11 @@ class BacktestTools:
         strategies: StrategyService,
         guard: GuardService | None = None,
         futures: FuturesSettingsService | None = None,
+        live_futures: FuturesLive | None = None,
+        positions: PositionSource | None = None,
     ) -> None:
+        self._live_futures = live_futures
+        self._positions = positions
         self._guide = guide
         self._market = market
         self._validate = validate
@@ -296,8 +308,9 @@ class BacktestTools:
         server.add_tool(
             self.get_positions,
             name="get_positions",
-            description="Futures settings used by a run (run_id), with its final positions, "
-            "liquidations and funding. Without run_id, the saved settings of symbol.",
+            description="Give exactly one of: run_id (a backtest's futures positions, settings "
+            "and funding) or market (spot: each asset held with value and P&L; futures: open "
+            "live positions). symbol filters the rows.",
         )
         server.add_tool(
             self.get_run,
@@ -564,11 +577,22 @@ class BacktestTools:
         leverage: int,
         margin_mode: str = "ISOLATED",
         position_mode: str = "ONE_WAY",
-        trigger_price_type: str = "LAST",
+        trigger_price_type: str | None = None,
+        live: bool = False,
     ) -> CallToolResult:
         with tool_errors():
+            if live:
+                text = live_futures.set_live_mode(
+                    live_futures.service(self._live_futures),
+                    symbol.upper(),
+                    leverage,
+                    margin_mode,
+                    position_mode,
+                    trigger_price_type,
+                )
+                return _text(text, {"symbol": symbol.upper(), "leverage": leverage})
             saved = self._futures_service().save(
-                symbol, leverage, margin_mode, position_mode, trigger_price_type
+                symbol, leverage, margin_mode, position_mode, trigger_price_type or "LAST"
             )
         text = (
             f"{symbol} futures: {saved.leverage}x {saved.margin_mode.lower()}, "
@@ -579,18 +603,27 @@ class BacktestTools:
 
     @reports_failures
     async def get_positions(
-        self, run_id: str | None = None, symbol: str | None = None
+        self,
+        run_id: str | None = None,
+        market: str | None = None,
+        symbol: str | None = None,
     ) -> CallToolResult:
         with tool_errors():
+            if (run_id is None) == (market is None):
+                raise shape_error("market", "give exactly one of run_id or market")
             if run_id is not None:
                 record = await self._registry.find(run_id)
                 if record is None:
                     raise run_not_found(run_id)
                 return _text(futures_text(record), run_futures_report(record))
-            if symbol is None:
-                raise invalid_request("symbol", "give run_id, or symbol for the saved settings")
-            saved = self._futures_service().defaults(symbol)
-            return _text(f"{symbol} saved futures settings", saved.as_dict())
+            if live_futures.check_market(market or "") == "futures":
+                text = live_futures.positions_text(
+                    live_futures.service(self._live_futures), symbol and symbol.upper()
+                )
+                return _text(text, {"market": "futures"})
+            if self._positions is None:
+                raise shape_error("market", "live paper positions are not available")
+            return await self._positions.spot_positions(symbol and symbol.upper())
 
     @reports_failures
     async def get_run(

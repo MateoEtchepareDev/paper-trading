@@ -386,8 +386,9 @@ async def test_wallet_transfer_rules(tmp_path: Path) -> None:
 
 async def test_top_up_and_reset_are_not_mcp_tools(tmp_path: Path) -> None:
     book, _, trading, wallets = await start(tmp_path / "db.sqlite", Clock(1000))
+    trading_tools = TradingTools(trading, wallets)
     server = build_mcp_server(
-        base_tools(tmp_path / "bt.sqlite"), None, TradingTools(trading, wallets)
+        base_tools(tmp_path / "bt.sqlite", trading_tools), None, trading_tools
     )
     from mcp.shared.memory import create_connected_server_and_client_session
 
@@ -453,8 +454,9 @@ def _lines_ok(name: str, text: str) -> None:
 
 async def test_mcp_outputs_stay_within_15_lines_and_1500_chars(tmp_path: Path) -> None:
     book, _store, trading, wallets = await start(tmp_path / "db.sqlite", Clock(1000))
+    trading_tools = TradingTools(trading, wallets)
     server = build_mcp_server(
-        base_tools(tmp_path / "bt.sqlite"), None, TradingTools(trading, wallets)
+        base_tools(tmp_path / "bt.sqlite", trading_tools), None, trading_tools
     )
     levels = [(str(100 + i), "1") for i in range(6)]
     bids = [(str(99 - i), "1") for i in range(6)]
@@ -485,7 +487,7 @@ async def test_mcp_outputs_stay_within_15_lines_and_1500_chars(tmp_path: Path) -
         "get_orders history", text_of(await call(server, "get_orders", {"status": "history"}))
     )
     _lines_ok("get_orders trades", text_of(await call(server, "get_orders", {"status": "trades"})))
-    _lines_ok("get_positions", text_of(await call(server, "get_positions", {})))
+    _lines_ok("get_positions", text_of(await call(server, "get_positions", {"market": "spot"})))
     _lines_ok("get_wallet", text_of(await call(server, "get_wallet", {"wallet": "spot"})))
     _lines_ok("get_market", text_of(await call(server, "get_market", {"symbol": SYMBOL})))
     await book.close()
@@ -538,3 +540,32 @@ async def test_a_restart_keeps_a_partial_fill_and_an_open_trailing_stop(tmp_path
     assert reopened.account.order(limit.order_id).status is OrderStatus.FILLED
     assert_money(reopened, store2)
     await reopened.close()
+
+
+async def test_get_positions_is_one_tool_answering_spot_and_backtests(tmp_path: Path) -> None:
+    # Hand values: the test account starts with 2 BTC, so the spot answer lists that asset, the
+    # symbol filter keeps BTCUSDT's base asset, and ETHUSDT (no ETH held) gets "no positions".
+    book, _store, trading, wallets = await start(tmp_path / "db.sqlite", Clock(1000))
+    trading_tools = TradingTools(trading, wallets)
+    server = build_mcp_server(
+        base_tools(tmp_path / "bt.sqlite", trading_tools), None, trading_tools
+    )
+    from mcp.shared.memory import create_connected_server_and_client_session
+
+    async with create_connected_server_and_client_session(server) as client:
+        listed = await client.list_tools()
+    spot = await call(server, "get_positions", {"market": "spot"})
+    btc = await call(server, "get_positions", {"market": "spot", "symbol": "BTCUSDT"})
+    eth = await call(server, "get_positions", {"market": "spot", "symbol": "ETHUSDT"})
+    both = await call(server, "get_positions", {"market": "spot", "run_id": "no-such-run"})
+    neither = await call(server, "get_positions", {})
+    await book.close()
+
+    assert [t.name for t in listed.tools].count("get_positions") == 1
+    assert spot.isError is False
+    assert text_of(spot).startswith("BTC 2 qty")
+    assert btc.isError is False
+    assert text_of(btc).startswith("BTC 2 qty")
+    assert text_of(eth) == "no positions"
+    assert both.isError is True
+    assert neither.isError is True

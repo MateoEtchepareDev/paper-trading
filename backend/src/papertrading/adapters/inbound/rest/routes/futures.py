@@ -7,8 +7,9 @@ from typing import Any
 from fastapi import APIRouter, Depends
 
 from papertrading.adapters.inbound.rest.context import ApiContext, ApiDep
-from papertrading.adapters.inbound.rest.schemas import FuturesSettingIn
+from papertrading.adapters.inbound.rest.schemas import FuturesLiveIn, FuturesSettingIn
 from papertrading.adapters.inbound.rest.security import require_admin
+from papertrading.application import futures_requests as live_futures
 from papertrading.application.futures_backtest import run_futures_report
 from papertrading.application.futures_settings import FuturesSettingsService
 from papertrading.application.runs import run_not_found
@@ -45,6 +46,22 @@ def put_futures_settings(symbol: str, body: FuturesSettingIn, api: ApiDep) -> di
         symbol, body.leverage, body.margin_mode, body.position_mode, body.trigger_price_type
     )
     return saved.as_dict()
+
+
+@router.put(
+    "/futures/live/{symbol}",
+    summary="Live futures settings of a symbol: leverage, margin and position mode, trigger",
+)
+async def put_live_futures(symbol: str, body: FuturesLiveIn, api: ApiDep) -> dict[str, Any]:
+    live = live_futures.service(api.services.futures)
+    return live_futures.apply_live_mode(
+        live,
+        symbol.upper(),
+        body.leverage,
+        body.margin_mode,
+        body.position_mode,
+        body.trigger_price_type,
+    )
 
 
 @router.get(

@@ -115,6 +115,7 @@ def _config_json(config: AgentConfig) -> str:
             "allowed": [_allowed_json(a) for a in config.allowed],
             "supervisor": config.supervisor.describe(),
             "rebalance": None if config.rebalance is None else dict(config.rebalance),
+            "market": config.market,
         }
     )
 
@@ -185,6 +186,7 @@ def _config_from(raw: Mapping[str, Any]) -> AgentConfig:
         allowed=tuple(_allowed_from(a) for a in raw.get("allowed", [])),
         supervisor=_supervisor_from(raw.get("supervisor")),
         rebalance=raw.get("rebalance"),
+        market=str(raw.get("market", "spot")),
     )
 
 

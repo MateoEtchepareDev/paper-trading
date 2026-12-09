@@ -31,6 +31,7 @@ class StartLiveIn(Body):
     take_profit_pct: str | None = None
     stop_below: str | None = None
     stop_above: str | None = None
+    market: str = "spot"  # F25: spot, or futures (live USDⓈ-M, virtual money)
 
 
 class StopLiveIn(Body):
@@ -218,6 +219,7 @@ async def start_live(api: ApiDep, body: StartLiveIn) -> LiveRunOut:
         base=_decimal_or_none("base", body.base),
         params=body.params,
         seed=body.seed,
+        market=body.market,
         stops=RiskStops(
             stop_loss_pct=_decimal_or_none("stop_loss_pct", body.stop_loss_pct),
             take_profit_pct=_decimal_or_none("take_profit_pct", body.take_profit_pct),

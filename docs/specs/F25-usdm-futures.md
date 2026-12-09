@@ -1,6 +1,6 @@
 # F25 USDⓈ-M futures
 
-Status: in progress (phase B). Requirements: R17, R21 ([exchange-parity.md](../exchange-parity.md) "Rules copied from Binance", "Data needed"; [design.md](../design.md) U21). Depends on F04 (exchange model), F06 (candle matcher), F10, F13 to F16 (live), F19 and F20 (web).
+Status: in progress (phase C). Requirements: R17, R21 ([exchange-parity.md](../exchange-parity.md) "Rules copied from Binance", "Data needed"; [design.md](../design.md) U21). Depends on F04 (exchange model), F06 (candle matcher), F10, F13 to F16 (live), F19 and F20 (web).
 
 ## Goal
 
@@ -150,7 +150,69 @@ Sources: [Leverage and Margin of USDⓈ-M Futures](https://www.binance.com/en/su
     - Lead fix: `apply_funding_by_leg`, and the engine totals each leg's flow.
 - Phase A gates: 2,112 backend tests; ruff and pyright clean.
 - Not verified against Binance: in hedge cross mode, the whole account is liquidated when the net side reaches LP; an over-close of a hedge leg. Left as known limits.
-- Phase B (live) next.
+- Phase B part 1 built:
+  - `application/futures_live.py` (`LiveFutures`: one account per owner, rebuilt by replaying its command journal, migration 15);
+  - `funding_clock.py`, and the `ccxt_mark.py` mark-price stream;
+  - events `liquidation` (critical), `funding` and `margin_call` (warning).
+  - Tests:
+    - open, partial close and close by hand (970.02);
+    - a 20x isolated liquidation at 47,690.76 (the same as phase A), with a margin call at ratio 0.954;
+    - funding at 08:00 (5.00) and 16:00 (10.20);
+    - ledgers reconcile;
+    - a restart keeps everything, and funding missed while down is charged once.
+  - 2,122 tests pass.
+  - Funding uses the rate and mark from the last update before the funding time.
+- Phase B part 2 built:
+  - `futures_matching.py` (book fills through `BookMatcher`, with MARK-triggered stops);
+  - futures-wallet reserves and returns;
+  - the B3 limits policy (`max_leverage`, `max_liquidation_distance_pct`);
+  - start and recover in the lifespan, run once;
+  - MCP futures orders.
+  - 2,136 tests pass. The hand numbers include a 3-level market walk (notional 25,006, fees 25.006) and a liquidation distance refused at 9.64% against 19.68%.
+  - Found a bug that predates F25: two MCP tools were named `get_positions`, so the spot paper one was never exposed.
+- Phase B part 3 built:
+  - REST futures orders and positions, and `PUT /api/futures/live/{symbol}`;
+  - the live MARK trigger per symbol;
+  - **one MCP `get_positions`** (`run_id`, or `market` + `symbol`), fixing the shadowed spot tool;
+  - trailing peaks journaled and restored after a restart;
+  - `application/futures_requests.py`, shared by MCP and REST.
+  - 2,144 tests pass.
+- Phase B part 4 built:
+  - agent sessions with `market="futures"`: funded from the futures wallet, orders routed to `FuturesLive`, the B3 facts (resulting leverage, liquidation distance) checked through `check_order`, and positions in the briefing;
+  - live runs on futures (shorts, `reduce_only`, `ctx.position`).
+  - 2,151 tests pass, checked from the repo root.
+  - Deviations:
+    - futures sessions skip the spot notional caps, which leverage and liquidation distance replace;
+    - OCO is refused on futures;
+    - in hedge mode, only the opened leg is previewed;
+    - a stop with `close=false` keeps the margin with the owner.
+  - Gaps the tester is probing:
+    - own futures fills don't wake a session;
+    - live futures runs use the candle close as the mark;
+    - MCP and REST can't start a futures session or run.
+- Phase B tester: 15 tests, by hand.
+  - Checked:
+    - money across manual trading, a run and transfers (9,900 = 10,000 − 100 + 200);
+    - an isolated liquidation on one symbol leaves a cross position on another untouched, and margin call and liquidation fire once each;
+    - hedge funding at two times (net −2.5, then −5.2), charged once across a restart;
+    - B3 boundaries (both inclusive), and reduce orders are never refused;
+    - a restart mid-everything: no double liquidation or funding.
+  - **Bug:** cross liquidation and the cross margin ratio ignored other symbols' cross legs.
+    - Example: 10,000 USDT with BTC long 1 at 50,000 and ETH long 10 at 2,000, both cross 10x. Binance's form gives (10,000 − 80 − 50,000) / (0.004 − 1) = **40,240.96**; the app gave 40,160.64 and did not liquidate at 40,200. The lead re-checked this by hand.
+  - Gaps confirmed:
+    - own futures fills don't wake a session;
+    - MCP and REST can't start futures;
+    - the run view shows the candle close as its mark (liquidation itself uses the real mark);
+    - the person could not close an agent's leftover positions after `stop(close=false)`.
+  - All five fixed:
+    - **cross liquidation** uses WB = the cross wallet without isolated margin, and TMM1 and UPNL1 of the other cross legs at their own marks (the account keeps a mark per symbol); the repro gives 40,240.96. The cross margin ratio is the total cross maintenance margin / (the cross balance + all cross UPNL);
+    - own futures fills wake the session and are stored;
+    - MCP and REST start sessions and runs with `market`;
+    - the run view uses the latest mark;
+    - an admin-only `POST /api/agents/{id}/futures/close` closes an agent's leftover positions and releases the funds (not in MCP).
+  - The backtest engine is single-symbol, so its cross terms are unchanged.
+- Phase B gates: 2,169 backend tests (182 for F25); ruff and pyright clean.
+- Phase C (web) next.
 
 ## Result
 

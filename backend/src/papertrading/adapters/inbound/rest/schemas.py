@@ -399,6 +399,9 @@ class PlaceOrderIn(Body):
     trailing_bips: int | None = None
     tif: str | None = None
     client_order_id: str | None = None
+    market: str = "spot"  # F25: spot or futures (live USDⓈ-M)
+    reduce_only: bool = False  # futures only
+    position_side: str = "BOTH"  # futures only: BOTH, LONG or SHORT
 
 
 class LockOut(BaseModel):
@@ -456,6 +459,26 @@ class PositionOut(BaseModel):
     value_usdt: str | None
     unrealized_usdt: str | None
     realized_usdt: str
+
+
+class FuturesPositionOut(BaseModel):
+    symbol: str
+    side: str
+    size: str
+    entry_price: str
+    mark_price: str
+    liquidation_price: str | None
+    margin_ratio: str
+    margin: str
+    leverage: int
+    unrealized_usdt: str
+
+
+class FuturesLiveIn(Body):
+    leverage: int | None = None
+    margin_mode: str | None = None
+    position_mode: str | None = None
+    trigger_price_type: str | None = None  # LAST or MARK, per symbol
 
 
 class BalanceOut(BaseModel):

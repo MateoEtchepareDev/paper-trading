@@ -17,6 +17,7 @@ from papertrading.adapters.inbound.mcp.tools import (
     reports_failures,
     tool_errors,
 )
+from papertrading.application.futures_requests import check_market
 from papertrading.application.live_control import LiveControl, RunView, StartRequest, StopResult
 from papertrading.application.ports import TIMEFRAME_MS, AccountEventRow
 from papertrading.application.supervisor import ChildRequest, Supervisor
@@ -242,11 +243,18 @@ class LiveTools:
         stop_below: str | None = None,
         stop_above: str | None = None,
         agent_id: str | None = None,
+        market: str = "spot",
     ) -> CallToolResult:
         with tool_errors():
             if (strategy is None) == (code is None):
                 raise ToolFailure(
                     shape_error("strategy", "give exactly one of strategy or code").info
+                )
+            if agent_id is not None and check_market(market) == "futures":
+                raise ToolFailure(
+                    shape_error(
+                        "market", "a futures run takes quote only, and no parent session"
+                    ).info
                 )
             stops = RiskStops(
                 stop_loss_pct=_decimal("stop_loss_pct", stop_loss_pct),
@@ -276,6 +284,7 @@ class LiveTools:
                     base=_decimal("base", base),
                     params=params,
                     stops=stops,
+                    market=market,
                 )
                 view = await self._live.start(req)
         config = view.record.config

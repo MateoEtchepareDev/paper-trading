@@ -33,8 +33,11 @@ _PERCENT_FIELDS = (
     "price_band_pct",
     "daily_loss_pct",
     "total_loss_pct",
+    "max_liquidation_distance_pct",
 )
-_COUNT_FIELDS = ("orders_per_hour", "min_gap_s", "max_open_orders", "limit_hits")
+_COUNT_FIELDS = ("orders_per_hour", "min_gap_s", "max_open_orders", "limit_hits", "max_leverage")
+# Floors: a higher value is the stricter one (the least distance an order may leave).
+_FLOOR_FIELDS = frozenset({"max_liquidation_distance_pct"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,6 +52,10 @@ class Limits:
     daily_loss_pct: Decimal = Decimal(5)
     total_loss_pct: Decimal = Decimal(20)
     limit_hits: int = 5
+    max_leverage: int = 10
+    # The least distance, in percent of the mark, that an order may leave its liquidation price
+    # at. Its name follows the spec; a higher value is stricter.
+    max_liquidation_distance_pct: Decimal = Decimal(10)
 
     def describe(self) -> dict[str, str]:
         return {
@@ -62,6 +69,8 @@ class Limits:
             "daily_loss_pct": fmt_decimal(self.daily_loss_pct),
             "total_loss_pct": fmt_decimal(self.total_loss_pct),
             "limit_hits": str(self.limit_hits),
+            "max_leverage": str(self.max_leverage),
+            "max_liquidation_distance_pct": fmt_decimal(self.max_liquidation_distance_pct),
         }
 
 
@@ -77,6 +86,11 @@ class OrderIntent:
     price: Decimal | None
     trailing: bool = False
     prices: tuple[Decimal, ...] = ()
+    # F25 futures: the leverage the order leaves (gross at the marks over equity) and the distance
+    # to its liquidation price. The spot notional caps do not apply to a futures order.
+    futures: bool = False
+    leverage: Decimal | None = None
+    liquidation_distance_pct: Decimal | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -151,8 +165,11 @@ def check_order(limits: Limits, intent: OrderIntent, facts: Facts) -> Refusal | 
     band = _band_refusal(limits, prices, facts.last_price)
     if band is not None:
         return band
+    futures = _futures_refusal(limits, intent)
+    if futures is not None:
+        return futures
     cap_order = facts.budget * limits.max_order_pct / HUNDRED
-    if intent.notional > cap_order:
+    if not intent.futures and intent.notional > cap_order:
         return _refuse(
             "max_order_pct",
             fmt_decimal(intent.notional),
@@ -161,7 +178,7 @@ def check_order(limits: Limits, intent: OrderIntent, facts: Facts) -> Refusal | 
             f"{fmt_decimal(cap_order)}",
             "send a smaller order",
         )
-    if intent.side == "BUY":
+    if not intent.futures and intent.side == "BUY":
         cap_position = facts.budget * limits.max_position_pct / HUNDRED
         after = facts.position_value + intent.notional
         if after > cap_position:
@@ -202,6 +219,37 @@ def check_order(limits: Limits, intent: OrderIntent, facts: Facts) -> Refusal | 
             "cancel an open order first",
         )
     return None
+
+
+def _futures_refusal(limits: Limits, intent: OrderIntent) -> Refusal | None:
+    """Futures orders: the leverage the order leaves, and the distance from the mark to the
+    liquidation price it leaves. A spot order carries neither and is not checked here."""
+    if intent.leverage is not None and intent.leverage > limits.max_leverage:
+        return _refuse(
+            "max_leverage",
+            str(intent.leverage),
+            str(limits.max_leverage),
+            f"leverage {intent.leverage}x is above the maximum {limits.max_leverage}x",
+            "use less leverage",
+        )
+    distance = intent.liquidation_distance_pct
+    if distance is not None and distance < limits.max_liquidation_distance_pct:
+        return _refuse(
+            "max_liquidation_distance_pct",
+            fmt_decimal(distance),
+            fmt_decimal(limits.max_liquidation_distance_pct),
+            f"the liquidation price would be {fmt_decimal(distance)}% from the mark, closer "
+            f"than the minimum {fmt_decimal(limits.max_liquidation_distance_pct)}%",
+            "use less leverage or a smaller order",
+        )
+    return None
+
+
+def liquidation_distance_pct(liquidation_price: Decimal, mark: Decimal) -> Decimal:
+    """The distance from the mark to the liquidation price, in percent of the mark."""
+    if mark <= 0:
+        return Decimal(0)
+    return abs(liquidation_price - mark) / mark * HUNDRED
 
 
 def _band_refusal(
@@ -250,7 +298,7 @@ def tighten(current: Limits, changes: Mapping[str, object]) -> Limits:
     updated = _parse(changes, current)
     for name in _PERCENT_FIELDS + _COUNT_FIELDS:
         new, old = getattr(updated, name), getattr(current, name)
-        looser = new < old if name == "min_gap_s" else new > old
+        looser = new < old if name == "min_gap_s" or name in _FLOOR_FIELDS else new > old
         if looser:
             raise _loosen(name, old, new)
     if not updated.order_types <= current.order_types:

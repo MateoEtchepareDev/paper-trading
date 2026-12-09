@@ -16,7 +16,7 @@ from papertrading.adapters.inbound.mcp.agent_tools import AgentTools, BriefingTo
 from papertrading.adapters.inbound.mcp.event_tools import EventTools
 from papertrading.adapters.inbound.mcp.live_tools import LiveTools
 from papertrading.adapters.inbound.mcp.server import build_mcp_server
-from papertrading.adapters.inbound.mcp.tools import BacktestTools
+from papertrading.adapters.inbound.mcp.tools import BacktestTools, PositionSource
 from papertrading.adapters.inbound.mcp.trading_tools import TradingTools
 from papertrading.adapters.outbound.notify.webhook import HttpxNotifier
 from papertrading.adapters.outbound.storage.agent_store import SqliteAgentStore
@@ -62,7 +62,7 @@ async def call(server: FastMCP, name: str, arguments: dict[str, Any]) -> CallToo
         return await client.call_tool(name, arguments)
 
 
-def base_tools(path: Path) -> BacktestTools:
+def base_tools(path: Path, positions: PositionSource | None = None) -> BacktestTools:
     market = build_market()
     fake = FakeSandbox()
     clock = FakeClock(NOW).__call__
@@ -79,6 +79,7 @@ def base_tools(path: Path) -> BacktestTools:
         max_wait_s=600.0,
         strategies=StrategyService(SqliteStrategyStore(db), fake, market, clock),
         guard=guard,
+        positions=positions,
     )
 
 

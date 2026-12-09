@@ -14,6 +14,9 @@ from decimal import Decimal
 from typing import Protocol
 
 from papertrading.application.candle_poller import CandlePoller, closed_time
+from papertrading.application.futures_matching import FuturesLive, FuturesMatching
+from papertrading.application.futures_requests import check_market
+from papertrading.application.futures_requests import service as futures_service
 from papertrading.application.live_runner import (
     LiveRun,
     RunEnv,
@@ -60,6 +63,9 @@ _OPEN = (OrderStatus.NEW, OrderStatus.PARTIALLY_FILLED)
 _MAX_LIMIT = 50
 
 
+MARKET_FUTURES = "futures"
+
+
 @dataclass(frozen=True, slots=True)
 class StartRequest:
     symbol: str
@@ -73,6 +79,9 @@ class StartRequest:
     stops: RiskStops = field(default_factory=RiskStops)
     parent_agent_id: str | None = None  # a supervisor session's child: funded from its sub-wallet
     label: str | None = None
+    market: str = (
+        "spot"  # F25: "futures" runs trade USDⓈ-M contracts, funded from the futures wallet
+    )
 
 
 class ParentPort(Protocol):
@@ -186,6 +195,7 @@ class LiveControl:
         self._hooked = False
         self._background = False
         self._parent: ParentPort | None = None
+        self._futures: FuturesLive | None = None
 
     @property
     def running_ids(self) -> list[str]:
@@ -194,6 +204,17 @@ class LiveControl:
     def attach_parent(self, parent: ParentPort) -> None:
         """The supervisor sessions that own child runs. Set once, at start-up."""
         self._parent = parent
+
+    def attach_futures(self, futures: FuturesLive) -> None:
+        """The live futures that futures runs trade on and are funded from."""
+        self._futures = futures
+
+    def _futures_port(self) -> FuturesMatching:
+        return futures_service(self._futures)
+
+    def _is_futures(self, run_id: str) -> bool:
+        run = self._runs.get(run_id)
+        return run is not None and run.config.market == MARKET_FUTURES
 
     def children_value(self, agent_id: str, prices: Mapping[str, Decimal]) -> Decimal | None:
         """The current value of the session's running children, in quote units, or None while
@@ -247,6 +268,9 @@ class LiveControl:
         if req.parent_agent_id is not None and req.base:
             raise shape_error("base", "child runs take quote only from the session's free balance")
         validate_stops(req.stops)
+        market = check_market(req.market)
+        if market == MARKET_FUTURES and (req.parent_agent_id is not None or req.base):
+            raise shape_error("market", "a futures run takes quote only, and no parent session")
         info = self._paper.symbols.get(req.symbol)
         refuse_live(info)
         if info is None:
@@ -277,6 +301,7 @@ class LiveControl:
         amounts = {info.quote_asset: req.quote}
         if start_base > 0:
             amounts[info.base_asset] = start_base
+        futures = self._futures_port() if market == MARKET_FUTURES else None
         config = LiveRunConfig(
             run_id=run_id,
             created=now,
@@ -293,6 +318,7 @@ class LiveControl:
             start_value=req.quote + start_base * price,
             stops=req.stops,
             parent_agent_id=req.parent_agent_id,
+            market=market,
         )
         starting = LiveRunState(
             status="starting",
@@ -319,6 +345,8 @@ class LiveControl:
         parent = req.parent_agent_id
 
         def mutate() -> None:
+            if futures is not None:
+                return
             if parent is None:
                 reserved.append(self._paper.wallets.reserve(run_id, amounts))
             else:
@@ -328,7 +356,8 @@ class LiveControl:
 
         def running_row() -> LiveChange:
             running = replace(starting, status="running")
-            run = LiveRun(env, LiveRunRecord(config, running), reserved[0], session)
+            wallet = reserved[0] if reserved else Wallet()
+            run = LiveRun(env, LiveRunRecord(config, running), wallet, session, futures)
             change, state, wallet = run.start_change()
             runs.append(run)
             marks.append((state, wallet))
@@ -340,9 +369,14 @@ class LiveControl:
                 self._parent.child_changed(parent, "child_start", detail)
 
         try:
+            if futures is not None:
+                futures.fund(run_id, req.quote)
             self._unit("reserve", mutate, running_row, announce)
         except Exception:
-            self._paper.wallets.drop(run_id)
+            if futures is None:
+                self._paper.wallets.drop(run_id)
+            else:
+                self._release_futures_quietly(run_id)
             await session.close()
             if parent is not None and self._parent is not None:
                 self._parent.reload(parent)
@@ -413,6 +447,16 @@ class LiveControl:
             config = record.config
             info = self._paper.symbols.get(config.symbol)
             if info is None:
+                continue
+            if config.market == MARKET_FUTURES:
+                run = LiveRun(
+                    self._env(config.symbol), record, Wallet(), None, self._futures_port()
+                )
+                run.attach()
+                self._runs[config.run_id] = run
+                await self._paper.live.watch(config.symbol)
+                self._register(run)
+                recovered.append(config.run_id)
                 continue
             if not self._held(config.run_id):
                 self._end_recovered(record)
@@ -503,7 +547,13 @@ class LiveControl:
 
     def _finish(self, run_id: str, change: LiveChange) -> dict[str, Decimal]:
         """Return the run's funds (to spot, or to its session's sub-wallet for a child) and save
-        its final state, in one transaction."""
+        its final state, in one transaction. A futures run gives its free quote back to the
+        futures wallet instead."""
+        if self._is_futures(run_id):
+            moved = self._release_futures(run_id)
+            self._unit("release", lambda: None, lambda: change)
+            self._released[run_id] = moved
+            return moved
         parent = self._parent_of(run_id)
         held = self._paper.wallets.release_plan(run_id)
         moved = dict(held)
@@ -542,6 +592,20 @@ class LiveControl:
             else:
                 self._paper.wallets.credit_reserved(_owner_of(parent), asset, amount)
 
+    def _release_futures(self, run_id: str) -> dict[str, Decimal]:
+        """Give a futures run's free quote back to the futures wallet. Nothing moves while it
+        holds positions or open orders: their margin stays with the run."""
+        futures = self._futures_port()
+        account = futures.account(run_id)
+        if account.positions() or account.open_orders():
+            return {}
+        amount = futures.release(run_id)
+        return {account.quote_asset: amount} if amount > Decimal(0) else {}
+
+    def _release_futures_quietly(self, run_id: str) -> None:
+        with contextlib.suppress(DomainError):
+            self._release_futures(run_id)
+
     def _held(self, run_id: str) -> dict[str, Decimal]:
         """The free funds the run's wallet rows still add up to. Empty when nothing is held."""
         net: dict[str, Decimal] = {}
@@ -576,6 +640,8 @@ class LiveControl:
     def _settle_start(self, config: LiveRunConfig, reason: str) -> None:
         """A start that did not finish: return what it holds and mark the run failed."""
         run_id = config.run_id
+        if config.market == MARKET_FUTURES:
+            self._release_futures_quietly(run_id)
         record = self._store.load(run_id)
         if record is None:
             return

@@ -243,21 +243,19 @@ def test_mcp_set_futures_mode_then_get_positions_by_symbol(tmp_path: Path) -> No
                 "trigger_price_type": "MARK",
             },
         )
-        got = _call(api, session, 4, "get_positions", {"symbol": "BTCUSDT"})
+        got = _call(api, session, 4, "get_positions", {"market": "futures", "symbol": "BTCUSDT"})
 
     assert saved["isError"] is False
     assert saved["content"][0]["text"] == (
         "BTCUSDT futures: 20x cross, hedge, trigger MARK; "
         "futures backtests that leave these out use them"
     )
-    assert got["isError"] is False
-    assert got["structuredContent"] == {
-        "symbol": "BTCUSDT",
-        "leverage": 20,
-        "margin_mode": "CROSS",
-        "position_mode": "HEDGE",
-        "trigger_price_type": "MARK",
-    }
+    # Live positions need the live futures service, which this app does not run.
+    assert got["isError"] is True
+    assert (
+        "futures_unavailable" in got["content"][0]["text"]
+        or "not configured" in got["content"][0]["text"]
+    )
 
 
 def test_mcp_set_futures_mode_refuses_leverage_above_125(tmp_path: Path) -> None:
@@ -288,11 +286,13 @@ def test_mcp_get_positions_for_a_run_reports_its_futures_fields(tmp_path: Path) 
     assert len(result["structuredContent"]["positions"]) == 1
 
 
-def test_mcp_get_positions_needs_a_run_or_a_symbol(tmp_path: Path) -> None:
+def test_mcp_get_positions_needs_exactly_one_of_run_or_market(tmp_path: Path) -> None:
     with TestClient(create_app(futures_services(tmp_path)), base_url=BASE_URL) as api:
         session = _session(api)
-        neither = _call(api, session, 2, "get_positions", {})
-        missing = _call(api, session, 3, "get_positions", {"run_id": "no-such-run"})
+        neither = _call(api, session, 2, "get_positions", {"symbol": "BTCUSDT"})
+        both = _call(api, session, 3, "get_positions", {"run_id": "x", "market": "spot"})
+        missing = _call(api, session, 4, "get_positions", {"run_id": "no-such-run"})
 
     assert neither["isError"] is True
+    assert both["isError"] is True
     assert missing["isError"] is True

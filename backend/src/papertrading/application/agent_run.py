@@ -12,7 +12,9 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, replace
 from decimal import Decimal
+from typing import Protocol
 
+from papertrading.application.futures_requests import closing_request
 from papertrading.application.live_matching import LiveMatchingService
 from papertrading.application.ports import (
     TIMEFRAME_MS,
@@ -45,6 +47,7 @@ from papertrading.domain.agent.limits import (
     daily_loss_floor,
     daily_loss_hit,
     hits_pause,
+    liquidation_distance_pct,
     total_loss_hit,
 )
 from papertrading.domain.agent.session import (
@@ -62,9 +65,15 @@ from papertrading.domain.agent.session import (
     utc_day_start,
 )
 from papertrading.domain.engine.step import EquityPoint
-from papertrading.domain.errors import DomainError, ErrorInfo, fmt_decimal
+from papertrading.domain.errors import DomainError, ErrorInfo, fmt_decimal, shape_error
 from papertrading.domain.exchange.account import Account
 from papertrading.domain.exchange.fees import FeeSchedule
+from papertrading.domain.exchange.futures import PositionMode
+from papertrading.domain.exchange.futures_account import (
+    FuturesAccount,
+    FuturesPreview,
+    PositionView,
+)
 from papertrading.domain.exchange.rules import round_qty
 from papertrading.domain.exchange.symbols import SymbolInfo
 from papertrading.domain.exchange.wallet import Wallet
@@ -72,6 +81,7 @@ from papertrading.domain.live.events import EventKind, FeedDraft, draft, fill_dr
 from papertrading.domain.live.risk import RiskStops, equity_hit, price_hit
 from papertrading.domain.models import (
     Candle,
+    Fill,
     Order,
     OrderRequest,
     OrderSource,
@@ -150,9 +160,33 @@ def _decision_trigger(pending: str | None) -> str:
     return "manual"
 
 
+class FuturesPort(Protocol):
+    """The futures side of a futures session (F25): its owner's account, the marks and the orders.
+    FuturesMatching is the implementation."""
+
+    def account(self, owner: str) -> FuturesAccount: ...
+
+    def mark(self, symbol: str) -> Decimal | None: ...
+
+    def attach(self, owner: str, on_change: Callable[[], None] | None = None) -> str: ...
+
+    def position_views(self, owner: str, symbol: str | None = None) -> list[PositionView]: ...
+
+    async def place(self, owner: str, req: OrderRequest) -> Order: ...
+
+    async def cancel(self, owner: str, order_id: int) -> Order: ...
+
+
 class AgentRun:
-    def __init__(self, env: AgentEnv, record: AgentRecord, wallet: Wallet) -> None:
+    def __init__(
+        self,
+        env: AgentEnv,
+        record: AgentRecord,
+        wallet: Wallet,
+        futures: FuturesPort | None = None,
+    ) -> None:
         self._env = env
+        self._futures = futures
         self.config: AgentConfig = record.config
         self.state: AgentState = record.state
         self._wallet = wallet
@@ -169,7 +203,7 @@ class AgentRun:
         self._config_changed = False
         self._persisted_orders = _copies(record.state.account.orders)
         self._persisted_status = {o.order_id: o.status for o in record.state.account.orders}
-        self._persisted_fills = len(record.state.account.fills)
+        self._persisted_fills = self._saved_fill_count(record.state)
         self._persisted_wallet = _snapshot(wallet)
         self._persisted_matcher = record.state.matcher
         self._last_trade_check: int | None = None
@@ -204,7 +238,15 @@ class AgentRun:
     def last_candle(self) -> int | None:
         return self.state.last_candle
 
+    @property
+    def market(self) -> str:
+        return self.config.market
+
     def attach(self) -> None:
+        if self._futures is not None:
+            self._futures.attach(self.key, self.persist)
+            self._attached = True
+            return
         self._env.live.attach(self.key, self._account, self.persist)
         self._env.live.restore_of(self.key, self.state.matcher)
         self._attached = True
@@ -230,10 +272,20 @@ class AgentRun:
         price = self._env.live.last_price(symbol)
         return self.state.prices.get(symbol) if price is None else price
 
+    def _reference_price(self, symbol: str) -> Decimal | None:
+        """The futures mark of a futures session (else the spot price), or the spot price."""
+        if self._futures is not None:
+            mark = self._futures.mark(symbol)
+            if mark is not None:
+                return mark
+        return self.price_of(symbol)
+
     def equity(self) -> Decimal | None:
         return self._equity_with({})
 
     def _equity_with(self, override: Mapping[str, Decimal]) -> Decimal | None:
+        if self._futures is not None:
+            return self._futures_equity(override)
         total = self._wallet.balance(self.config.quote_asset).total
         for symbol in self.config.symbols:
             price = override.get(symbol, self.price_of(symbol))
@@ -248,15 +300,60 @@ class AgentRun:
             total += children
         return total
 
+    def _futures_equity(self, override: Mapping[str, Decimal]) -> Decimal | None:
+        if self._futures is None:
+            return None
+        marks: dict[str, Decimal] = {}
+        for symbol in self.config.symbols:
+            price = override.get(symbol, self._reference_price(symbol))
+            if price is None:
+                return None
+            marks[symbol] = price
+        return self._futures.account(self.key).equity(marks)
+
     def _base_total(self, symbol: str) -> Decimal:
         return self._wallet.balance(self._env.info[symbol].base_asset).total
 
     def position_value(self, symbol: str) -> Decimal:
+        if self._futures is not None:
+            return sum((v.margin for v in self._futures.position_views(self.key, symbol)), _ZERO)
         price = self.price_of(symbol)
         return _ZERO if price is None else self._base_total(symbol) * price
 
     def orders_last_hour(self, now: int) -> int:
-        return sum(1 for o in self._account.state().orders if o.time > now - HOUR_MS)
+        return sum(1 for o in self._orders_now() if o.time > now - HOUR_MS)
+
+    def _orders_now(self) -> list[Order]:
+        if self._futures is None:
+            return list(self._account.state().orders)
+        account = self._futures.account(self.key)
+        return [*account.history(), *account.open_orders()]
+
+    def _open_orders_now(self) -> list[Order]:
+        if self._futures is None:
+            return self._account.open_orders()
+        return self._futures.account(self.key).open_orders()
+
+    def _saved_fill_count(self, state: AgentState) -> int:
+        if self._futures is None:
+            return len(state.account.fills)
+        return len(self._fills_now())
+
+    def _fills_now(self) -> list[Fill]:
+        """The session's fills: its spot account's, or its futures account's (F25)."""
+        if self._futures is None:
+            return self._account.fills()
+        return self._futures.account(self.key).fills()
+
+    def _order_now(self, order_id: int) -> Order:
+        if self._futures is None:
+            return self._account.order(order_id)
+        return self._futures.account(self.key).order(order_id)
+
+    def _fresh(self, symbol: str) -> bool:
+        if self._futures is not None:
+            return self._futures.mark(symbol) is not None
+        return self._env.live.status(symbol).state is StreamState.LIVE
 
     def loss_left_today(self, equity: Decimal) -> Decimal:
         return equity - daily_loss_floor(self.limits, self.state.day_equity)
@@ -493,15 +590,27 @@ class AgentRun:
             self._busy = True
             try:
                 self._gate([tagged], now)
-                order = await self._env.live.place_for(self.key, tagged)
+                order = await self._place_order(tagged)
                 self._save("order")
                 return order
             finally:
                 self._busy = False
 
+    async def _place_order(self, req: OrderRequest) -> Order:
+        if self._futures is not None:
+            return await self._futures.place(self.key, req)
+        return await self._env.live.place_for(self.key, req)
+
+    async def _cancel_order(self, order_id: int) -> Order:
+        if self._futures is not None:
+            return await self._futures.cancel(self.key, order_id)
+        return await self._env.live.cancel_for(self.key, order_id)
+
     async def place_oco(
         self, above: OrderRequest, below: OrderRequest, now: int
     ) -> tuple[Order, Order]:
+        if self._futures is not None:
+            raise shape_error("type", "OCO orders are not available for futures yet (F26)")
         async with self._lock:
             up = replace(above, source=OrderSource.AGENT, source_id=self.agent_id)
             down = replace(below, source=OrderSource.AGENT, source_id=self.agent_id)
@@ -519,8 +628,8 @@ class AgentRun:
         async with self._lock:
             self._busy = True
             try:
-                self._account.order(order_id)
-                order = await self._env.live.cancel_for(self.key, order_id)
+                self._order_now(order_id)
+                order = await self._cancel_order(order_id)
                 self.state = replace(self.state, cancelled=(*self.state.cancelled, order_id))
                 self._save("cancel")
                 return order
@@ -554,14 +663,14 @@ class AgentRun:
                 raise refusal.error()
 
     def _intent(self, req: OrderRequest) -> OrderIntent:
-        last = self.price_of(req.symbol) or _ZERO
+        last = self._reference_price(req.symbol) or _ZERO
         ref = req.price or req.stop_price or last
         notional = (
             req.quote_order_qty
             if req.quote_order_qty is not None
             else (req.quantity or _ZERO) * ref
         )
-        return OrderIntent(
+        intent = OrderIntent(
             symbol=req.symbol,
             side=str(req.side),
             order_type=str(req.type),
@@ -570,9 +679,24 @@ class AgentRun:
             prices=tuple(p for p in (req.price, req.stop_price) if p is not None),
             trailing=req.trailing_delta is not None,
         )
+        return intent if self._futures is None else self._futures_intent(req, intent)
+
+    def _futures_intent(self, req: OrderRequest, intent: OrderIntent) -> OrderIntent:
+        """A futures order carries the leverage and the liquidation distance it leaves. A
+        reduce-only order, or one that opens nothing, leaves no leverage to check."""
+        futures = replace(intent, futures=True)
+        ref = self._reference_price(req.symbol)
+        if req.reduce_only or ref is None or self._futures is None:
+            return futures
+        marks = {s: p for s in self.config.symbols if (p := self._reference_price(s)) is not None}
+        preview = self._futures.account(self.key).preview_open(req, ref, marks)
+        if preview is None:
+            return futures
+        distance = _distance(preview, ref)
+        return replace(futures, leverage=preview.leverage, liquidation_distance_pct=distance)
 
     def _facts(self, symbol: str, now: int) -> Facts:
-        orders = self._account.state().orders
+        orders = self._orders_now()
         times = [o.time for o in orders]
         return Facts(
             now=now,
@@ -581,9 +705,9 @@ class AgentRun:
             position_value=self.position_value(symbol),
             orders_last_hour=self.orders_last_hour(now),
             last_order_time=max(times) if times else None,
-            open_orders=len(self._account.open_orders()),
-            last_price=self.price_of(symbol),
-            fresh=self._env.live.status(symbol).state is StreamState.LIVE,
+            open_orders=len(self._open_orders_now()),
+            last_price=self._reference_price(symbol),
+            fresh=self._fresh(symbol),
         )
 
     def _refuse(self, refusal: Refusal, now: int) -> None:
@@ -827,7 +951,7 @@ class AgentRun:
             await self._env.stop_children(self.agent_id, close)
             if close:
                 await self._cancel_open()
-                await self._sell_base()
+                await (self._sell_base() if self._futures is None else self._close_positions())
             await self._cancel_open()
             now = self._env.clock()
             self.state = replace(
@@ -847,9 +971,23 @@ class AgentRun:
         self._env.on_finish(self)
 
     async def _cancel_open(self) -> None:
-        for order in self._account.open_orders():
-            if self._account.order(order.order_id).status in _OPEN:
-                await self._env.live.cancel_for(self.key, order.order_id)
+        for order in self._open_orders_now():
+            if self._order_now(order.order_id).status in _OPEN:
+                await self._cancel_order(order.order_id)
+
+    async def _close_positions(self) -> None:
+        """A futures session's close: each open leg is closed by a reduce-only market order."""
+        if self._futures is None:
+            return
+        account = self._futures.account(self.key)
+        one_way = account.position_mode is PositionMode.ONE_WAY
+        for position in account.positions():
+            req = closing_request(position, one_way, OrderSource.AGENT, self.agent_id)
+            try:
+                await self._futures.place(self.key, req)
+                self._event("sell", f"market {req.side} {req.quantity} {position.symbol} (close)")
+            except DomainError as exc:
+                self._event("sell_failed", f"{exc.info.code}: {exc.info.message}")
 
     async def _sell_base(self) -> None:
         for symbol in self.config.symbols:
@@ -905,8 +1043,12 @@ class AgentRun:
 
     def _own_events(self) -> None:
         now = self._env.clock()
-        fills = self._account.fills()[self._persisted_fills :]
-        if any(f.symbol in self.config.symbols for f in fills):
+        fills = self._fills_now()[self._persisted_fills :]
+        own = [f for f in fills if f.symbol in self.config.symbols]
+        if self._futures is not None:
+            for fill in own:
+                self._event("fill", f"{fill.side} {fill.qty} {fill.symbol} at {fill.price}")
+        if own:
             self._wake("event", now)
         for order in self._account.state().orders:
             if (
@@ -922,9 +1064,12 @@ class AgentRun:
             or self._decisions
             or self._config_changed
             or _snapshot(self._wallet) != self._persisted_wallet
-            or len(self._account.fills()) != self._persisted_fills
+            or len(self._fills_now()) != self._persisted_fills
             or self._changed_orders()
-            or self._env.live.snapshot_of(self.key) != self._persisted_matcher
+            or (
+                self._futures is None
+                and self._env.live.snapshot_of(self.key) != self._persisted_matcher
+            )
         )
 
     def _changed_orders(self) -> list[Order]:
@@ -942,15 +1087,18 @@ class AgentRun:
             self._feed.append(draft(feed_kind, now, self.key, detail))
 
     def _current(self, wallet: dict[str, tuple[Decimal, Decimal]]) -> AgentState:
-        matcher = self._env.live.snapshot_of(self.key) if self._attached else self.state.matcher
+        if self._futures is None and self._attached:
+            matcher = self._env.live.snapshot_of(self.key)
+        else:
+            matcher = self.state.matcher
         return replace(self.state, wallet=wallet, account=self._account.state(), matcher=matcher)
 
     def _build(self, kind: str) -> AgentChange:
         now = self._env.clock()
         wallet = _snapshot(self._wallet)
-        fills = self._account.fills()[self._persisted_fills :]
+        fills = self._fills_now()[self._persisted_fills :]
         changed = self._changed_orders()
-        by_id = {f.order_id: self._account.order(f.order_id) for f in fills}
+        by_id = {f.order_id: self._order_now(f.order_id) for f in fills}
         feed = [
             *self._feed,
             *fill_drafts(now, fills, by_id, self.key),
@@ -1100,7 +1248,7 @@ class AgentRun:
         self.state = state
         self._persisted_orders = _copies(state.account.orders)
         self._persisted_status = {o.order_id: o.status for o in state.account.orders}
-        self._persisted_fills = len(state.account.fills)
+        self._persisted_fills = self._saved_fill_count(state)
         self._persisted_wallet = wallet
         self._persisted_matcher = state.matcher
         self._events = []
@@ -1119,8 +1267,16 @@ class AgentRun:
             {asset: locked for asset, (_, locked) in record.state.wallet.items()},
         )
         self._account.restore(record.state.account)
-        self._env.live.restore_of(self.key, record.state.matcher)
+        if self._futures is None:
+            self._env.live.restore_of(self.key, record.state.matcher)
         self._mark(record.state, _snapshot(self._wallet))
+
+
+def _distance(preview: FuturesPreview, mark: Decimal) -> Decimal | None:
+    """The liquidation distance of a preview, in percent of the mark (None when it has none)."""
+    if preview.liquidation_price is None:
+        return None
+    return liquidation_distance_pct(preview.liquidation_price, mark)
 
 
 def _rebalance_note(action: str, reason: str) -> DecisionInput:

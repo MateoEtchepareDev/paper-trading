@@ -17,6 +17,9 @@ from typing import Any, Protocol
 
 from papertrading.application.agent_run import AgentEnv, AgentRun, agent_key
 from papertrading.application.candle_poller import CandlePoller, closed_time
+from papertrading.application.futures_matching import FuturesLive, FuturesMatching
+from papertrading.application.futures_requests import check_market, closing_request
+from papertrading.application.futures_requests import service as futures_service
 from papertrading.application.live_control import LiveControl, RunView
 from papertrading.application.paper_book import PaperBook
 from papertrading.application.ports import (
@@ -88,13 +91,23 @@ from papertrading.domain.exchange.account import AccountState
 from papertrading.domain.exchange.book import PublicTrade
 from papertrading.domain.exchange.book_matcher import MatcherState
 from papertrading.domain.exchange.fees import FeeSchedule
+from papertrading.domain.exchange.futures import PositionMode
+from papertrading.domain.exchange.futures_account import PositionView
 from papertrading.domain.exchange.positions import build_positions
 from papertrading.domain.exchange.symbols import SymbolInfo
 from papertrading.domain.exchange.wallet import Wallet
 from papertrading.domain.live.events import EventKind, draft
 from papertrading.domain.market.stocks import refuse_live
-from papertrading.domain.models import Candle, Fill, Order, OrderRequest, OrderStatus
+from papertrading.domain.models import (
+    Candle,
+    Fill,
+    Order,
+    OrderRequest,
+    OrderSource,
+    OrderStatus,
+)
 
+MARKET_FUTURES = "futures"
 MAX_AGENTS_DEFAULT = 2
 MAX_AGENTS_LIMIT = 50
 _ALL_ROWS = 1_000_000
@@ -146,6 +159,7 @@ class StartRequest:
     min_run_hours: int | None = None
     max_starts_per_day: int | None = None
     max_children: int | None = None
+    market: str = "spot"  # F25: "futures" funds the session from the futures wallet
 
 
 class BuiltinDriver(Protocol):
@@ -179,6 +193,7 @@ class AgentView:
     loss_left: Decimal | None
     position_used_pct: Decimal
     decisions: tuple[DecisionRecord, ...]
+    futures: tuple[PositionView, ...] = ()  # F25: the open legs of a futures session
 
 
 @dataclass(frozen=True, slots=True)
@@ -322,9 +337,21 @@ class AgentService:
         self._background = False
         self._driver: BuiltinDriver | None = None
         self._poll_hooks: list[Callable[[], Awaitable[None]]] = []
+        self._futures: FuturesLive | None = None
 
     def attach_driver(self, driver: BuiltinDriver) -> None:
         self._driver = driver
+
+    def attach_futures(self, futures: FuturesLive) -> None:
+        """The live futures (F25) that futures sessions trade on and are funded from."""
+        self._futures = futures
+
+    def _futures_port(self) -> FuturesMatching:
+        return futures_service(self._futures)
+
+    def _is_futures(self, agent_id: str) -> bool:
+        record = self._store.load(agent_id)
+        return record is not None and record.config.market == MARKET_FUTURES
 
     def attach_supervisor(self, supervisor: SupervisorPort) -> None:
         self._supervisor = supervisor
@@ -373,7 +400,10 @@ class AgentService:
         await self._ready()
         kind = check_kind(req.kind)
         default = SUPERVISE_TIMEFRAME if kind == KIND_SUPERVISE else DEFAULT_TIMEFRAME
+        market = check_market(req.market)
         setup = _rebalance_setup(req)
+        if market == MARKET_FUTURES and (kind != KIND_TRADE or setup is not None):
+            raise shape_error("market", "a futures session is a trade session, not a supervisor")
         if setup is None:
             symbols = check_symbols(req.symbols)
             # The kind gives the default (4 h for supervisors); a requested timeframe is as given.
@@ -434,6 +464,7 @@ class AgentService:
             allowed=allowed,
             supervisor=sup_limits,
             rebalance=None if setup is None else _rebalance_json(setup, prices),
+            market=market,
         )
         starting = _initial_state(now, last, budget, prices)
         self._store.create(config, AgentChange(agent_id, starting, [], [], [], [], []))
@@ -441,20 +472,28 @@ class AgentService:
         amounts = {quote_asset: budget}
         reserved: list[Wallet] = []
         runs: list[AgentRun] = []
+        futures = self._futures_port() if market == MARKET_FUTURES else None
 
         def mutate() -> None:
-            reserved.append(self._paper.wallets.reserve(key, amounts))
-            self._paper.note_ledger(_ledger(self._clock(), key, amounts, "reserve"))
+            if futures is None:
+                reserved.append(self._paper.wallets.reserve(key, amounts))
+                self._paper.note_ledger(_ledger(self._clock(), key, amounts, "reserve"))
 
         def running() -> AgentChange:
-            run = AgentRun(self._env(), AgentRecord(config, starting), reserved[0])
+            wallet = reserved[0] if reserved else Wallet()
+            run = AgentRun(self._env(), AgentRecord(config, starting), wallet, futures)
             runs.append(run)
             return run.start_change(self._clock())
 
         try:
+            if futures is not None:
+                futures.fund(key, budget)
             self._unit("reserve", mutate, running)
         except Exception:
-            self._paper.wallets.drop(key)
+            if futures is None:
+                self._paper.wallets.drop(key)
+            else:
+                self._release_futures_quietly(key)
             self._settle_start(config, "start_failed")
             raise
         run = runs[0]
@@ -471,6 +510,29 @@ class AgentService:
             await run.stop(close=close, reason="stopped by request")
         view = await self.view(agent_id)
         return StopResult(view, self._released.pop(agent_id, {}))
+
+    async def close_futures(self, agent_id: str) -> StopResult:
+        """The person's close of a stopped futures session's leftover positions (F25): its open
+        orders are cancelled, each leg is closed at market (reduce-only), and the free quote goes
+        back to the futures wallet. Only the person may call it; the LLM has no such tool."""
+        await self._ready()
+        record = self._store.load(agent_id)
+        if record is None:
+            raise _not_found(agent_id)
+        if record.config.market != MARKET_FUTURES:
+            raise shape_error("market", "only a futures session holds futures positions")
+        if record.state.status not in (Status.STOPPED, Status.FAILED):
+            raise shape_error("status", "stop the session before closing its futures positions")
+        key = agent_key(agent_id)
+        futures = self._futures_port()
+        account = futures.account(key)
+        for order in account.open_orders():
+            await futures.cancel(key, order.order_id)
+        one_way = account.position_mode is PositionMode.ONE_WAY
+        for position in account.positions():
+            req = closing_request(position, one_way, OrderSource.MANUAL, agent_id)
+            await futures.place(key, req)
+        return StopResult(await self.view(agent_id), self._release_futures(key))
 
     async def pause(self, agent_id: str, by: str) -> AgentView:
         run = self._live_run(agent_id)
@@ -642,16 +704,22 @@ class AgentService:
     async def orders(
         self, agent_id: str, status: str, symbol: str | None, limit: int, offset: int
     ) -> list[Order]:
-        orders = self._account_of(agent_id).orders
+        if self._is_futures(agent_id):
+            account = self._futures_port().account(agent_key(agent_id))
+            orders = [*account.history(), *account.open_orders()]
+        else:
+            orders = self._account_of(agent_id).orders
         picked = [o for o in orders if (o.status in _OPEN) == (status == "open")]
         picked = [o for o in picked if symbol is None or o.symbol == symbol]
         picked.sort(key=lambda o: o.order_id, reverse=True)
         return picked[offset : offset + limit]
 
     async def fills(self, agent_id: str, symbol: str | None, limit: int, offset: int) -> list[Fill]:
-        found = [
-            f for f in self._account_of(agent_id).fills if symbol is None or f.symbol == symbol
-        ]
+        if self._is_futures(agent_id):
+            source = self._futures_port().account(agent_key(agent_id)).fills()
+        else:
+            source = self._account_of(agent_id).fills
+        found = [f for f in source if symbol is None or f.symbol == symbol]
         found.sort(key=lambda f: f.trade_id, reverse=True)
         return found[offset : offset + limit]
 
@@ -723,6 +791,8 @@ class AgentService:
         run = self._runs.get(agent_id)
         now = self._clock()
         config = record.config
+        if config.market == MARKET_FUTURES:
+            return self._futures_view(record, run, now)
         wallet = _balances(record, run)
         prices = _prices(record, run, self._paper)
         equity = _equity(config, wallet, prices)
@@ -744,6 +814,28 @@ class AgentService:
             loss_left=loss_left,
             position_used_pct=_used_pct(config, positions),
             decisions=tuple(self._store.decisions(agent_id, 5, 0)),
+        )
+
+    def _futures_view(self, record: AgentRecord, run: AgentRun | None, now: int) -> AgentView:
+        """The view of a futures session: its equity, legs and orders from its futures account."""
+        config = record.config
+        equity = None if run is None else run.equity()
+        legs: list[PositionView] = []
+        if run is not None:
+            legs = self._futures_port().position_views(run.key)
+        used = sum((leg.margin for leg in legs), _ZERO)
+        used_pct = used / config.budget * HUNDRED if config.budget > 0 else _ZERO
+        orders_used = 0 if run is None else run.orders_last_hour(now)
+        loss_left = None if equity is None else equity - _floor(config, record)
+        return AgentView(
+            record=record,
+            equity=equity,
+            positions=(),
+            orders_left=max(0, config.limits.orders_per_hour - orders_used),
+            loss_left=loss_left,
+            position_used_pct=used_pct,
+            decisions=tuple(self._store.decisions(config.agent_id, 5, 0)),
+            futures=tuple(legs),
         )
 
     async def equity_points(self, agent_id: str) -> list[EquityPoint]:
@@ -788,13 +880,10 @@ class AgentService:
             as_of=_clock(self._clock()),
             timeframe=record.config.timeframe,
             symbols=record.config.symbols,
-            cash=_cash(record, self._balances_of(record)),
+            cash=self._cash_of(record),
             equity=view.equity if view.equity is not None else _ZERO,
             start_equity=record.config.start_value,
-            positions=tuple(
-                PositionLine(p.symbol, p.quantity, p.avg_entry, p.unrealised)
-                for p in view.positions
-            ),
+            positions=_position_lines(view),
             orders_left=view.orders_left,
             orders_per_hour=record.config.limits.orders_per_hour,
             loss_left=_ZERO if view.loss_left is None else view.loss_left,
@@ -805,6 +894,14 @@ class AgentService:
             pause_reason=state.pause_reason,
             supervisor_lines=supervisor,
         )
+
+    def _cash_of(self, record: AgentRecord) -> Decimal:
+        if record.config.market != MARKET_FUTURES:
+            return _cash(record, self._balances_of(record))
+        if self._runs.get(record.config.agent_id) is None:
+            return _ZERO
+        account = self._futures_port().account(agent_key(record.config.agent_id))
+        return account.wallet.balance(record.config.quote_asset).total
 
     def _balances_of(self, record: AgentRecord) -> dict[str, tuple[Decimal, Decimal]]:
         run = self._runs.get(record.config.agent_id)
@@ -826,6 +923,10 @@ class AgentService:
                 self._release_orphan(record, held)
         for record in self._store.live():
             agent_id = record.config.agent_id
+            if record.config.market == MARKET_FUTURES:
+                await self._reattach_futures(record)
+                recovered.append(agent_id)
+                continue
             if not self._held(agent_key(agent_id)):
                 self._end_recovered(record)
                 continue
@@ -843,6 +944,29 @@ class AgentService:
                 self._wakeup(agent_id)
         return recovered
 
+    async def _reattach_futures(self, record: AgentRecord) -> None:
+        """A futures session keeps its funds in its futures account, which the futures service
+        has replayed from its journal: the session only reattaches to it."""
+        run = AgentRun(self._env(), record, Wallet(), self._futures_port())
+        run.attach()
+        self._runs[record.config.agent_id] = run
+        await self._watch(run)
+        await run.interrupted(self._clock())
+
+    def _release_futures(self, key: str) -> dict[str, Decimal]:
+        """Give a futures session's free quote back to the futures wallet. Nothing moves while it
+        holds positions or open orders: their margin stays with the session."""
+        futures = self._futures_port()
+        account = futures.account(key)
+        if account.positions() or account.open_orders():
+            return {}
+        amount = futures.release(key)
+        return {account.quote_asset: amount} if amount > _ZERO else {}
+
+    def _release_futures_quietly(self, key: str) -> None:
+        with contextlib.suppress(DomainError):
+            self._release_futures(key)
+
     def _held(self, key: str) -> dict[str, Decimal]:
         net: dict[str, Decimal] = {}
         for row in self._paper.ledger(key, _ALL_ROWS, 0):
@@ -855,6 +979,8 @@ class AgentService:
             return
         now = self._clock()
         key = agent_key(config.agent_id)
+        if config.market == MARKET_FUTURES:
+            self._release_futures_quietly(key)
         held = self._held(key)
         state = replace(record.state, status=Status.FAILED, ended=now, stop_reason=reason)
         detail = f"start failed ({reason}); returned to spot: {_amounts(held) or 'nothing'}"
@@ -976,6 +1102,11 @@ class AgentService:
 
     def _finish(self, agent_id: str, change: AgentChange) -> dict[str, Decimal]:
         key = agent_key(agent_id)
+        if self._is_futures(agent_id):
+            moved = self._release_futures(key)
+            self._unit("release", lambda: None, lambda: change)
+            self._released[agent_id] = moved
+            return moved
         held = self._paper.wallets.release_plan(key)
         moved = dict(held)
 
@@ -1048,6 +1179,26 @@ class AgentService:
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await task
         self._poll_tasks = {}
+
+
+def _position_lines(view: AgentView) -> tuple[PositionLine, ...]:
+    if view.futures:
+        return tuple(
+            PositionLine(
+                leg.symbol,
+                leg.size,
+                leg.entry,
+                leg.unrealised,
+                side="LONG" if leg.size > _ZERO else "SHORT",
+                mark=leg.mark,
+                liquidation=leg.liquidation_price,
+                margin_ratio=leg.margin_ratio,
+            )
+            for leg in view.futures
+        )
+    return tuple(
+        PositionLine(p.symbol, p.quantity, p.avg_entry, p.unrealised) for p in view.positions
+    )
 
 
 def _cap_value(name: str, value: int | None, default: int, by: str) -> int:
