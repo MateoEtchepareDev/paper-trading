@@ -5,7 +5,7 @@ from enum import StrEnum
 from typing import cast
 
 from papertrading.domain.engine.magnifier import resolve_pair
-from papertrading.domain.engine.settings import BacktestSettings
+from papertrading.domain.engine.settings import BacktestSettings, FuturesRun
 from papertrading.domain.errors import (
     DomainError,
     ErrorInfo,
@@ -15,6 +15,7 @@ from papertrading.domain.errors import (
 )
 from papertrading.domain.exchange.account import Account
 from papertrading.domain.exchange.candle_matcher import CandleMatcher
+from papertrading.domain.exchange.futures_account import FuturesAccount, Liquidation, PositionView
 from papertrading.domain.exchange.rules import validate_order, would_take
 from papertrading.domain.exchange.symbols import SymbolInfo
 from papertrading.domain.exchange.wallet import Wallet
@@ -29,6 +30,7 @@ from papertrading.domain.models import (
 )
 
 _BPS = Decimal("10000")
+_ZERO = Decimal("0")
 _FIELDS = frozenset(
     {
         "symbol",
@@ -41,14 +43,26 @@ _FIELDS = frozenset(
         "trailing_delta",
         "time_in_force",
         "client_order_id",
+        "reduce_only",
+        "position_side",
     }
 )
+_BOTH = "BOTH"
 
 
 @dataclass(frozen=True, slots=True)
 class EquityPoint:
     time: int
     equity: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class FuturesView:
+    """F25: the positions at this candle, its funding and the liquidations it caused."""
+
+    positions: list[PositionView]
+    funding: Decimal
+    liquidations: list[Liquidation]
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,10 +75,32 @@ class PortfolioView:
     open_orders: list[Order]
     new_fills: list[Fill]
     rejected: list[ErrorInfo]
+    futures: FuturesView | None = None
 
 
 def _d(value: float) -> Decimal:
     return Decimal(str(value))
+
+
+def _futures_account(
+    settings: BacktestSettings, symbols: Mapping[str, SymbolInfo], quote_asset: str
+) -> FuturesAccount:
+    run = settings.futures
+    if run is None:
+        raise shape_error("market", "a futures account needs futures settings")
+    account = FuturesAccount(
+        symbols,
+        run.brackets,
+        settings.fees,
+        quote_asset,
+        settings.initial_balances.get(quote_asset, _ZERO),
+        run.leverage,
+        run.margin_mode,
+        run.position_mode,
+        run.trigger_price_type,
+    )
+    account.set_leverage(settings.symbol, run.leverage)
+    return account
 
 
 def _decimal(intent: Mapping[str, object], key: str) -> Decimal | None:
@@ -128,7 +164,18 @@ def to_request(intent: Mapping[str, object], symbol: str) -> OrderRequest:
         trailing_delta=_int(intent, "trailing_delta"),
         time_in_force=_optional_enum(intent, "time_in_force", TimeInForce),
         client_order_id=_text(intent, "client_order_id"),
+        reduce_only=_flag(intent, "reduce_only"),
+        position_side=_text(intent, "position_side") or _BOTH,
     )
+
+
+def _flag(intent: Mapping[str, object], key: str) -> bool:
+    raw = intent.get(key)
+    if raw is None:
+        return False
+    if not isinstance(raw, bool):
+        raise shape_error(key, f"{key} must be true or false, got {raw!r}")
+    return raw
 
 
 def _mapping(raw: object, key: str) -> Mapping[str, object]:
@@ -163,7 +210,14 @@ class Engine:
         self._settings = settings
         self._info = _symbol_info(symbols, settings.symbol)
         self.wallet = Wallet(settings.initial_balances)
-        self.account = Account(self.wallet, symbols, settings.fees)
+        self.futures_account: FuturesAccount | None = None
+        self.account: Account | FuturesAccount
+        if settings.futures is None:
+            self.account = Account(self.wallet, symbols, settings.fees)
+        else:
+            self.futures_account = _futures_account(settings, symbols, self._info.quote_asset)
+            self.account = self.futures_account
+            self.wallet = self.futures_account.wallet
         self.matcher = CandleMatcher(
             self.account,
             settings,
@@ -175,8 +229,15 @@ class Engine:
         self.rejected: list[ErrorInfo] = []
         self.rejected_count = 0
         self._pending: list[ErrorInfo] = []
+        self._funding_index = 0
+        self.funding_paid = _ZERO
+        self.funding_received = _ZERO
+        self.max_leverage_used = _ZERO
+        self.mark_missing = 0
 
     def process(self, candle: Candle) -> PortfolioView:
+        if self.futures_account is not None and self._settings.futures is not None:
+            return self._process_futures(candle, self.futures_account, self._settings.futures)
         fills = self.matcher.on_candle(candle)
         for info in self.matcher.drain_errors():
             self._reject(info)
@@ -197,6 +258,73 @@ class Engine:
         )
         self._pending = []
         return view
+
+    def _process_futures(
+        self, candle: Candle, account: FuturesAccount, run: FuturesRun
+    ) -> PortfolioView:
+        """Order of a candle: fills on the trade candle, then the funding times inside it, then
+        the liquidation check on the mark candle's high and low."""
+        symbol = self._settings.symbol
+        mark = run.marks.get(candle.t)
+        fills = self.matcher.on_candle(candle, mark)
+        for info in self.matcher.drain_errors():
+            self._reject(info)
+        funding = self._apply_funding(candle, account, run)
+        if mark is None:
+            self.mark_missing += 1
+        high, low, close = (
+            (candle.h, candle.l, candle.c) if mark is None else (mark.h, mark.l, mark.c)
+        )
+        events = account.check_liquidation(symbol, _d(high), _d(low), candle.t)
+        mark_close = _d(close)
+        equity = account.equity({symbol: mark_close})
+        self._track_leverage(account, mark_close, equity)
+        self.equity_curve.append(EquityPoint(candle.t, equity))
+        net = account.net_size(symbol)
+        view = PortfolioView(
+            time=candle.t,
+            quote_free=account.wallet.balance(account.quote_asset).free,
+            base_total=net,
+            base_free=net,
+            equity=equity,
+            open_orders=account.open_orders(symbol),
+            new_fills=fills,
+            rejected=self._pending,
+            futures=FuturesView(account.views(symbol, mark_close), funding, events),
+        )
+        self._pending = []
+        return view
+
+    def _apply_funding(self, candle: Candle, account: FuturesAccount, run: FuturesRun) -> Decimal:
+        """Funding times in [candle.t, candle.t + step) are charged at the mark price of their
+        mark candle (its open). A time with no mark candle uses the trade close."""
+        symbol = self._settings.symbol
+        total = _ZERO
+        end = candle.t + run.step_ms
+        points = run.funding
+        while self._funding_index < len(points) and points[self._funding_index].time < end:
+            point = points[self._funding_index]
+            self._funding_index += 1
+            if point.time < candle.t:
+                continue
+            aligned = point.time - point.time % run.step_ms
+            mark = run.marks.get(aligned)
+            price = _d(candle.c) if mark is None else _d(mark.o)
+            for cash in account.apply_funding_by_leg(symbol, point.rate, price, point.time):
+                total += cash
+                if cash < _ZERO:
+                    self.funding_paid -= cash
+                else:
+                    self.funding_received += cash
+        return total
+
+    def _track_leverage(self, account: FuturesAccount, mark: Decimal, equity: Decimal) -> None:
+        if equity <= _ZERO:
+            return
+        gross = sum((abs(p.size) * mark for p in account.positions(self._settings.symbol)), _ZERO)
+        used = gross / equity
+        if used > self.max_leverage_used:
+            self.max_leverage_used = used
 
     def submit(self, intents: Sequence[Mapping[str, object]], candle: Candle) -> list[Order]:
         placed: list[Order] = []
@@ -221,6 +349,10 @@ class Engine:
     def _place(self, req: OrderRequest, candle: Candle) -> Order:
         if req.symbol != self._settings.symbol:
             raise unknown_symbol_error(req.symbol)
+        if self.futures_account is None and (req.reduce_only or req.position_side != _BOTH):
+            raise shape_error(
+                "reduce_only", "reduce_only and position_side need a futures backtest"
+            )
         ref = _d(candle.c)
         if req.type is OrderType.LIMIT_MAKER:
             validate_order(req, self._info, ref)

@@ -21,6 +21,8 @@ from papertrading.domain.errors import DomainError
 
 TOOLS = {
     "get_guide",
+    "get_positions",
+    "set_futures_mode",
     "list_data",
     "download_data",
     "validate_strategy",

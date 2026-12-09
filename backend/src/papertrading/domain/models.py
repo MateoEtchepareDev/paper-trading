@@ -110,6 +110,8 @@ class OrderRequest:
     client_order_id: str | None = None
     source: OrderSource = OrderSource.LLM
     source_id: str | None = None
+    reduce_only: bool = False  # F25 futures: may only shrink a position
+    position_side: str = "BOTH"  # F25 futures: BOTH in one-way mode, LONG or SHORT in hedge
 
     def __post_init__(self) -> None:
         for name, value in (
@@ -155,6 +157,9 @@ class Order:
     source: OrderSource
     source_id: str | None
     order_list_id: int = -1
+    reduce_only: bool = False  # F25 futures
+    position_side: str = "BOTH"  # F25 futures
+    trigger_price_type: str = "LAST"  # F25 futures: a stop triggers on LAST or MARK
 
 
 @dataclass(frozen=True, slots=True)

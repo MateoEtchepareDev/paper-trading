@@ -1,6 +1,9 @@
+from __future__ import annotations
+
 import difflib
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Protocol
 
 from papertrading.application.ports import (
@@ -11,6 +14,7 @@ from papertrading.application.ports import (
     MarketDataSource,
     SymbolInfoStore,
 )
+from papertrading.domain.engine.settings import FundingPoint
 from papertrading.domain.errors import DomainError, ErrorCode, ErrorInfo, shape_error
 from papertrading.domain.exchange.fees import FeeSchedule
 from papertrading.domain.exchange.symbols import SymbolInfo
@@ -48,6 +52,38 @@ class CandleSource(Protocol):
     ) -> list[Candle]: ...
 
     async def now(self) -> int: ...
+
+
+class FuturesDataSource(Protocol):
+    """F25: the mark price candles and the funding rates of a USDⓈ-M venue."""
+
+    exchange: str
+
+    async def fetch_mark_candles(
+        self, symbol: str, timeframe: str, start: int, end: int
+    ) -> list[Candle]: ...
+
+    async def fetch_funding_rates(
+        self, symbol: str, start: int, end: int
+    ) -> list[FundingPoint]: ...
+
+    async def now(self) -> int: ...
+
+
+FUNDING_BUCKET = "1h"  # funding points are stored under this timeframe (their times are on it)
+
+
+def _mark_label(source: FuturesDataSource) -> str:
+    return f"{source.exchange}-mark"
+
+
+def _funding_label(source: FuturesDataSource) -> str:
+    return f"{source.exchange}-funding"
+
+
+def _funding_candle(point: FundingPoint) -> Candle:
+    rate = float(point.rate)
+    return Candle(t=point.time, o=rate, h=rate, l=rate, c=rate, v=0.0)
 
 
 @dataclass(frozen=True)
@@ -168,6 +204,7 @@ class MarketDataService:
         symbol_max_age_ms: int = _DEFAULT_MAX_AGE_MS,
         yahoo: CandleSource | None = None,
         fetched: FetchedRangeStore | None = None,
+        futures: FuturesDataSource | None = None,
     ) -> None:
         self._source = source
         self._candles = candles
@@ -176,6 +213,7 @@ class MarketDataService:
         self._max_age_ms = symbol_max_age_ms
         self._yahoo = yahoo
         self._fetched = fetched
+        self._futures = futures
 
     async def symbols(self) -> dict[str, SymbolInfo]:
         return {**(await self._catalog())[0], **self._yahoo_registry()[0]}
@@ -257,6 +295,81 @@ class MarketDataService:
 
     def list(self) -> list[DatasetInfo]:
         return self._candles.list()
+
+    def _futures_source(self) -> FuturesDataSource:
+        if self._futures is None:
+            raise DomainError(
+                ErrorInfo(
+                    code="futures_unavailable",
+                    message="No USDⓈ-M futures data source is configured.",
+                    hint="futures data needs Binance public data or PT_FAKE_MARKET=1",
+                )
+            )
+        return self._futures
+
+    async def download_mark(
+        self, symbol: str, timeframe: str, start: int, end: int
+    ) -> DownloadReport:
+        """Mark price candles of a futures symbol, stored like candles under <venue>-mark."""
+        source = self._futures_source()
+        step = _timeframe_ms(timeframe)
+        start = _round_down(start, step)
+        end = min(_round_down(end, step), _round_down(await source.now(), step))
+        label = _mark_label(source)
+        if end <= start:
+            return DownloadReport(symbol, timeframe, start, end, 0, 0, [], [])
+        already = len(self._candles.read(label, symbol, timeframe, start, end))
+        holes = subtract_ranges(start, end, self._candles.coverage(label, symbol, timeframe))
+        warnings: list[str] = []
+        downloaded = 0
+        for h_start, h_end in holes:
+            fetched = await source.fetch_mark_candles(symbol, timeframe, h_start, h_end)
+            good, problems = clean_candles(fetched, timeframe, h_start, h_end)
+            warnings.extend(problems)
+            if good:
+                self._candles.write(label, symbol, timeframe, good)
+                downloaded += len(good)
+        stored = self._candles.read(label, symbol, timeframe, start, end)
+        gaps = gaps_for([c.t for c in stored], timeframe, start, end, False)
+        return DownloadReport(symbol, timeframe, start, end, downloaded, already, gaps, warnings)
+
+    def load_mark(self, symbol: str, timeframe: str, start: int, end: int) -> LoadedCandles:
+        label = _mark_label(self._futures_source())
+        step = _timeframe_ms(timeframe)
+        start = _round_down(start, step)
+        end = _round_down(end, step)
+        candles = self._candles.read(label, symbol, timeframe, start, end)
+        return LoadedCandles(
+            candles=candles,
+            fingerprint=self._candles.fingerprint(label, symbol, timeframe, start, end),
+            gaps=gaps_for([c.t for c in candles], timeframe, start, end, False),
+        )
+
+    async def download_funding(self, symbol: str, start: int, end: int) -> DownloadReport:
+        """Historical funding rates, stored one point per funding time (o=h=l=c=rate)."""
+        source = self._futures_source()
+        end = min(end, await source.now())
+        label = _funding_label(source)
+        if end <= start:
+            return DownloadReport(symbol, FUNDING_BUCKET, start, end, 0, 0, [], [])
+        already = len(self._candles.read(label, symbol, FUNDING_BUCKET, start, end))
+        holes = subtract_ranges(start, end, self._candles.coverage(label, symbol, FUNDING_BUCKET))
+        downloaded = 0
+        for h_start, h_end in holes:
+            points = await source.fetch_funding_rates(symbol, h_start, h_end)
+            if points:
+                self._candles.write(
+                    label, symbol, FUNDING_BUCKET, [_funding_candle(p) for p in points]
+                )
+                downloaded += len(points)
+        return DownloadReport(symbol, FUNDING_BUCKET, start, end, downloaded, already, [], [])
+
+    def load_funding(self, symbol: str, start: int, end: int) -> tuple[list[FundingPoint], str]:
+        """Stored funding points in [start, end) and their fingerprint."""
+        label = _funding_label(self._futures_source())
+        candles = self._candles.read(label, symbol, FUNDING_BUCKET, start, end)
+        points = [FundingPoint(c.t, Decimal(str(c.c))) for c in candles]
+        return points, self._candles.fingerprint(label, symbol, FUNDING_BUCKET, start, end)
 
     @property
     def exchange(self) -> str:

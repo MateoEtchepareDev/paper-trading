@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from enum import StrEnum
 from secrets import token_hex
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from papertrading.application.ports import TIMEFRAME_MS, RunQuery, RunRow
 from papertrading.domain.engine.step import EquityPoint
@@ -95,6 +95,11 @@ class BacktestRequest:
     name: str | None = None
     strategy: str | None = None
     strategy_version: int | None = None
+    market: str = "spot"  # F25: "spot" or "futures" (USDⓈ-M, Binance)
+    leverage: int = 1  # F25: futures only, 1 to 125 and within the bracket of the position
+    margin_mode: str = "ISOLATED"  # F25: ISOLATED or CROSS
+    position_mode: str = "ONE_WAY"  # F25: ONE_WAY or HEDGE
+    trigger_price_type: str = "LAST"  # F25: stop orders trigger on LAST or MARK price
 
 
 @dataclass
@@ -120,6 +125,7 @@ class RunRecord:
     notices: list[Notice] = field(default_factory=list[Notice])
     error: ErrorInfo | None = None
     timings: dict[str, int] = field(default_factory=dict[str, int])
+    futures: dict[str, Any] | None = None  # F25: brackets version, final positions, liquidations
 
 
 class RunRegistry:

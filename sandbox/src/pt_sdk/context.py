@@ -12,6 +12,62 @@ MAX_LOG_LINES = 200
 QUOTE_DECIMALS = 8
 _LIMIT_TYPES = frozenset({"LIMIT", "STOP_LOSS_LIMIT", "TAKE_PROFIT_LIMIT"})
 _FLOAT_FIELDS = ("position", "cash", "equity")
+_POSITION_FIELDS = (
+    "side",
+    "entry",
+    "unrealised_pnl",
+    "liquidation_price",
+    "margin_ratio",
+    "leverage",
+)
+
+
+class Position(float):
+    """ctx.position: the signed size (spot: the base held, never negative). It is still a float,
+    so `ctx.position > 0` works as before; futures fields are attributes: side ("LONG", "SHORT"
+    or None when flat or hedged), entry, unrealised_pnl, liquidation_price, margin_ratio and
+    leverage. Spot and flat positions have None in them."""
+
+    side: str | None
+    entry: float | None
+    unrealised_pnl: float | None
+    liquidation_price: float | None
+    margin_ratio: float | None
+    leverage: int | None
+
+
+def _position_value(portfolio: Mapping[str, Any]) -> Position:
+    size = float(portfolio.get(_FLOAT_FIELDS[0], 0.0))
+    value = Position(size)
+    for name in _POSITION_FIELDS:
+        setattr(value, name, None)
+    legs = _futures_legs(portfolio)
+    if len(legs) == 1:
+        leg = legs[0]
+        value.side = _side_name(float(leg["size"]))
+        for name in _POSITION_FIELDS[1:]:
+            setattr(value, name, _optional_float(leg.get(name)))
+        value.leverage = int(leg["leverage"])
+    elif size > 0:
+        value.side = "LONG"
+    return value
+
+
+def _side_name(size: float) -> str | None:
+    if size > 0:
+        return "LONG"
+    return "SHORT" if size < 0 else None
+
+
+def _futures_legs(portfolio: Mapping[str, Any]) -> list[dict[str, Any]]:
+    futures = portfolio.get("futures")
+    if not isinstance(futures, Mapping):
+        return []
+    return [dict(leg) for leg in futures.get("positions", [])]
+
+
+def _optional_float(value: object) -> float | None:
+    return None if value is None else float(str(value))
 
 
 class StrategyError(Exception):
@@ -155,7 +211,7 @@ class Context:
     low: np.ndarray
     close: np.ndarray
     volume: np.ndarray
-    position: float
+    position: Position
     position_free: float
     cash: float
     equity: float
@@ -180,7 +236,7 @@ class Context:
         self.close = bars.close
         self.volume = bars.volume
         self._bars = bars
-        self.position = float(portfolio.get(_FLOAT_FIELDS[0], 0.0))
+        self.position = _position_value(portfolio)
         self.position_free = float(portfolio.get("base_free", self.position))
         self._cancelled: set[Any] = set()
         self.cash = float(portfolio.get(_FLOAT_FIELDS[1], 0.0))
@@ -223,9 +279,24 @@ class Context:
         trailing: int | None = None,
         maker: bool = False,
         tif: str | None = None,
+        reduce_only: bool = False,
+        position_side: str | None = None,
     ) -> str:
+        """Buy. In futures, a buy closes a short or opens a long. reduce_only=True only shrinks
+        a position; position_side ("BOTH", "LONG" or "SHORT") is needed in hedge mode."""
         return self._place(
-            "BUY", quantity, quote, percent, price, stop, take_profit, trailing, maker, tif
+            "BUY",
+            quantity,
+            quote,
+            percent,
+            price,
+            stop,
+            take_profit,
+            trailing,
+            maker,
+            tif,
+            reduce_only,
+            position_side,
         )
 
     def sell(
@@ -240,9 +311,23 @@ class Context:
         trailing: int | None = None,
         maker: bool = False,
         tif: str | None = None,
+        reduce_only: bool = False,
+        position_side: str | None = None,
     ) -> str:
+        """Sell. In futures, a sell closes a long or opens a short (see buy for reduce_only)."""
         return self._place(
-            "SELL", quantity, quote, percent, price, stop, take_profit, trailing, maker, tif
+            "SELL",
+            quantity,
+            quote,
+            percent,
+            price,
+            stop,
+            take_profit,
+            trailing,
+            maker,
+            tif,
+            reduce_only,
+            position_side,
         )
 
     def cancel(self, order_id: str | int) -> None:
@@ -293,10 +378,18 @@ class Context:
         trailing: int | None,
         maker: bool,
         tif: str | None,
+        reduce_only: bool = False,
+        position_side: str | None = None,
     ) -> str:
         _check_maker(maker, price, stop, take_profit, trailing)
         _check_one_size(quantity, quote, percent)
         if stop is not None and take_profit is not None:
+            if reduce_only:
+                raise StrategyError(
+                    "order_args",
+                    "reduce_only= is not available with stop= and take_profit= together",
+                    "place the stop and the take-profit as separate reduce_only orders",
+                )
             return self._place_oco(side, quantity, percent, price, stop, take_profit, trailing, tif)
         kind = _order_type(
             price=price, stop=stop, take_profit=take_profit, trailing=trailing, maker=maker
@@ -320,6 +413,10 @@ class Context:
         _add_prices(intent, price, stop, take_profit, trailing)
         if kind in _LIMIT_TYPES:
             intent["time_in_force"] = tif or "GTC"
+        if reduce_only:
+            intent["reduce_only"] = True
+        if position_side is not None:
+            intent["position_side"] = position_side
         self._session.intents.append(intent)
         return local_id
 

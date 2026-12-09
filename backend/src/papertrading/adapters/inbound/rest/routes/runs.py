@@ -29,6 +29,7 @@ from papertrading.adapters.inbound.rest.schemas import (
     TradesPage,
 )
 from papertrading.application.benchmark import buy_and_hold
+from papertrading.application.futures_settings import resolve_futures
 from papertrading.application.ports import TIMEFRAME_MS, RunQuery
 from papertrading.application.runs import (
     BacktestRequest,
@@ -78,6 +79,15 @@ async def _start(api: ApiContext, body: RunIn) -> RunRecord:
         resolved = await api.services.strategies.resolve(body.strategy)
         run_code = resolved.code
         strategy_name, strategy_version = resolved.name, resolved.version
+    futures = resolve_futures(
+        api.services.futures_settings,
+        body.symbol,
+        body.market,
+        body.leverage,
+        body.margin_mode,
+        body.position_mode,
+        body.trigger_price_type,
+    )
     request = BacktestRequest(
         code=run_code,
         symbol=body.symbol,
@@ -90,6 +100,11 @@ async def _start(api: ApiContext, body: RunIn) -> RunRecord:
         seed=body.seed,
         strategy=strategy_name,
         strategy_version=strategy_version,
+        market=body.market,
+        leverage=futures.leverage,
+        margin_mode=futures.margin_mode,
+        position_mode=futures.position_mode,
+        trigger_price_type=futures.trigger_price_type,
     )
     return await api.services.backtests.start(request)
 

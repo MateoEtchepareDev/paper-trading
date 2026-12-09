@@ -22,6 +22,7 @@ from papertrading.adapters.inbound.rest.routes import (
     compare,
     data,
     events,
+    futures,
     guide,
     live,
     markets,
@@ -93,6 +94,7 @@ def install_api(app: FastAPI, services: Services) -> None:
         compare,
         bots,
         sweeps,
+        futures,
     ):
         app.include_router(module.router, prefix=API_PREFIX)
 

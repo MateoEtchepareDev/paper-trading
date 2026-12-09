@@ -7,11 +7,12 @@ within seconds of a run, and every call with the same clock reading returns the 
 
 import asyncio
 import math
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from decimal import Decimal
 from typing import Any
 
 from papertrading.application.ports import StreamEvent, StreamState, StreamStatus, Ticker
+from papertrading.domain.engine.settings import FundingPoint
 from papertrading.domain.errors import unknown_symbol_error
 from papertrading.domain.exchange.book import OrderBook, PublicTrade
 from papertrading.domain.exchange.fees import FeeSchedule
@@ -243,3 +244,41 @@ def _bar(base: float, index: int) -> dict[str, float]:
         "Close": close,
         "Volume": 1_000_000.0 + index * 1000.0,
     }
+
+
+FUNDING_EVERY_MS = 8 * 3_600_000
+FAKE_FUNDING_RATE = Decimal("0.0001")
+
+
+class FakeFutures:
+    """F25 offline USDⓈ-M data: mark candles and funding points. With no scripted data, the mark
+    price equals the offline trade candles and funding is 0.01% every 8 hours. Tests script both."""
+
+    exchange = "binanceusdm"
+
+    def __init__(
+        self,
+        clock: Callable[[], int],
+        marks: Mapping[str, Sequence[Candle]] | None = None,
+        funding: Mapping[str, Sequence[FundingPoint]] | None = None,
+    ) -> None:
+        self._clock = clock
+        self._marks = marks
+        self._funding = funding
+        self._trades = FakeMarket(clock)
+
+    async def now(self) -> int:
+        return self._clock()
+
+    async def fetch_mark_candles(
+        self, symbol: str, timeframe: str, start: int, end: int
+    ) -> list[Candle]:
+        if self._marks is None:
+            return await self._trades.fetch_candles(symbol, timeframe, start, end)
+        return [c for c in self._marks.get(symbol, ()) if start <= c.t < end]
+
+    async def fetch_funding_rates(self, symbol: str, start: int, end: int) -> list[FundingPoint]:
+        if self._funding is None:
+            first = -(-start // FUNDING_EVERY_MS) * FUNDING_EVERY_MS
+            return [FundingPoint(t, FAKE_FUNDING_RATE) for t in range(first, end, FUNDING_EVERY_MS)]
+        return [p for p in self._funding.get(symbol, ()) if start <= p.time < end]

@@ -12,8 +12,9 @@ from papertrading.adapters.outbound.sandbox.client import (
     SandboxError,
     SandboxUnavailable,
 )
-from papertrading.domain.engine.step import PortfolioView
+from papertrading.domain.engine.step import FuturesView, PortfolioView
 from papertrading.domain.errors import DomainError, ErrorInfo
+from papertrading.domain.exchange.futures_account import PositionView
 from papertrading.domain.exchange.symbols import SymbolInfo
 from papertrading.domain.models import Candle, Fill, Order
 from pt_protocol.address import Address
@@ -111,8 +112,36 @@ def whole_steps(amount: Decimal, step: Decimal) -> Decimal:
     return (amount / step).to_integral_value(rounding=ROUND_DOWN) * step
 
 
-def portfolio_payload(view: PortfolioView, step: Decimal) -> dict[str, object]:
+def _position_payload(view: PositionView) -> dict[str, object]:
     return {
+        "symbol": view.symbol,
+        "side": str(view.side),
+        "size": float(view.size),
+        "entry": float(view.entry),
+        "mark": float(view.mark),
+        "unrealised_pnl": float(view.unrealised),
+        "liquidation_price": None
+        if view.liquidation_price is None
+        else float(view.liquidation_price),
+        "margin_ratio": float(view.margin_ratio),
+        "leverage": view.leverage,
+        "margin": float(view.margin),
+    }
+
+
+def _futures_payload(futures: FuturesView) -> dict[str, object]:
+    return {
+        "positions": [_position_payload(view) for view in futures.positions],
+        "funding": float(futures.funding),
+        "liquidations": [
+            {"side": str(event.side), "size": float(event.size), "price": float(event.price)}
+            for event in futures.liquidations
+        ],
+    }
+
+
+def portfolio_payload(view: PortfolioView, step: Decimal) -> dict[str, object]:
+    payload: dict[str, object] = {
         "position": float(whole_steps(view.base_total, step)),
         "base_free": float(whole_steps(view.base_free, step)),
         "cash": float(view.quote_free),
@@ -124,6 +153,9 @@ def portfolio_payload(view: PortfolioView, step: Decimal) -> dict[str, object]:
             for info in view.rejected
         ],
     }
+    if view.futures is not None:
+        payload["futures"] = _futures_payload(view.futures)
+    return payload
 
 
 class SandboxSessionAdapter:

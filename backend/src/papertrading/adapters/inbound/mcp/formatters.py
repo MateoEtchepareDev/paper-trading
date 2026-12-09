@@ -3,7 +3,9 @@
 import json
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
+from typing import Any
 
+from papertrading.application.futures_backtest import run_futures_report
 from papertrading.application.ports import TIMEFRAME_MS, DatasetInfo, RunRow
 from papertrading.application.runs import RunRecord, code_hash
 from papertrading.application.validate_holdout import HoldoutCheck
@@ -109,6 +111,35 @@ def significance_line(metrics: Metrics) -> str:
     )
 
 
+def futures_text(record: RunRecord) -> str:
+    req = record.request
+    if req.market != "futures":
+        return f"run {record.run_id} is a spot run: no futures positions"
+    data = run_futures_report(record)
+    lines = [
+        f"run {record.run_id} futures: {req.symbol} {req.leverage}x {req.margin_mode.lower()}, "
+        f"{req.position_mode.lower()}, trigger {req.trigger_price_type}",
+    ]
+    positions: list[dict[str, Any]] = data["positions"]
+    if not positions:
+        lines.append("no open position at the end")
+    for pos in positions:
+        lines.append(
+            f"open {pos['side']} {pos['size']} at {pos['entry']}, mark {pos['mark']}, "
+            f"unrealised {pos['unrealised']}, liquidation {pos['liquidation_price']}, "
+            f"margin ratio {pos['margin_ratio']}"
+        )
+    liquidations: list[dict[str, Any]] = data["liquidations"]
+    lines.append(f"{len(liquidations)} liquidation(s)")
+    if record.metrics is not None:
+        m = record.metrics
+        lines.append(
+            f"funding paid {m.funding_paid:.2f}, received {m.funding_received:.2f}; "
+            f"max leverage used {m.max_leverage_used:.2f}x"
+        )
+    return fit_summary(lines)
+
+
 def backtest_summary(record: RunRecord) -> str:
     req = record.request
     lines = [
@@ -116,6 +147,10 @@ def backtest_summary(record: RunRecord) -> str:
         f"{req.symbol} {req.timeframe}, {fmt_day(req.start)} to {fmt_day(req.end)}, "
         f"{record.bars} bars" + (" (end shortened by the holdout)" if _clipped(record) else ""),
     ]
+    if req.market == "futures":
+        lines.append(
+            f"futures {req.leverage}x {req.margin_mode.lower()}, {req.position_mode.lower()}"
+        )
     if record.metrics is not None:
         lines.extend(_metric_lines(record.metrics, record.quote_asset))
     if record.error is not None:

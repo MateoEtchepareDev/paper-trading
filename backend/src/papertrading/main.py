@@ -31,15 +31,21 @@ from papertrading.adapters.inbound.rest.static import default_web_dist, install_
 from papertrading.adapters.outbound.admin_token import load_or_create_admin_token
 from papertrading.adapters.outbound.agent_prompts import load_agent_prompt
 from papertrading.adapters.outbound.guide_files import load_examples, load_guide
+from papertrading.adapters.outbound.market_data.ccxt_futures import CcxtFuturesSource
 from papertrading.adapters.outbound.market_data.ccxt_source import CcxtBinanceSource
 from papertrading.adapters.outbound.market_data.ccxt_stream import CcxtBinanceStream
 from papertrading.adapters.outbound.market_data.ccxt_ticker import CcxtBinanceTicker
-from papertrading.adapters.outbound.market_data.fake_market import FakeMarket, fake_yahoo_downloader
+from papertrading.adapters.outbound.market_data.fake_market import (
+    FakeFutures,
+    FakeMarket,
+    fake_yahoo_downloader,
+)
 from papertrading.adapters.outbound.market_data.yfinance_source import YahooSource
 from papertrading.adapters.outbound.model import make_client
 from papertrading.adapters.outbound.notify.webhook import HttpxNotifier
 from papertrading.adapters.outbound.sandbox.session import SandboxPortAdapter
 from papertrading.adapters.outbound.storage.agent_store import SqliteAgentStore
+from papertrading.adapters.outbound.storage.brackets_file import load_brackets
 from papertrading.adapters.outbound.storage.candle_store import ParquetCandleStore
 from papertrading.adapters.outbound.storage.database import Database
 from papertrading.adapters.outbound.storage.event_store import SqliteFeedStore
@@ -61,6 +67,7 @@ from papertrading.application.alerts import AlertService, WebhookSender
 from papertrading.application.briefing import BriefingService
 from papertrading.application.events import EventFeed
 from papertrading.application.fee_settings import FeeSettings, PersonSettingStore, load_use_bnb
+from papertrading.application.futures_settings import FuturesSettingsService
 from papertrading.application.get_guide import GetGuide
 from papertrading.application.guard import GuardService
 from papertrading.application.jobs import JobRunner
@@ -102,6 +109,7 @@ def build_services(settings: Settings) -> Services:
     clock = _now_ms
     source, ticker, stream_factory = _exchange(settings, clock)
     db = Database(settings.data_dir / "papertrading.db")
+    futures = FakeFutures(clock) if settings.fake_market else CcxtFuturesSource()
     market = MarketDataService(
         source,
         ParquetCandleStore(settings.data_dir),
@@ -109,6 +117,7 @@ def build_services(settings: Settings) -> Services:
         clock=clock,
         yahoo=_yahoo(settings, clock),
         fetched=SqliteFetchedRanges(db),
+        futures=futures,
     )
     sandbox_address = (
         TcpAddress("127.0.0.1", settings.sandbox_port)
@@ -149,7 +158,14 @@ def build_services(settings: Settings) -> Services:
     agents = AgentService(paper, agent_store, source, clock, live)
     agent_tokens = AgentTokens(agent_store, agent_store, clock)
     alerts.add_on_fire(agents.on_price_alert)
-    backtests = RunBacktest(market, sandbox, registry, clock, guard)
+    backtests = RunBacktest(
+        market,
+        sandbox,
+        registry,
+        clock,
+        guard,
+        brackets=lambda: load_brackets(settings.data_dir),
+    )
     sweeps = SweepService(SqliteSweepStore(db), backtests, registry, market, sandbox, guard, clock)
     reports = AgentReports(
         agent_store, market, source, live, backtests, strategies, registry, clock
@@ -179,7 +195,7 @@ def build_services(settings: Settings) -> Services:
         paper=paper,
         trading=trading,
         briefing=briefing,
-        exchange_closers=_exchange_closers(source, ticker),
+        exchange_closers=_exchange_closers(source, ticker, futures),
         fees=fees,
         wallets=WalletService(paper),
         market=market,
@@ -203,6 +219,9 @@ def build_services(settings: Settings) -> Services:
         agents=agents,
         runner=runner,
         model_settings=model_settings,
+        futures_settings=FuturesSettingsService(
+            settings_store, lambda: load_brackets(settings.data_dir)
+        ),
         supervisor=supervisor,
         reports=reports,
         agent_tokens=agent_tokens,
@@ -334,6 +353,7 @@ def build_tools(services: Services) -> BacktestTools:
         services.max_wait_s,
         services.strategies,
         services.guard,
+        services.futures_settings,
     )
 
 

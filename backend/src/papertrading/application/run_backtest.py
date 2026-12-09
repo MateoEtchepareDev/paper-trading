@@ -5,6 +5,11 @@ from dataclasses import replace
 from decimal import Decimal
 from secrets import token_hex
 
+from papertrading.application.futures_backtest import (
+    check_futures_request,
+    load_inputs,
+    outcome,
+)
 from papertrading.application.guard import KIND_BACKTEST, KIND_HOLDOUT, GuardService
 from papertrading.application.market_data import MarketDataService
 from papertrading.application.ports import TIMEFRAME_MS, SandboxPort, SandboxSession
@@ -23,6 +28,7 @@ from papertrading.domain.engine.magnifier import (
 from papertrading.domain.engine.settings import BacktestSettings
 from papertrading.domain.engine.step import Engine
 from papertrading.domain.errors import DomainError, ErrorInfo
+from papertrading.domain.exchange.brackets import BracketBook, default_bracket_book
 from papertrading.domain.exchange.fees import FeeSchedule
 from papertrading.domain.exchange.symbols import SymbolInfo
 from papertrading.domain.guard.warnings import Notice, run_notices
@@ -48,6 +54,16 @@ def check_request(req: BacktestRequest) -> None:
         raise invalid_request("start", "start must be before end (ms since the epoch, UTC)")
     if req.initial_quote <= 0:
         raise invalid_request("initial_quote", "initial_quote must be greater than 0")
+    error = check_futures_request(
+        req.market,
+        req.leverage,
+        req.margin_mode,
+        req.position_mode,
+        req.trigger_price_type,
+        req.bar_magnifier,
+    )
+    if error is not None:
+        raise DomainError(error)
 
 
 async def drive(
@@ -79,12 +95,14 @@ class RunBacktest:
         registry: RunRegistry,
         clock: Callable[[], int],
         guard: GuardService | None = None,
+        brackets: Callable[[], BracketBook] = default_bracket_book,
     ) -> None:
         self._market = market
         self._sandbox = sandbox
         self._registry = registry
         self._clock = clock
         self._guard = guard if guard is not None else GuardService(None, market, clock)
+        self._brackets = brackets
 
     async def start(self, req: BacktestRequest, sweep_id: str | None = None) -> RunRecord:
         """Validate the request, clip it to the holdout, and register a queued run."""
@@ -210,12 +228,40 @@ class RunBacktest:
                     location="start",
                 )
             )
+        balances = {info.quote_asset: req.initial_quote, info.base_asset: Decimal(0)}
+        futures = None
+        if req.market == "futures":
+            futures = await load_inputs(
+                self._market,
+                self._brackets(),
+                req.symbol,
+                req.timeframe,
+                req.start,
+                req.end,
+                warm_start,
+                loaded.fingerprint,
+                req.leverage,
+                req.margin_mode,
+                req.position_mode,
+                req.trigger_price_type,
+            )
+            record.fingerprint = futures.fingerprint
+            record.futures = {"bracket_digest": futures.digest}
+            if futures.mark_gaps:
+                record.notices.append(
+                    Notice(
+                        "mark_gaps",
+                        f"{futures.mark_gaps} gap(s) in the stored mark price candles",
+                        {"count": futures.mark_gaps},
+                    )
+                )
         settings = BacktestSettings(
             symbol=req.symbol,
-            initial_balances={info.quote_asset: req.initial_quote, info.base_asset: Decimal(0)},
+            initial_balances=balances,
             fees=fees,
             slippage_bps=req.slippage_bps,
             max_volume_pct=req.max_volume_pct,
+            futures=None if futures is None else futures.run,
         )
         if req.bar_magnifier and smaller_timeframe(req.timeframe) is None:
             record.notices.append(
@@ -351,9 +397,25 @@ def _collect(record: RunRecord, engine: Engine, bars: Sequence[Candle], info: Sy
                 dust_qty=float(info.lot_size.step_size),
             )
         )
-        record.metrics = replace(metrics, **_magnifier_counts(engine))
+        record.metrics = replace(metrics, **_magnifier_counts(engine), **_futures_counts(engine))
+    if engine.futures_account is not None:
+        digest = str((record.futures or {}).get("bracket_digest", ""))
+        last = processed[-1] if processed else None
+        record.futures = outcome(engine, req.symbol, last, digest)
     magnifier_on = req.bar_magnifier and smaller_timeframe(req.timeframe) is not None
     record.notices.extend(_operational(engine, open_rt is not None, magnifier_on))
+
+
+def _futures_counts(engine: Engine) -> dict[str, float | int]:
+    account = engine.futures_account
+    if account is None:
+        return {}
+    return {
+        "funding_paid": float(engine.funding_paid),
+        "funding_received": float(engine.funding_received),
+        "liquidations": len(account.liquidations),
+        "max_leverage_used": float(engine.max_leverage_used),
+    }
 
 
 def _magnifier_counts(engine: Engine) -> dict[str, int]:

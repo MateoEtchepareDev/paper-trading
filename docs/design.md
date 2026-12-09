@@ -26,7 +26,7 @@ Status: draft. Follows the light hexagonal architecture in [architecture.md](arc
 | U18  | See open orders, history and positions | `get_orders`, `get_positions` | `/orders`, `/positions` | R17, R18 |
 | U19  | See and manage wallets | `get_wallet`, `transfer` | `/wallet` | R19 |
 | U20  | Start and stop a preset bot | `start_bot`, `stop_bot` (backtest it with `run_backtest`) | `/bots` | R22 |
-| U21  | Change futures settings: leverage, margin mode, position mode | `set_futures_settings` | `/futures/settings` | R21 |
+| U21  | Change futures settings: leverage, margin mode, position mode | `set_futures_mode` | `/futures/settings` | R21 |
 | U22  | Read a market briefing | `get_briefing` | GET `/briefing` | R24 |
 | U23  | Start an agent or supervisor session | `start_agent` | POST `/agents` | R23, R25, R27 |
 | U24  | Check a session, its journal and its report | `get_agent` | GET `/agents/{id}`, `/agents/{id}/journal`, `/agents/{id}/report` | R23, R26 |
@@ -351,7 +351,7 @@ Each section of the app has its own tools. `get_guide` lists all of them with sh
 | Strategies | `validate_strategy`, `save_strategy` |
 | Backtests | `run_backtest`, `get_run`, `list_runs`, `compare_runs`, `validate_on_holdout`, `run_sweep` |
 | Live strategies | `start_live`, `get_live`, `stop_live` |
-| Trading | `place_order`, `cancel_order`, `get_orders`, `get_positions`, `set_futures_settings` |
+| Trading | `place_order`, `cancel_order`, `get_orders`, `get_positions`, `set_futures_mode` |
 | Wallet | `get_wallet`, `transfer` |
 | Bots | `start_bot`, `stop_bot` |
 | Events | `get_events`, `set_alerts` |

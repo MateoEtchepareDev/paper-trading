@@ -35,7 +35,7 @@ Updated by the lead at the end of each loop (see [development.md](development.md
 | F22 | Parameter sweeps | R15 | **done** | [F22](specs/F22-parameter-sweeps.md) | 2026-12-08 |
 | F23 | Bar magnifier | R3 | **done** | [F23](specs/F23-bar-magnifier.md) | 2026-12-08 |
 | F24 | Traditional markets (yfinance) | R1 | **done** | [F24](specs/F24-traditional-markets.md) | 2026-12-08 |
-| F25 | USDⓈ-M futures | R21 | in progress (phase A) | [F25](specs/F25-usdm-futures.md) | |
+| F25 | USDⓈ-M futures | R21 | in progress (phase A done; phase B) | [F25](specs/F25-usdm-futures.md) | |
 | F26 | OTO, OTOCO, take-profit orders, Futures Grid, TWAP, VP | R17, R22 | todo | | |
 | F27 | Bar replay | R14 | todo | | |
 | F28 | Margin and funding arbitrage | R17, R22 | todo | | |

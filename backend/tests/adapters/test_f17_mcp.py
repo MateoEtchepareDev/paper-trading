@@ -93,7 +93,7 @@ async def test_twenty_nine_tools_and_none_of_them_sets_the_webhook(tmp_path: Pat
     server, _, _ = full_server(tmp_path)
     async with create_connected_server_and_client_session(server) as client:
         names = {tool.name for tool in (await client.list_tools()).tools}
-    assert len(names) == 29  # F24 adds list_symbols and get_candles
+    assert len(names) == 30  # F24 adds list_symbols and get_candles; F25 adds 2
     assert {"get_events", "set_alerts"} <= names
     assert not {n for n in names if "webhook" in n or "setting" in n}
 

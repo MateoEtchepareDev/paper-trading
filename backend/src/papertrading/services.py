@@ -12,6 +12,7 @@ from papertrading.application.bots import BotService
 from papertrading.application.briefing import BriefingService
 from papertrading.application.events import EventFeed
 from papertrading.application.fee_settings import FeeSettings
+from papertrading.application.futures_settings import FuturesSettingsService
 from papertrading.application.get_guide import GetGuide
 from papertrading.application.guard import GuardService
 from papertrading.application.jobs import JobRunner
@@ -71,6 +72,7 @@ class Services:
     agent_tokens: AgentTokens | None = None
     reports: AgentReports | None = None
     model_settings: ModelSettingsService | None = None
+    futures_settings: FuturesSettingsService | None = None
     exchange_closers: tuple[Callable[[], Awaitable[None]], ...] = ()
     tickers: TickerService | None = None
     sweeps: SweepService | None = None

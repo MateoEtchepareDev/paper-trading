@@ -147,6 +147,18 @@ class RunIn(Body):
     initial_quote: float = 10000.0
     bar_magnifier: bool = False
     seed: int = 0
+    market: str = "spot"  # F25: spot or futures
+    leverage: int | None = None  # futures; None takes the symbol's saved setting
+    margin_mode: str | None = None
+    position_mode: str | None = None
+    trigger_price_type: str | None = None
+
+
+class FuturesSettingIn(BaseModel):
+    leverage: int
+    margin_mode: str = "ISOLATED"
+    position_mode: str = "ONE_WAY"
+    trigger_price_type: str = "LAST"
 
 
 class MetricsOut(BaseModel):

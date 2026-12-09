@@ -20,6 +20,7 @@ from papertrading.adapters.inbound.mcp.formatters import (
     fmt_num,
     fmt_pct,
     format_error,
+    futures_text,
     holdout_text,
     log_lines,
     request_text,
@@ -30,6 +31,12 @@ from papertrading.adapters.inbound.mcp.formatters import (
     trade_lines,
     validation_ok,
     validation_rejected,
+)
+from papertrading.application.futures_backtest import run_futures_report
+from papertrading.application.futures_settings import (
+    FuturesDefaults,
+    FuturesSettingsService,
+    resolve_futures,
 )
 from papertrading.application.get_guide import GetGuide
 from papertrading.application.guard import GuardService
@@ -215,6 +222,7 @@ class BacktestTools:
         max_wait_s: float,
         strategies: StrategyService,
         guard: GuardService | None = None,
+        futures: FuturesSettingsService | None = None,
     ) -> None:
         self._guide = guide
         self._market = market
@@ -224,6 +232,7 @@ class BacktestTools:
         self._jobs = jobs
         self._max_wait_s = max_wait_s
         self._strategies = strategies
+        self._futures = futures
         self._list_runs = ListRuns(registry)
         self._compare = CompareRuns(registry)
         self._guard = guard if guard is not None else GuardService(None, market, _wall_clock)
@@ -276,6 +285,19 @@ class BacktestTools:
             description="Run a strategy over a period of stored candles and return the summary "
             "with metrics. Give code, or strategy=name (latest) or name@version. Downloads "
             "missing candles first.",
+        )
+        server.add_tool(
+            self.set_futures_mode,
+            name="set_futures_mode",
+            description="Save a symbol's futures settings: leverage (1 to the bracket limit), "
+            "margin_mode ISOLATED or CROSS, position_mode ONE_WAY or HEDGE, trigger_price_type "
+            "LAST or MARK. Futures backtests that leave them out use these.",
+        )
+        server.add_tool(
+            self.get_positions,
+            name="get_positions",
+            description="Futures settings used by a run (run_id), with its final positions, "
+            "liquidations and funding. Without run_id, the saved settings of symbol.",
         )
         server.add_tool(
             self.get_run,
@@ -461,6 +483,11 @@ class BacktestTools:
         initial_quote: float = 10000.0,
         seed: int = 0,
         bar_magnifier: bool = False,
+        market: str = "spot",
+        leverage: int | None = None,
+        margin_mode: str | None = None,
+        position_mode: str | None = None,
+        trigger_price_type: str | None = None,
     ) -> CallToolResult:
         with tool_errors():
             if (code is None) == (strategy is None):
@@ -474,6 +501,9 @@ class BacktestTools:
                 resolved = await self._strategies.resolve(strategy)
                 run_code = resolved.code
                 strategy_name, strategy_version = resolved.name, resolved.version
+            futures = self._futures_defaults(
+                symbol, market, leverage, margin_mode, position_mode, trigger_price_type
+            )
             request = BacktestRequest(
                 code=run_code,
                 symbol=symbol,
@@ -486,6 +516,11 @@ class BacktestTools:
                 seed=seed,
                 strategy=strategy_name,
                 strategy_version=strategy_version,
+                market=market,
+                leverage=futures.leverage,
+                margin_mode=futures.margin_mode,
+                position_mode=futures.position_mode,
+                trigger_price_type=futures.trigger_price_type,
             )
             record = await self._backtests.start(request)
         finished = await self._jobs.submit(self._backtests.run(record), self._max_wait_s)
@@ -496,6 +531,66 @@ class BacktestTools:
             )
             return _text(text, {"run_id": record.run_id, "status": str(record.status)})
         return _text(backtest_summary(record), _run_dict(record))
+
+    def _futures_defaults(
+        self,
+        symbol: str,
+        market: str,
+        leverage: int | None,
+        margin_mode: str | None,
+        position_mode: str | None,
+        trigger_price_type: str | None,
+    ) -> FuturesDefaults:
+        """The call's futures fields, with the saved settings of the symbol for those left out."""
+        return resolve_futures(
+            self._futures, symbol, market, leverage, margin_mode, position_mode, trigger_price_type
+        )
+
+    def _futures_service(self) -> FuturesSettingsService:
+        if self._futures is None:
+            raise DomainError(
+                ErrorInfo(
+                    code="futures_unavailable",
+                    message="Futures settings are not configured.",
+                    hint="start the app with its database",
+                )
+            )
+        return self._futures
+
+    @reports_failures
+    async def set_futures_mode(
+        self,
+        symbol: str,
+        leverage: int,
+        margin_mode: str = "ISOLATED",
+        position_mode: str = "ONE_WAY",
+        trigger_price_type: str = "LAST",
+    ) -> CallToolResult:
+        with tool_errors():
+            saved = self._futures_service().save(
+                symbol, leverage, margin_mode, position_mode, trigger_price_type
+            )
+        text = (
+            f"{symbol} futures: {saved.leverage}x {saved.margin_mode.lower()}, "
+            f"{saved.position_mode.lower()}, trigger {saved.trigger_price_type}; "
+            "futures backtests that leave these out use them"
+        )
+        return _text(text, saved.as_dict())
+
+    @reports_failures
+    async def get_positions(
+        self, run_id: str | None = None, symbol: str | None = None
+    ) -> CallToolResult:
+        with tool_errors():
+            if run_id is not None:
+                record = await self._registry.find(run_id)
+                if record is None:
+                    raise run_not_found(run_id)
+                return _text(futures_text(record), run_futures_report(record))
+            if symbol is None:
+                raise invalid_request("symbol", "give run_id, or symbol for the saved settings")
+            saved = self._futures_service().defaults(symbol)
+            return _text(f"{symbol} saved futures settings", saved.as_dict())
 
     @reports_failures
     async def get_run(
@@ -607,6 +702,11 @@ class BacktestTools:
             "slippage_bps": str(req.slippage_bps),
             "max_volume_pct": None if req.max_volume_pct is None else str(req.max_volume_pct),
             "bar_magnifier": req.bar_magnifier,
+            "market": req.market,
+            "leverage": req.leverage,
+            "margin_mode": req.margin_mode,
+            "position_mode": req.position_mode,
+            "trigger_price_type": req.trigger_price_type,
             "seed": req.seed,
         }
         if include_code:

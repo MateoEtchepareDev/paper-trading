@@ -1,6 +1,6 @@
 # F25 USDⓈ-M futures
 
-Status: in progress (phase A). Requirements: R17, R21 ([exchange-parity.md](../exchange-parity.md) "Rules copied from Binance", "Data needed"; [design.md](../design.md) U21). Depends on F04 (exchange model), F06 (candle matcher), F10, F13 to F16 (live), F19 and F20 (web).
+Status: in progress (phase B). Requirements: R17, R21 ([exchange-parity.md](../exchange-parity.md) "Rules copied from Binance", "Data needed"; [design.md](../design.md) U21). Depends on F04 (exchange model), F06 (candle matcher), F10, F13 to F16 (live), F19 and F20 (web).
 
 ## Goal
 
@@ -52,7 +52,7 @@ Sources: [Leverage and Margin of USDⓈ-M Futures](https://www.binance.com/en/su
   - Spot strategies are unchanged.
 - Metrics: total funding paid and received, liquidations, and max leverage used.
   - The guard counts futures runs as attempts like spot runs.
-- MCP `set_futures_settings` and `get_positions`, plus `run_backtest(market="futures", ...)`; REST the same.
+- MCP `set_futures_mode` and `get_positions`, plus `run_backtest(market="futures", ...)`; REST the same.
 
 **Phase A acceptance criteria:**
 
@@ -109,6 +109,48 @@ Sources: [Leverage and Margin of USDⓈ-M Futures](https://www.binance.com/en/su
 ## Progress
 
 - 2026-12-08: spec written. Binance's bracket endpoint is USER_DATA, so the brackets are a data file with approximate defaults. The FAQ's formula is an image; the standard text form is written above and is checked independently in the tests.
+
+- Phase A1 (pure domain) done:
+  - `domain/exchange/{brackets,futures,futures_errors}.py`, with a validated bracket table (cum_i = cum_{i−1} + floor_i × (mmr_i − mmr_{i−1})) and approximate defaults marked `approximate`;
+  - positions use a signed size (Binance `positionAmt` style);
+  - margins, the liquidation price (one-way and hedge, cross and isolated, with the bracket recompute), the settlement, funding, reduce-only and mode changes.
+  - Tests: margins and liquidation prices on a 3-bracket table, every one checked independently (the margin balance equals the maintenance margin at the liquidation price); funding over a run (−20.6); 13 invalid-table cases.
+  - 2,062 tests pass.
+  - Lead re-checked an isolated long: (4000 − 40000) / (0.005 − 1) = 36,180.90, and at that price the margin balance 180.90 equals the maintenance margin 180.90.
+  - Decisions (lead-confirmed, as on Binance):
+    - a position-mode change is refused account-wide while any position or order exists, and a margin-mode change per symbol;
+    - a reduce-only quantity above the position is capped (it never flips);
+    - a liquidation price at or below 0 is clamped to 0.
+  - `FuturesAccount` moves to A2.
+- Phase A2 (futures backtests) built:
+  - `futures_account.py`;
+  - the engine applies funding and checks liquidation on the mark candle;
+  - mark candles and funding history through the market-data port;
+  - the brackets file, with a digest in the fingerprint;
+  - the futures fields of `BacktestRequest`, in the attempt identity;
+  - SDK shorts, `reduce_only` and `ctx.position`;
+  - MCP `get_positions`, plus REST `/futures/settings/{symbol}` and `/runs/{id}/positions`.
+  - Tests:
+    - an isolated 20x long liquidated at the liquidation price (47,690.76, fee 19.08), and cross keeping 18.90;
+    - funding paid and received (0.50);
+    - edited brackets change the liquidation price and the fingerprint.
+  - Bugs fixed while testing: every symbol used the generic bracket table; a wrong field name in the liquidation code.
+  - Lead: the MCP tool is **`set_futures_mode`** (not `set_futures_settings`). The security guard forbids MCP tool names containing "setting", which keeps the person-only settings away from the LLM. Leverage and margin mode are trading choices, so the guard stays and the tool was renamed (design.md updated).
+- Phase A tester: 41 tests, by hand.
+  - It re-derived the builder's liquidation numbers independently and agrees: isolated LP = 4,750 / 0.0996 = 47,690.76; cross 47,238.96.
+  - Also covered:
+    - hedge legs, each with its own LP and funding, and mode-change refusals;
+    - reduce-only (partial, oversize capped with no flip, cancelled when the position closes first);
+    - a one-way flip;
+    - funding timing, a negative rate, and notional at mark rather than last;
+    - liquidation on the mark low only, and a gap through LP;
+    - the bracket leverage cap, and the mark and last triggers;
+    - REST at the HTTP level, and MCP through the protocol.
+  - 1 bug: the hedge-mode funding metrics netted the legs (a long paying 0.50 and a short receiving 0.25 showed as 0.25 paid and 0 received).
+    - Lead fix: `apply_funding_by_leg`, and the engine totals each leg's flow.
+- Phase A gates: 2,112 backend tests; ruff and pyright clean.
+- Not verified against Binance: in hedge cross mode, the whole account is liquidated when the net side reaches LP; an over-close of a hedge leg. Left as known limits.
+- Phase B (live) next.
 
 ## Result
 

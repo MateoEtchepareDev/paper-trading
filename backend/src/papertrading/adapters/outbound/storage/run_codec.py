@@ -162,8 +162,33 @@ def encode_details(record: RunRecord) -> bytes:
         "rejected": [asdict(info) for info in record.rejected],
         "logs": list(record.logs),
         "notices": [asdict(notice) for notice in record.notices],
+        "futures": record.futures,
+        "request_futures": _futures_fields(record.request),
     }
     return zlib.compress(json.dumps(payload, default=str).encode("utf-8"))
+
+
+def _futures_fields(req: BacktestRequest) -> dict[str, Any]:
+    """F25 request settings. They live in the details blob, so the table layout is unchanged;
+    runs saved before F25 read as spot."""
+    return {
+        "market": req.market,
+        "leverage": req.leverage,
+        "margin_mode": req.margin_mode,
+        "position_mode": req.position_mode,
+        "trigger_price_type": req.trigger_price_type,
+    }
+
+
+def _futures_request(details: Mapping[str, Any]) -> dict[str, Any]:
+    stored = details.get("request_futures") or {}
+    return {
+        "market": str(stored.get("market", "spot")),
+        "leverage": int(stored.get("leverage", 1)),
+        "margin_mode": str(stored.get("margin_mode", "ISOLATED")),
+        "position_mode": str(stored.get("position_mode", "ONE_WAY")),
+        "trigger_price_type": str(stored.get("trigger_price_type", "LAST")),
+    }
 
 
 def decode_details(blob: bytes) -> dict[str, Any]:
@@ -186,6 +211,10 @@ _LATER_METRIC_DEFAULTS: dict[str, Any] = {
     "magnifier_resolved": 0,
     "magnifier_missing": 0,
     "magnifier_still_ambiguous": 0,
+    "funding_paid": 0.0,
+    "funding_received": 0.0,
+    "liquidations": 0,
+    "max_leverage_used": 0.0,
 }
 
 
@@ -263,6 +292,7 @@ def record_from(
         slippage_bps=Decimal(columns["slippage_bps"]),
         max_volume_pct=_ndec(columns["max_volume_pct"]),
         bar_magnifier=bool(columns["bar_magnifier"]),
+        **_futures_request(details),
         seed=columns["seed"],
         name=columns["name"],
         strategy=columns["strategy"],
@@ -298,4 +328,5 @@ def record_from(
         ],
         error=None if error is None else _error_from(json.loads(error)),
         timings=dict(json.loads(columns["timings"])),
+        futures=details.get("futures"),
     )

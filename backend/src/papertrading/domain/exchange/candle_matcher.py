@@ -3,10 +3,9 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from decimal import ROUND_DOWN, Decimal
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 from papertrading.domain.errors import DomainError, ErrorInfo
-from papertrading.domain.exchange.account import Account
 from papertrading.domain.exchange.rules import round_qty
 from papertrading.domain.exchange.symbols import SymbolInfo
 from papertrading.domain.models import (
@@ -42,6 +41,20 @@ _STOP_LOSS_TYPES = frozenset({OrderType.STOP_LOSS, OrderType.STOP_LOSS_LIMIT})
 
 def _d(value: float) -> Decimal:
     return Decimal(str(value))
+
+
+class MatchingLedger(Protocol):
+    """What the matcher needs from an account: the spot Account and the F25 FuturesAccount."""
+
+    def open_orders(self, symbol: str | None = None) -> list[Order]: ...
+
+    def apply_fill(
+        self, order_id: int, price: Decimal, qty: Decimal, is_maker: bool, now: int
+    ) -> Fill: ...
+
+    def expire(self, order_id: int, now: int) -> Order: ...
+
+    def mark_triggered(self, order_id: int, now: int) -> None: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,7 +149,7 @@ def _round_qty(value: Decimal) -> Decimal:
 class CandleMatcher:
     def __init__(
         self,
-        account: Account,
+        account: MatchingLedger,
         settings: BacktestSettings,
         symbols: Mapping[str, SymbolInfo] | None = None,
         small_candles: Mapping[int, Sequence[Candle]] | None = None,
@@ -163,13 +176,18 @@ class CandleMatcher:
         errors, self._errors = self._errors, []
         return errors
 
-    def on_candle(self, candle: Candle) -> list[Fill]:
+    def on_candle(self, candle: Candle, mark: Candle | None = None) -> list[Fill]:
+        """Fill the orders on this candle. A stop with trigger_price_type MARK triggers on the
+        mark candle of the same time (F25); the mark bar takes the trade candle's volume."""
         bar = _bar(candle)
+        mark_bar = None
+        if mark is not None:
+            mark_bar = _Bar(bar.t, _d(mark.o), _d(mark.h), _d(mark.l), _d(mark.c), bar.v)
         self._used = {}
         orders = self._account.open_orders(self._settings.symbol)
         self._adopt(orders, bar)
         fills = self._at_open(orders, bar)
-        fills += self._triggers_and_resting(orders, bar)
+        fills += self._triggers_and_resting(orders, bar, mark_bar)
         for order in orders:
             if _is_open(order) and _once(order):
                 self._expire(order, bar.t)
@@ -196,14 +214,18 @@ class CandleMatcher:
                 fills += self._taker_limit(order, bar.o, bar)
         return fills
 
-    def _triggers_and_resting(self, orders: Iterable[Order], bar: _Bar) -> list[Fill]:
+    def _triggers_and_resting(
+        self, orders: Iterable[Order], bar: _Bar, mark_bar: _Bar | None
+    ) -> list[Fill]:
         suppressed = self._oco_ambiguity(orders, bar)
         fills: list[Fill] = []
         for order in orders:
             if not _is_open(order) or order.order_id in suppressed:
                 continue
             if order.type in STOP_TYPES and order.order_id not in self._triggered:
-                fills += self._trigger(order, bar)
+                uses_mark = order.trigger_price_type == "MARK" and mark_bar is not None
+                trigger_bar = mark_bar if uses_mark and mark_bar is not None else bar
+                fills += self._trigger(order, trigger_bar)
                 continue
             if _is_open(order) and self._is_resting(order):
                 fills += self._rest(order, bar)

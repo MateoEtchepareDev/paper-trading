@@ -97,6 +97,10 @@ class Metrics:
     magnifier_resolved: int = 0  # F23: ambiguous candles decided from the smaller candles
     magnifier_missing: int = 0  # F23: smaller candles missing, the worse outcome assumed
     magnifier_still_ambiguous: int = 0  # F23: both exits inside one smaller candle
+    funding_paid: float = 0.0  # F25: funding the futures positions paid, in quote units
+    funding_received: float = 0.0  # F25: funding the futures positions received
+    liquidations: int = 0  # F25: positions closed by liquidation
+    max_leverage_used: float = 0.0  # F25: largest gross notional over equity, 0 for spot
 
     def to_dict(self) -> dict[str, Any]:
         """Snake_case keys, numbers or None. Nested groups and lists become dicts and lists."""

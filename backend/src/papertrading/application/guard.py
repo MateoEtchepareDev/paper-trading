@@ -33,6 +33,10 @@ def attempt_key(req: BacktestRequest) -> AttemptKey:
     ]
     if req.bar_magnifier:  # F23: only when on, so attempts made before it keep their identity
         values.append("bar_magnifier")
+    if req.market != "spot":  # F25: futures settings are part of an attempt's identity
+        values.append(
+            [req.market, req.leverage, req.margin_mode, req.position_mode, req.trigger_price_type]
+        )
     settings = json.dumps(values)
     return AttemptKey(code_hash(req.code), params, settings)
 
