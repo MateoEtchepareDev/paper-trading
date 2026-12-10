@@ -2,6 +2,7 @@
 
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from papertrading.adapters.inbound.mcp.agent_tools import AgentTools, BriefingTools
 from papertrading.adapters.inbound.mcp.bot_tools import BotTools
@@ -21,6 +22,18 @@ INSTRUCTIONS = (
     "it. start_agent gives the LLM its own budget and "
     "limits: read get_briefing(agent_id) and get_agent, trade with agent_id, and log_decision."
 )
+
+
+class SlashlessMcp:
+    """Sends a request for /mcp to /mcp/, where the Streamable HTTP endpoint is mounted."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self._app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and scope["path"] == "/mcp":
+            scope = {**scope, "path": "/mcp/", "raw_path": b"/mcp/"}
+        await self._app(scope, receive, send)
 
 
 def build_mcp_server(

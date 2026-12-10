@@ -21,7 +21,7 @@ from papertrading.adapters.inbound.mcp.event_tools import EventTools
 from papertrading.adapters.inbound.mcp.live_tools import LiveTools
 from papertrading.adapters.inbound.mcp.margin_tools import MarginTools
 from papertrading.adapters.inbound.mcp.replay_tools import ReplayTools
-from papertrading.adapters.inbound.mcp.server import build_mcp_server
+from papertrading.adapters.inbound.mcp.server import SlashlessMcp, build_mcp_server
 from papertrading.adapters.inbound.mcp.sweep_tools import SweepTools
 from papertrading.adapters.inbound.mcp.tools import BacktestTools
 from papertrading.adapters.inbound.mcp.trading_tools import TradingTools
@@ -638,4 +638,5 @@ def create_app(services: Services | None = None, web_dist: Path | None = None) -
         token_hosts=token_hosts(names),
         resolve_token=deps.agent_tokens.resolve if deps.agent_tokens is not None else None,
     )
+    app.add_middleware(SlashlessMcp)
     return app
