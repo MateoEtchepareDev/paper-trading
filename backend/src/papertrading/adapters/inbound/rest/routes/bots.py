@@ -13,7 +13,6 @@ from papertrading.application.bots import (
     BotService,
     bot_of,
     describe_bots,
-    live_numbers,
     numbers_dict,
     rebalance_numbers,
     rebalance_setup,
@@ -193,7 +192,7 @@ async def start(api: ApiDep, body: StartIn) -> StartOut:
         _stops(body),
     )
     config = view.record.config
-    numbers = live_numbers(body.bot, view, config.base_asset, await service.dust(symbol))
+    numbers = await service.live_numbers_of(body.bot, view)
     return StartOut(
         run_id=config.run_id,
         symbol=config.symbol,
@@ -226,10 +225,5 @@ async def live_bot_numbers(api: ApiDep, run_id: str) -> dict[str, Any]:
                 location="run_id",
             )
         )
-    numbers = live_numbers(
-        kind,
-        view,
-        view.record.config.base_asset,
-        await _service(api).dust(view.record.config.symbol),
-    )
+    numbers = await _service(api).live_numbers_of(kind, view)
     return {"run_id": run_id, "bot": kind, "bot_numbers": numbers_dict(numbers)}

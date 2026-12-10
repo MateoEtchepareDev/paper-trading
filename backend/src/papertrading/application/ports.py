@@ -490,6 +490,7 @@ class LiveRunConfig:
     stops: RiskStops
     parent_agent_id: str | None = None  # a supervisor session's child run (F33): funded from it
     market: str = "spot"  # F25: "futures" runs trade USDⓈ-M contracts from the futures wallet
+    stop_on_liquidation: bool = False  # F26: a futures bot run ends at its first liquidation
 
 
 @dataclass(frozen=True, slots=True)

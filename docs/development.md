@@ -62,7 +62,7 @@ The lead fills in the spec's **Result** section and the feature's row in [status
 - **How it was tested:** the tests added, the results (counts, and which criteria passed) and any manual checks.
 - **Known limits:** what is left for later.
 
-Then it makes one local git commit for the feature on `main`. Never push: there is no remote.
+Then it makes one git commit for the feature (or phase) on `main` and pushes it to `origin`, the private repo github.com/MateoEtchepareDev/paper-trading.
 
 ## Cost policy
 

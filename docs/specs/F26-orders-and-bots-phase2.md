@@ -220,6 +220,9 @@ Pages were read through a summariser. Re-check values in the Binance UI when the
 - B1 built: TWAP and VP algo orders, spot and futures, live and in backtests (`domain/algo.py`, `domain/engine/algos.py`, `application/algo_orders.py`, `application/algo_venues.py`), the `algo_orders` table (migration 16), MCP `place_algo_order` and `cancel_algo_order`, REST routes, and restart recovery.
 - B1 deviations: missed slices carry over; backtests are exact only on 1m candles; the spot VP open limit is 20. Gates: 861 domain, 812 application and 518 other tests (2 skipped); ruff and pyright clean; two stale test assertions fixed (schema version 16, pyright typing).
 
+- B2 built: `bot.futures_grid` (`bots/futures_grid.py`, `futures_grid_numbers`) through the F21 service, MCP and REST. Neutral, long and short; each level takes investment / (N + 1) of margin, the reserved quote is the investment, leverage is set on the run's account, and a liquidation ends the run (backtest candle or live run).
+- B2 tests: 35 backtest and numbers tests (hand values in comments), 2 live (equal to the backtest; liquidation stop), 4 REST. Gates: 861 domain, 849 application, 522 other (2 skipped); ruff and pyright clean.
+
 ## Result
 
 _Not finished._

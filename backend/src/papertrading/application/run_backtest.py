@@ -71,11 +71,17 @@ async def drive(
     engine: Engine,
     bars: Sequence[Candle],
     logs: list[str],
+    stop_on_liquidation: bool = False,
 ) -> int:
-    """Step the session over the candles and return how many intents it sent."""
+    """Step the session over the candles and return how many intents it sent. With
+    stop_on_liquidation (F26 bots) the run ends at the candle of a liquidation: its open orders
+    are cancelled and no more candles are fed."""
     sent = 0
     for candle in bars:
         view = engine.process(candle)
+        if stop_on_liquidation and view.futures is not None and view.futures.liquidations:
+            engine.cancel_open(candle)
+            break
         intents, lines = await session.step(candle, view)
         sent += len(intents)
         if len(logs) < MAX_LOG_LINES:
@@ -346,7 +352,7 @@ class RunBacktest:
                         location="start",
                     )
                 )
-            await drive(session, engine, bars, logs)
+            await drive(session, engine, bars, logs, req.stop_on_liquidation)
         finally:
             await session.close()
 

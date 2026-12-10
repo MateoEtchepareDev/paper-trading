@@ -82,6 +82,7 @@ def _config_json(config: LiveRunConfig) -> str:
             "start_value": str(config.start_value),
             "stops": _stops_json(config.stops),
             "market": config.market,
+            "stop_on_liquidation": config.stop_on_liquidation,
         }
     )
 
@@ -103,6 +104,7 @@ def _config_from(raw: Mapping[str, Any]) -> LiveRunConfig:
         start_value=Decimal(raw["start_value"]),
         stops=_stops_from(raw["stops"]),
         market=str(raw.get("market", "spot")),
+        stop_on_liquidation=bool(raw.get("stop_on_liquidation", False)),
     )
 
 

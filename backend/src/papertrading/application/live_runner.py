@@ -278,6 +278,12 @@ class LiveRun:
                 self._busy = False
             return True
 
+    def liquidated(self) -> bool:
+        """F26: a futures bot run stops at its first liquidation of its account."""
+        if self._futures is None or not self.config.stop_on_liquidation:
+            return False
+        return len(self._futures.account(self.run_id).liquidations) > 0
+
     def persist(self) -> None:
         """Save what the matcher changed between candles (fills, cancels). Skipped while a candle
         is being processed, because that candle's save includes these changes."""
@@ -326,6 +332,14 @@ class LiveRun:
                 reason=f"risk_stop:{hit.reason}",
                 kind="risk_stop",
                 detail=hit.detail,
+            )
+        elif self.running and self.liquidated():
+            await self._stop_locked(
+                sell=False,
+                status="stopped",
+                reason="liquidation",
+                kind="liquidation",
+                detail="the position was liquidated; the bot stops",
             )
 
     def _view(self, candle: Candle) -> PortfolioView:

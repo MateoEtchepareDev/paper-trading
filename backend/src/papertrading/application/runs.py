@@ -100,6 +100,7 @@ class BacktestRequest:
     margin_mode: str = "ISOLATED"  # F25: ISOLATED or CROSS
     position_mode: str = "ONE_WAY"  # F25: ONE_WAY or HEDGE
     trigger_price_type: str = "LAST"  # F25: stop orders trigger on LAST or MARK price
+    stop_on_liquidation: bool = False  # F26: a futures bot ends its run at a liquidation
 
 
 @dataclass

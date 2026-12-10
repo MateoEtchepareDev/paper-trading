@@ -1,4 +1,4 @@
-"""F21 surfaces: /api/bots lists the three bots and refuses bad settings with field errors.
+"""F21 surfaces: /api/bots lists the bots and refuses bad settings with field errors.
 
 The preview runs through the same service the MCP tools use. No network: the fake market knows
 BTCUSDT."""
@@ -35,11 +35,12 @@ def test_ac1_rest_lists_the_three_bots_with_their_binance_settings(
 ) -> None:
     client, _ = rig
     body = client.get("/api/bots").json()
-    assert [bot["bot"] for bot in body["bots"]] == ["grid", "dca", "rebalance"]
+    assert [bot["bot"] for bot in body["bots"]] == ["grid", "dca", "rebalance", "futures_grid"]
     assert [bot["reserved_name"] for bot in body["bots"]] == [
         "bot.grid",
         "bot.dca",
         "bot.rebalance",
+        "bot.futures_grid",
     ]
     grid = next(bot for bot in body["bots"] if bot["bot"] == "grid")
     grids = next(row for row in grid["parameters"] if row["name"] == "grids")

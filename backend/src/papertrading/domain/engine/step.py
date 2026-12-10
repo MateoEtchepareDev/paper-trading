@@ -378,6 +378,11 @@ class Engine:
     def cancel(self, order_id: int, candle: Candle) -> None:
         self.account.cancel(order_id, candle.t)
 
+    def cancel_open(self, candle: Candle) -> None:
+        """F26: cancel every open order of the symbol (a liquidation cancels them on the venue)."""
+        for order in self.account.open_orders(self._settings.symbol):
+            self.cancel(order.order_id, candle)
+
     def place(self, req: OrderRequest, candle: Candle) -> Order:
         """The algo driver's venue: its children are placed like a strategy's orders."""
         return self._place(req, candle)

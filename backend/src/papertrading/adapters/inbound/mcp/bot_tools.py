@@ -20,14 +20,13 @@ from papertrading.adapters.inbound.mcp.tools import (
 from papertrading.application.bots import (
     BotService,
     describe_bots,
-    live_numbers,
     numbers_dict,
     rebalance_numbers,
     run_numbers,
 )
 from papertrading.application.times import parse_time
-from papertrading.bots.numbers import DcaNumbers, GridNumbers
-from papertrading.bots.params import BOT_TYPES, GRID, REBALANCE
+from papertrading.bots.numbers import DcaNumbers, FuturesGridNumbers, GridNumbers
+from papertrading.bots.params import BOT_TYPES, FUTURES_GRID, GRID, REBALANCE
 from papertrading.domain.agent.session import LLM
 from papertrading.domain.errors import fmt_decimal, shape_error
 from papertrading.domain.live.risk import RiskStops
@@ -55,7 +54,19 @@ def _bot_name(bot: str) -> str:
     return bot
 
 
-def numbers_line(bot: str, numbers: GridNumbers | DcaNumbers, quote: str) -> str:
+def numbers_line(
+    bot: str, numbers: GridNumbers | DcaNumbers | FuturesGridNumbers, quote: str
+) -> str:
+    if isinstance(numbers, FuturesGridNumbers):
+        liquidation = (
+            "none" if numbers.liquidation_price is None else fmt_decimal(numbers.liquidation_price)
+        )
+        return (
+            f"grid profit {fmt_decimal(numbers.grid_profit)} {quote}, floating "
+            f"{fmt_decimal(numbers.floating_pnl)}, total {fmt_decimal(numbers.total_pnl)} "
+            f"{quote}, APR {fmt_decimal(numbers.apr * 100)}%, matched "
+            f"{numbers.matched_trades} trades, liquidation price {liquidation}"
+        )
     if isinstance(numbers, GridNumbers):
         return (
             f"grid profit {fmt_decimal(numbers.grid_profit)} {quote}, floating "
@@ -78,7 +89,8 @@ class BotTools:
         server.add_tool(
             self.list_bots,
             name="list_bots",
-            description="The three preset bots (grid, dca, rebalance) with their Binance-named "
+            description="The preset bots (grid, dca, rebalance, futures_grid) with their "
+            "Binance-named "
             "parameters, ranges, defaults, units and hints. Use these names in preview_bot, "
             "backtest_bot and start_bot.",
         )
@@ -143,7 +155,14 @@ class BotTools:
             result = await self._bots.preview(
                 bot, params, symbol.upper(), _decimal("reference_price", reference_price)
             )
-        if bot == GRID:
+        if bot == FUTURES_GRID:
+            text = (
+                f"futures grid {symbol.upper()}: {len(result['levels'])} levels at "
+                f"{result['leverage']}x, margin per level {result['margin_per_level']}, profit per "
+                f"grid {result['profit_per_grid_gross']} gross, {result['profit_per_grid_net']} "
+                f"net, initial position {result['initial_position']}"
+            )
+        elif bot == GRID:
             text = (
                 f"grid {symbol.upper()}: {len(result['levels'])} levels, profit per grid "
                 f"{result['profit_per_grid_gross']} gross, {result['profit_per_grid_net']} net, "
@@ -239,8 +258,7 @@ class BotTools:
             view = await self._bots.start(
                 bot, params, symbol.upper(), timeframe, quote_value, stops
             )
-            base = view.record.config.base_asset
-            numbers = live_numbers(bot, view, base, await self._bots.dust(symbol.upper()))
+            numbers = await self._bots.live_numbers_of(bot, view)
         config = view.record.config
         text = (
             f"bot {bot} running as live run {config.run_id} on {config.symbol}, reserved "

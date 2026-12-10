@@ -18,11 +18,20 @@ from papertrading.application.runs import BacktestRequest, RunRecord
 from papertrading.application.strategies import SaveResult, StrategyService
 from papertrading.application.tickers import TICKER_TTL_MS, TickerService
 from papertrading.bots.dca import DCA_CODE, dca_levels
+from papertrading.bots.futures_grid import FUTURES_GRID_CODE, futures_grid_preview
 from papertrading.bots.grid import GRID_CODE, grid_preview
-from papertrading.bots.numbers import DcaNumbers, GridNumbers, dca_numbers, grid_numbers
+from papertrading.bots.numbers import (
+    DcaNumbers,
+    FuturesGridNumbers,
+    GridNumbers,
+    dca_numbers,
+    futures_grid_numbers,
+    grid_numbers,
+)
 from papertrading.bots.params import (
     BOT_TYPES,
     DCA,
+    FUTURES_GRID,
     GRID,
     REBALANCE,
     specs_for,
@@ -52,7 +61,7 @@ from papertrading.domain.metrics.report import MetricsInput, compute_metrics
 from papertrading.domain.metrics.returns import pct_change
 from papertrading.domain.models import Candle
 
-CODE_BY_BOT = {GRID: GRID_CODE, DCA: DCA_CODE}
+CODE_BY_BOT = {GRID: GRID_CODE, DCA: DCA_CODE, FUTURES_GRID: FUTURES_GRID_CODE}
 SLIPPAGE_DEFAULT = Decimal("2")
 ZERO = Decimal(0)
 HUNDRED = Decimal(100)
@@ -109,7 +118,20 @@ def describe_bots() -> list[BotSummary]:
     return out
 
 
-def numbers_dict(numbers: GridNumbers | DcaNumbers) -> dict[str, Any]:
+def numbers_dict(numbers: GridNumbers | DcaNumbers | FuturesGridNumbers) -> dict[str, Any]:
+    if isinstance(numbers, FuturesGridNumbers):
+        return {
+            "grid_profit": fmt_decimal(numbers.grid_profit),
+            "floating_pnl": fmt_decimal(numbers.floating_pnl),
+            "total_pnl": fmt_decimal(numbers.total_pnl),
+            "apr": fmt_decimal(numbers.apr),
+            "runtime_ms": numbers.runtime_ms,
+            "matched_trades": numbers.matched_trades,
+            "position": fmt_decimal(numbers.position),
+            "liquidation_price": None
+            if numbers.liquidation_price is None
+            else fmt_decimal(numbers.liquidation_price),
+        }
     if isinstance(numbers, GridNumbers):
         return {
             "grid_profit": fmt_decimal(numbers.grid_profit),
@@ -187,6 +209,23 @@ class BotService:
                 "profit_per_grid_net": str(preview.profit_per_grid_net),
                 "funds_needed": str(preview.funds_needed),
                 "base_to_buy": str(preview.base_to_buy),
+                "warnings": _grid_warnings(reference, lower, upper),
+            }
+        if bot == FUTURES_GRID:
+            reference = reference_price or (lower + upper) / 2
+            fpreview = futures_grid_preview(dict(raw), reference, step, tick)
+            return {
+                "bot": bot,
+                "symbol": symbol,
+                "reference_price": str(reference),
+                "levels": [fmt_decimal(level) for level in fpreview.levels],
+                "leverage": fpreview.leverage,
+                "notional_per_level": fmt_decimal(fpreview.notional_per_level),
+                "margin_per_level": fmt_decimal(fpreview.margin_per_level),
+                "profit_per_grid_gross": fmt_decimal(fpreview.profit_per_grid_gross),
+                "profit_per_grid_net": fmt_decimal(fpreview.profit_per_grid_net),
+                "initial_position": fmt_decimal(fpreview.initial_position),
+                "initial_margin": fmt_decimal(fpreview.initial_margin),
                 "warnings": _grid_warnings(reference, lower, upper),
             }
         if bot == DCA:
@@ -442,8 +481,12 @@ class BotService:
         slippage_bps: Decimal = SLIPPAGE_DEFAULT,
         bar_magnifier: bool = False,
     ) -> RunRecord:
-        params = self.strategy_params_for(bot, raw)
+        values = validate_bot_params(bot, raw)
+        params = strategy_params(bot, values)
         version = await self.ensure_version(bot)
+        if bot == FUTURES_GRID:
+            # F26: the futures grid is margined by its investment, on the futures engine
+            initial_quote = Decimal(str(values["investment"]))
         req = BacktestRequest(
             code=bot_code(bot),
             symbol=symbol,
@@ -456,6 +499,7 @@ class BotService:
             bar_magnifier=bar_magnifier,
             strategy=f"bot.{bot}",
             strategy_version=version.version,
+            **_futures_request(bot, values),
         )
         return await self._backtests.execute(req)
 
@@ -476,8 +520,11 @@ class BotService:
                     hint="start the server with live trading enabled",
                 )
             )
-        params = self.strategy_params_for(bot, raw)
+        values = validate_bot_params(bot, raw)
+        params = strategy_params(bot, values)
         await self.ensure_version(bot)
+        if bot == FUTURES_GRID:
+            quote = Decimal(str(values["investment"]))  # F26: reserved as the initial margin
         return await self._live.start(
             StartRequest(
                 symbol=symbol,
@@ -487,8 +534,47 @@ class BotService:
                 params=dict(params),
                 stops=stops or RiskStops(),
                 label=f"bot.{bot}",
+                **_futures_start(bot, values),
             )
         )
+
+    async def live_numbers_of(
+        self, bot: str, view: RunView
+    ) -> GridNumbers | DcaNumbers | FuturesGridNumbers:
+        """The bot numbers of a live run; a futures grid also shows its liquidation price."""
+        config = view.record.config
+        liquidation = None
+        if bot == FUTURES_GRID and self._live is not None:
+            liquidation = await self._live.liquidation_price(config.run_id)
+        return live_numbers(
+            bot,
+            view,
+            config.base_asset,
+            await self.dust(config.symbol),
+            liquidation=liquidation,
+        )
+
+
+def _futures_request(bot: str, values: Mapping[str, object]) -> dict[str, Any]:
+    """The futures fields of a backtest request: a futures grid runs on the futures engine, at its
+    leverage, and ends at a liquidation. Other bots run on spot as before."""
+    if bot != FUTURES_GRID:
+        return {}
+    return {
+        "market": "futures",
+        "leverage": int(str(values["leverage"])),
+        "stop_on_liquidation": True,
+    }
+
+
+def _futures_start(bot: str, values: Mapping[str, object]) -> dict[str, Any]:
+    if bot != FUTURES_GRID:
+        return {}
+    return {
+        "market": "futures",
+        "leverage": int(str(values["leverage"])),
+        "stop_on_liquidation": True,
+    }
 
 
 def _rebalance_only(action: str) -> DomainError:
@@ -531,11 +617,22 @@ def run_numbers(
     record: RunRecord,
     base: str,
     dust: Decimal,
-) -> GridNumbers | DcaNumbers:
+) -> GridNumbers | DcaNumbers | FuturesGridNumbers:
     """The bot numbers of a backtest run."""
     curve = record.equity_curve
     final = curve[-1].equity if curve else Decimal(0)
     initial = record.request.initial_quote
+    if bot == FUTURES_GRID:
+        started = curve[0].time if curve else record.request.start
+        ended = curve[-1].time if curve else record.request.end
+        return futures_grid_numbers(
+            record.fills,
+            final_equity=final,
+            initial=initial,
+            started=started,
+            ended=ended,
+            liquidation_price=_backtest_liquidation(record),
+        )
     if bot == GRID:
         started = curve[0].time if curve else record.request.start
         ended = curve[-1].time if curve else record.request.end
@@ -545,11 +642,36 @@ def run_numbers(
     return dca_numbers(record.fills, base, final_equity=final, initial=initial, dust=dust)
 
 
-def live_numbers(bot: str, view: RunView, base: str, dust: Decimal) -> GridNumbers | DcaNumbers:
+def _backtest_liquidation(record: RunRecord) -> Decimal | None:
+    """The liquidation price of the open leg a futures run ended with, if any."""
+    for position in (record.futures or {}).get("positions", []):
+        price = position.get("liquidation_price")
+        if price is not None:
+            return Decimal(str(price))
+    return None
+
+
+def live_numbers(
+    bot: str,
+    view: RunView,
+    base: str,
+    dust: Decimal,
+    liquidation: Decimal | None = None,
+) -> GridNumbers | DcaNumbers | FuturesGridNumbers:
     """The bot numbers of a live run, from its fills and its equity curve."""
     record = view.record
     final = view.current_value or Decimal(0)
     initial = record.config.start_value
+    if bot == FUTURES_GRID:
+        ended = view.equity[-1].time if view.equity else record.config.created
+        return futures_grid_numbers(
+            view.fills,
+            final_equity=final,
+            initial=initial,
+            started=record.config.created,
+            ended=ended,
+            liquidation_price=liquidation,
+        )
     if bot == GRID:
         ended = view.equity[-1].time if view.equity else record.config.created
         return grid_numbers(

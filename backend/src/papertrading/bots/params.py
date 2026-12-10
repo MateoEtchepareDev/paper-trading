@@ -13,8 +13,12 @@ from papertrading.domain.errors import DomainError, ErrorInfo
 GRID = "grid"
 DCA = "dca"
 REBALANCE = "rebalance"
-BOT_TYPES = (GRID, DCA, REBALANCE)
+FUTURES_GRID = "futures_grid"
+BOT_TYPES = (GRID, DCA, REBALANCE, FUTURES_GRID)
 RESERVED_NAMES = {f"bot.{kind}": kind for kind in BOT_TYPES}
+FUTURES_DIRECTIONS = ("neutral", "long", "short")
+FUTURES_MAX_GRIDS = 169
+FUTURES_MAX_LEVERAGE = 125
 
 THRESHOLDS = ("0.5", "1", "2", "5", "10", "20", "30", "50")
 INTERVALS = ("30m", "1h", "4h", "8h", "12h", "1d", "3d", "7d", "14d", "28d")
@@ -351,10 +355,110 @@ REBALANCE_PARAMS: tuple[ParamSpec, ...] = (
     ),
 )
 
+FUTURES_GRID_PARAMS: tuple[ParamSpec, ...] = (
+    ParamSpec(
+        "direction",
+        "Direction",
+        "choice",
+        default="neutral",
+        choices=FUTURES_DIRECTIONS,
+        hint="neutral: starts flat; long: starts long; short: starts short",
+    ),
+    ParamSpec(
+        "investment",
+        "Investment (initial margin)",
+        "decimal",
+        required=True,
+        minimum=_d("0.00000001"),
+        unit="USDT",
+        hint="the initial margin the grid reserves from the futures wallet, for example 1000",
+    ),
+    ParamSpec(
+        "leverage",
+        "Leverage",
+        "int",
+        default=5,
+        minimum=_d("1"),
+        maximum=_d(str(FUTURES_MAX_LEVERAGE)),
+        unit="x",
+        hint=f"1 to {FUTURES_MAX_LEVERAGE}; the symbol's bracket may cap it lower",
+    ),
+    ParamSpec(
+        "lower_price",
+        "Lower price",
+        "decimal",
+        required=True,
+        minimum=_d("0.00000001"),
+        unit="USDT",
+        hint="the bottom of the grid, below the upper price",
+    ),
+    ParamSpec(
+        "upper_price",
+        "Upper price",
+        "decimal",
+        required=True,
+        minimum=_d("0.00000001"),
+        unit="USDT",
+        hint="the top of the grid, above the lower price",
+    ),
+    ParamSpec(
+        "grids",
+        "Number of grids",
+        "int",
+        default=10,
+        minimum=_d("2"),
+        maximum=_d(str(FUTURES_MAX_GRIDS)),
+        hint=f"between 2 and {FUTURES_MAX_GRIDS}",
+    ),
+    ParamSpec(
+        "mode",
+        "Grid spacing",
+        "choice",
+        default="arithmetic",
+        choices=("arithmetic", "geometric"),
+        hint="arithmetic: equal price step; geometric: equal ratio between levels",
+    ),
+    ParamSpec(
+        "trigger_price",
+        "Trigger price",
+        "decimal",
+        minimum=_d("0.00000001"),
+        unit="USDT",
+        hint="optional: the grid starts only when the price reaches this level",
+    ),
+    ParamSpec(
+        "upper_stop_price",
+        "Upper stop price",
+        "decimal",
+        minimum=_d("0.00000001"),
+        unit="USDT",
+        hint="optional, above the upper price. Neutral: stop top; long: take profit; "
+        "short: stop loss. The bot stops when the price reaches it",
+    ),
+    ParamSpec(
+        "lower_stop_price",
+        "Lower stop price",
+        "decimal",
+        minimum=_d("0.00000001"),
+        unit="USDT",
+        hint="optional, below the lower price. Neutral: stop bottom; long: stop loss; "
+        "short: take profit. The bot stops when the price reaches it",
+    ),
+    ParamSpec(
+        "on_stop",
+        "On stop",
+        "choice",
+        default="keep",
+        choices=("keep", "close"),
+        hint="close: the bot closes its position when it stops; keep: the position stays open",
+    ),
+)
+
 SPECS: dict[str, tuple[ParamSpec, ...]] = {
     GRID: GRID_PARAMS,
     DCA: DCA_PARAMS,
     REBALANCE: REBALANCE_PARAMS,
+    FUTURES_GRID: FUTURES_GRID_PARAMS,
 }
 
 
@@ -496,7 +600,35 @@ def _cross_rebalance(values: dict[str, object]) -> list[FieldError]:
     return errors
 
 
-_CROSS = {GRID: _cross_grid, DCA: _cross_dca, REBALANCE: _cross_rebalance}
+def _cross_futures_grid(values: dict[str, object]) -> list[FieldError]:
+    errors: list[FieldError] = []
+    lower = _dec(values, "lower_price")
+    upper = _dec(values, "upper_price")
+    if lower is not None and upper is not None and lower >= upper:
+        errors.append(FieldError("upper_price", "must be above the lower price", "swap the two"))
+    trigger = _dec(values, "trigger_price")
+    if (
+        trigger is not None
+        and lower is not None
+        and upper is not None
+        and not (lower <= trigger <= upper)
+    ):
+        errors.append(FieldError("trigger_price", "must be between the lower and upper price", ""))
+    top = _dec(values, "upper_stop_price")
+    if top is not None and upper is not None and top <= upper:
+        errors.append(FieldError("upper_stop_price", "must be above the upper price", "raise it"))
+    bottom = _dec(values, "lower_stop_price")
+    if bottom is not None and lower is not None and bottom >= lower:
+        errors.append(FieldError("lower_stop_price", "must be below the lower price", "lower it"))
+    return errors
+
+
+_CROSS = {
+    GRID: _cross_grid,
+    DCA: _cross_dca,
+    REBALANCE: _cross_rebalance,
+    FUTURES_GRID: _cross_futures_grid,
+}
 
 
 def _dec(values: Mapping[str, object], name: str) -> Decimal | None:

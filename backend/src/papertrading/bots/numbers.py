@@ -136,3 +136,71 @@ def dca_numbers(
         base_held=max(held, ZERO),
         total_pnl=final_equity - initial,
     )
+
+
+@dataclass(frozen=True, slots=True)
+class FuturesGridNumbers:
+    grid_profit: Decimal
+    floating_pnl: Decimal
+    total_pnl: Decimal
+    apr: Decimal
+    runtime_ms: int
+    matched_trades: int
+    position: Decimal
+    liquidation_price: Decimal | None
+
+
+@dataclass(slots=True)
+class _Leg:
+    sign: int
+    qty: Decimal
+    price: Decimal
+    fee_per_unit: Decimal
+
+
+def futures_grid_numbers(
+    fills: Sequence[Fill],
+    *,
+    final_equity: Decimal,
+    initial: Decimal,
+    started: int,
+    ended: int,
+    liquidation_price: Decimal | None,
+) -> FuturesGridNumbers:
+    """Grid profit of a futures grid: the fills that close a leg are matched first in, first out
+    against the legs they close, and their P&L less the fees of both sides is the grid profit.
+    Fees are in quote on futures. The rest of the total is the floating P&L."""
+    legs: list[_Leg] = []
+    grid_profit = ZERO
+    matched = 0
+    for fill in sorted(fills, key=lambda f: (f.time, f.trade_id)):
+        if fill.qty <= 0:
+            continue
+        sign = 1 if fill.side is Side.BUY else -1
+        fee_unit = fill.commission / fill.qty
+        remaining = fill.qty
+        while remaining > 0 and legs and legs[0].sign != sign:
+            leg = legs[0]
+            piece = min(leg.qty, remaining)
+            pnl = piece * (fill.price - leg.price) * leg.sign
+            grid_profit += pnl - piece * (leg.fee_per_unit + fee_unit)
+            matched += 1
+            leg.qty -= piece
+            remaining -= piece
+            if leg.qty <= 0:
+                legs.pop(0)
+        if remaining > 0:
+            legs.append(_Leg(sign, remaining, fill.price, fee_unit))
+    position = sum((leg.sign * leg.qty for leg in legs), ZERO)
+    total = final_equity - initial
+    runtime = max(0, ended - started)
+    return FuturesGridNumbers(
+        grid_profit=grid_profit,
+        floating_pnl=total - grid_profit,
+        total_pnl=total,
+        apr=_apr(total, initial, runtime),
+        runtime_ms=runtime,
+        matched_trades=matched,
+        position=position,
+        liquidation_price=liquidation_price,
+    )

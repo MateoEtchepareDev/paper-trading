@@ -82,6 +82,8 @@ class StartRequest:
     market: str = (
         "spot"  # F25: "futures" runs trade USDⓈ-M contracts, funded from the futures wallet
     )
+    leverage: int | None = None  # F26: futures only; set on the run's account before its orders
+    stop_on_liquidation: bool = False  # F26: futures bots end at their first liquidation
 
 
 class ParentPort(Protocol):
@@ -271,6 +273,10 @@ class LiveControl:
         market = check_market(req.market)
         if market == MARKET_FUTURES and (req.parent_agent_id is not None or req.base):
             raise shape_error("market", "a futures run takes quote only, and no parent session")
+        if market != MARKET_FUTURES and (req.leverage is not None or req.stop_on_liquidation):
+            raise shape_error("market", "leverage and liquidation stops need a futures run")
+        if req.leverage is not None and not 1 <= req.leverage <= 125:
+            raise shape_error("leverage", "leverage must be a whole number from 1 to 125")
         info = self._paper.symbols.get(req.symbol)
         refuse_live(info)
         if info is None:
@@ -319,6 +325,7 @@ class LiveControl:
             stops=req.stops,
             parent_agent_id=req.parent_agent_id,
             market=market,
+            stop_on_liquidation=req.stop_on_liquidation,
         )
         starting = LiveRunState(
             status="starting",
@@ -371,6 +378,8 @@ class LiveControl:
         try:
             if futures is not None:
                 futures.fund(run_id, req.quote)
+                if req.leverage is not None:
+                    futures.set_leverage(run_id, info.symbol, req.leverage)
             self._unit("reserve", mutate, running_row, announce)
         except Exception:
             if futures is None:
@@ -389,6 +398,18 @@ class LiveControl:
         await self._paper.live.watch(info.symbol)
         self._register(run)
         return await self.view(run_id)
+
+    async def liquidation_price(self, run_id: str) -> Decimal | None:
+        """F26: the liquidation price of the open leg of a futures run (None when flat or spot)."""
+        await self._ready()
+        record = self._store.load(run_id)
+        if record is None or record.config.market != MARKET_FUTURES:
+            return None
+        views = self._futures_port().position_views(run_id, record.config.symbol)
+        for view in views:
+            if view.liquidation_price is not None:
+                return view.liquidation_price
+        return None
 
     async def view(self, run_id: str) -> RunView:
         await self._ready()
@@ -721,6 +742,18 @@ class LiveControl:
             if hit is None and self._equity_check_due(run.config.run_id, trade.time):
                 value = _value(run, run.config.quote_asset, run.config.base_asset, trade.price)
                 hit = equity_hit(run.config.stops, run.config.start_value, value)
+            if hit is None and run.liquidated():
+                task = asyncio.get_running_loop().create_task(
+                    run.stop(
+                        sell=False,
+                        reason="liquidation",
+                        kind="liquidation",
+                        detail="the position was liquidated; the bot stops",
+                    )
+                )
+                self._tasks.add(task)
+                task.add_done_callback(self._tasks.discard)
+                continue
             if hit is None:
                 continue
             task = asyncio.get_running_loop().create_task(
