@@ -26,7 +26,7 @@ from papertrading.domain.engine.step import Engine, to_request
 from papertrading.domain.errors import fmt_decimal
 from papertrading.domain.exchange.fees import FeeSchedule
 from papertrading.domain.exchange.symbols import SymbolInfo
-from papertrading.domain.models import Balance, Candle, Order
+from papertrading.domain.models import Balance, Candle, Fill, Order
 from papertrading.domain.replay.session import (
     MAX_BARS,
     MAX_OPEN_SESSIONS,
@@ -70,6 +70,7 @@ class ReplayView:
     open_orders: list[Order]
     equity: Decimal | None
     fills: int
+    fill_rows: list[Fill]
     quote_asset: str
     base_asset: str
 
@@ -99,6 +100,7 @@ class ReplayView:
             ],
             "open_orders": [order_dict(order) for order in self.open_orders],
             "fills": self.fills,
+            "fill_rows": [fill_dict(fill) for fill in self.fill_rows],
             "run_id": row.run_id,
         }
 
@@ -128,6 +130,19 @@ def order_dict(order: Order) -> dict[str, Any]:
         "price": None if order.price is None else fmt_decimal(order.price),
         "orig_qty": fmt_decimal(order.orig_qty),
         "executed_qty": fmt_decimal(order.executed_qty),
+    }
+
+
+def fill_dict(fill: Fill) -> dict[str, Any]:
+    return {
+        "time": fill.time,
+        "side": fill.side.value,
+        "quantity": fmt_decimal(fill.qty),
+        "price": fmt_decimal(fill.price),
+        "fee": fmt_decimal(fill.commission),
+        "fee_asset": fill.commission_asset,
+        "order_id": fill.order_id,
+        "trade_id": fill.trade_id,
     }
 
 
@@ -204,6 +219,14 @@ def check_request(req: ReplayRequest) -> None:
         raise invalid_request("initial_quote", "initial_quote must be greater than 0")
     if req.at is not None and not req.start <= req.at < req.end:
         raise invalid_request("at", "at must be inside the range, from start up to end")
+
+
+def _fills_until(live: _Live) -> list[Fill]:
+    """The fills whose bar is revealed: nothing after the cursor is shown."""
+    if live.revealed == 0:
+        return []
+    cursor_time = live.bars[live.revealed - 1].t
+    return [fill for fill in live.engine.account.fills() if fill.time <= cursor_time]
 
 
 def _reveal_event(to: int) -> ReplayEvent:
@@ -445,6 +468,7 @@ class ReplayService:
             open_orders=live.engine.account.open_orders(live.row.symbol),
             equity=equity,
             fills=len(live.engine.account.fills()),
+            fill_rows=_fills_until(live),
             quote_asset=quote,
             base_asset=base,
         )

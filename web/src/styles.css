@@ -1105,3 +1105,88 @@ table.heatmap td span {
     grid-row: auto;
   }
 }
+
+/* Bar replay (F27): the setup form, the chart and controls, and the order side. */
+.replay-page {
+  display: grid;
+  gap: 1rem;
+}
+
+.replay-setup-grid,
+.replay-order-grid,
+.replay-jump,
+.replay-transport {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: flex-end;
+}
+
+.replay-setup-grid .field,
+.replay-order-grid .field {
+  min-width: 9rem;
+}
+
+.replay-check {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 0.75rem 0;
+}
+
+.replay-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(16rem, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+.replay-chart {
+  height: 26rem;
+  min-height: 18rem;
+}
+
+.replay-chart-canvas {
+  width: 100%;
+  height: 100%;
+}
+
+.replay-controls,
+.replay-side,
+.replay-main {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.replay-progress progress {
+  width: 100%;
+}
+
+.replay-wallet,
+.replay-open {
+  width: 100%;
+  margin-top: 0.75rem;
+  border-collapse: collapse;
+}
+
+.replay-figures {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 1rem;
+  margin: 0.75rem 0;
+}
+
+.replay-figures dd {
+  margin: 0;
+}
+
+@media (max-width: 860px) {
+  .replay-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.replay-fills {
+  margin-top: 0.75rem;
+  border-collapse: collapse;
+}

@@ -226,3 +226,29 @@ async def test_steps_with_the_magnifier_read_no_later_small_candles(tmp_path) ->
         await service.step(replay_id, 1)
     reads = [c.args for c in spy.call_args_list if c.args[1] == "1m"]
     assert all(args[2] < at(5) for args in reads)  # nothing from b5 on
+
+
+async def test_fills_show_only_the_fill_up_to_the_cursor(tmp_path) -> None:
+    rig = await build_rig(tmp_path / "db.sqlite")
+    service = rig.service()
+    replay_id = (await service.start(request(3))).row.replay_id
+    placed = await service.place_order(replay_id, buy_limit_60000())
+    before = await service.status(replay_id)
+    assert before.to_dict()["fill_rows"] == []
+    stepped = await service.step(replay_id, 1)
+    # Hand numbers: filled on b4 (its open time) at 60,000, 0.1 BTC, fee 0.0001 BTC.
+    assert stepped.to_dict()["fill_rows"] == [
+        {
+            "time": at(4),
+            "side": "BUY",
+            "quantity": "0.1",
+            "price": "60000",
+            "fee": "0.0001",
+            "fee_asset": "BTC",
+            "order_id": placed.order.order_id,
+            "trade_id": stepped.to_dict()["fill_rows"][0]["trade_id"],
+        }
+    ]
+    later = await service.step(replay_id, 1)
+    assert later.fills == 1
+    assert [row["time"] for row in later.to_dict()["fill_rows"]] == [at(4)]

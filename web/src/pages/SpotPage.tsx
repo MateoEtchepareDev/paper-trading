@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useParams } from "react-router";
+import { Link, useParams } from "react-router";
 
 import { ApiError } from "../api/client";
 import { useFills, useMarket, useOrders, useSettingsData, useTickers, useWallet } from "../api/trading";
@@ -53,6 +53,9 @@ export function SpotPage() {
   return (
     <div className="spot">
       <TickerHeader symbol={symbol} market={market.data} ticker={ticker} />
+      <p className="spot-replay">
+        <Link to="/replay">{t("replay.link")}</Link>
+      </p>
       <div className="spot-grid">
         <CandleChart symbol={symbol} fills={fills.data ?? []} openOrders={open.data ?? []} />
         <OrderBook market={market.data} onPick={(price) => setPicked({ price, seq: (picked?.seq ?? 0) + 1 })} />

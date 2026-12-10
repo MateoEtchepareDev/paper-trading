@@ -1,6 +1,6 @@
 # F27 Bar replay
 
-Status: in progress (phase A). Requirements: R14 ([requirements.md](../requirements.md) R14, "Bar replay"). Depends on F06 (candle matcher and engine), F08 (candle store), F18 to F20 (web shell and chart), F23 (bar magnifier), F26 (order types on the matcher). Parity: [exchange-parity.md](../exchange-parity.md) has no replay row; [design.md](../design.md#8-build-order) lists bar replay under step 10.
+Status: done (2026-12-10). Requirements: R14 ([requirements.md](../requirements.md) R14, "Bar replay"). Depends on F06 (candle matcher and engine), F08 (candle store), F18 to F20 (web shell and chart), F23 (bar magnifier), F26 (order types on the matcher). Parity: [exchange-parity.md](../exchange-parity.md) has no replay row; [design.md](../design.md#8-build-order) lists bar replay under step 10.
 
 ## Goal
 
@@ -132,4 +132,23 @@ Run: `cd web; npm run build; npx playwright test e2e/f27-replay.spec.ts`.
 
 ## Result
 
-_Not finished._
+Finished 2026-12-10. Phase A (backend, MCP, REST) and phase B (web page, fills, reload) are both in.
+
+**How to test**
+
+- Backend: `uv run pytest -q backend/tests/application/test_f27_replay.py backend/tests/adapters/rest/test_f27_rest.py`. The fills rows are checked with hand numbers: a limit buy of 0.1 BTC at 60,000 placed at b3 fills on b4 (time = b4 open), fee 0.0001 BTC. `GET /api/replay/{id}/fills` and the `replay_status` MCP tool (`fill_rows`) list only fills up to the cursor.
+- Web: `cd web; npm run build; npx playwright test e2e/f27-replay.spec.ts`, then open `/replay` and start a replay.
+
+**How it was tested**
+
+- Gates after the last edit: `uv run ruff check .` clean; `uv run pytest -q backend/tests/application` 923 passed; the rest of `backend/tests` 525 passed, 2 skipped; `uv run pyright` 0 errors; web `npm run lint`, `npm run typecheck`, `npm test` (410 passed) and `npm run build` green.
+- Full e2e in 4 batches, one at a time: 30 + 31 + 19 + 45 = 125 passed, 0 failed, no reruns needed.
+- The F27 e2e checks that the fill rows on the page equal `GET /api/replay/{id}/fills`, that a reload with `?replay=` restores the cursor, that Spanish has no English labels, and that axe finds no violations in both themes.
+
+**Known limits**
+
+- A replay takes single orders only: no OCO and no list orders (OTO and OTOCO are not replayed).
+- The bar magnifier is a start option on the web and in the API. It resolves only the bar being matched, from smaller candles inside that bar.
+- The session limit (5 open replays) is global for the store, not per owner.
+- The fill rows are not paginated; a long replay with many fills returns all of them up to the cursor.
+

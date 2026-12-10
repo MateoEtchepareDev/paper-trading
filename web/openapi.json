@@ -1996,6 +1996,20 @@
         "title": "HoldoutSettingIn",
         "type": "object"
       },
+      "JumpIn": {
+        "properties": {
+          "time": {
+            "description": "ms since the epoch, UTC; the last bar at or before it",
+            "title": "Time",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "time"
+        ],
+        "title": "JumpIn",
+        "type": "object"
+      },
       "LedgerOut": {
         "properties": {
           "asset": {
@@ -4193,6 +4207,64 @@
         "title": "QualificationOut",
         "type": "object"
       },
+      "ReplayIn": {
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ms: the bar the replay starts on",
+            "title": "At"
+          },
+          "bar_magnifier": {
+            "default": false,
+            "title": "Bar Magnifier",
+            "type": "boolean"
+          },
+          "end": {
+            "description": "ms since the epoch, UTC: end of the range",
+            "minimum": 1.0,
+            "title": "End",
+            "type": "integer"
+          },
+          "initial_quote": {
+            "default": 10000.0,
+            "title": "Initial Quote",
+            "type": "number"
+          },
+          "start": {
+            "description": "ms since the epoch, UTC: first bar of the range",
+            "minimum": 0.0,
+            "title": "Start",
+            "type": "integer"
+          },
+          "symbol": {
+            "maxLength": 30,
+            "minLength": 1,
+            "title": "Symbol",
+            "type": "string"
+          },
+          "timeframe": {
+            "maxLength": 10,
+            "minLength": 1,
+            "title": "Timeframe",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "timeframe",
+          "start",
+          "end"
+        ],
+        "title": "ReplayIn",
+        "type": "object"
+      },
       "ReportOut": {
         "properties": {
           "guard": {
@@ -5516,6 +5588,18 @@
           "bot_numbers"
         ],
         "title": "StartOut",
+        "type": "object"
+      },
+      "StepIn": {
+        "properties": {
+          "n": {
+            "default": 1,
+            "description": "bars to reveal, 1 to 500",
+            "title": "N",
+            "type": "integer"
+          }
+        },
+        "title": "StepIn",
         "type": "object"
       },
       "StopAgentIn": {
@@ -10536,6 +10620,451 @@
           }
         },
         "summary": "Attach a take profit and a stop loss to a live futures position"
+      }
+    },
+    "/api/replay": {
+      "post": {
+        "operationId": "start_replay_api_replay_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplayIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Start Replay Api Replay Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start a bar replay on stored candles"
+      }
+    },
+    "/api/replay/{replay_id}": {
+      "get": {
+        "operationId": "get_replay_api_replay__replay_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "replay_id",
+            "required": true,
+            "schema": {
+              "title": "Replay Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Replay Api Replay  Replay Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "A replay's cursor, wallet, orders and equity"
+      }
+    },
+    "/api/replay/{replay_id}/bars": {
+      "get": {
+        "operationId": "replay_bars_api_replay__replay_id__bars_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "replay_id",
+            "required": true,
+            "schema": {
+              "title": "Replay Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "indicators",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Indicators",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Replay Bars Api Replay  Replay Id  Bars Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "The last revealed bars with indicators"
+      }
+    },
+    "/api/replay/{replay_id}/fills": {
+      "get": {
+        "operationId": "replay_fills_api_replay__replay_id__fills_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "replay_id",
+            "required": true,
+            "schema": {
+              "title": "Replay Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Replay Fills Api Replay  Replay Id  Fills Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "The fills up to the cursor: time, side, quantity, price, fee, order id"
+      }
+    },
+    "/api/replay/{replay_id}/jump": {
+      "post": {
+        "operationId": "jump_replay_api_replay__replay_id__jump_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "replay_id",
+            "required": true,
+            "schema": {
+              "title": "Replay Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JumpIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Jump Replay Api Replay  Replay Id  Jump Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reveal bars up to a time (forward only)"
+      }
+    },
+    "/api/replay/{replay_id}/orders": {
+      "post": {
+        "operationId": "place_replay_order_api_replay__replay_id__orders_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "replay_id",
+            "required": true,
+            "schema": {
+              "title": "Replay Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Body",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Place Replay Order Api Replay  Replay Id  Orders Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Place a paper order at the cursor"
+      }
+    },
+    "/api/replay/{replay_id}/orders/{order_id}": {
+      "delete": {
+        "operationId": "cancel_replay_order_api_replay__replay_id__orders__order_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "replay_id",
+            "required": true,
+            "schema": {
+              "title": "Replay Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "title": "Order Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Cancel Replay Order Api Replay  Replay Id  Orders  Order Id  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel an open replay order"
+      }
+    },
+    "/api/replay/{replay_id}/step": {
+      "post": {
+        "operationId": "step_replay_api_replay__replay_id__step_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "replay_id",
+            "required": true,
+            "schema": {
+              "title": "Replay Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StepIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Step Replay Api Replay  Replay Id  Step Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reveal the next bars"
+      }
+    },
+    "/api/replay/{replay_id}/stop": {
+      "post": {
+        "operationId": "stop_replay_api_replay__replay_id__stop_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "replay_id",
+            "required": true,
+            "schema": {
+              "title": "Replay Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Stop Replay Api Replay  Replay Id  Stop Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stop a replay and save its run"
       }
     },
     "/api/runs": {

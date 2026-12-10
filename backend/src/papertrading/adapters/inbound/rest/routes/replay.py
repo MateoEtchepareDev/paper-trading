@@ -62,6 +62,20 @@ async def get_replay(replay_id: str, api: ApiDep) -> dict[str, Any]:
     return (await _service(api).status(replay_id)).to_dict()
 
 
+@router.get(
+    "/replay/{replay_id}/fills",
+    summary="The fills up to the cursor: time, side, quantity, price, fee, order id",
+)
+async def replay_fills(replay_id: str, api: ApiDep) -> dict[str, Any]:
+    view = (await _service(api).status(replay_id)).to_dict()
+    return {
+        "replay_id": replay_id,
+        "revealed": view["revealed"],
+        "time": view["time"],
+        "fills": view["fill_rows"],
+    }
+
+
 @router.post("/replay/{replay_id}/step", summary="Reveal the next bars")
 async def step_replay(replay_id: str, body: StepIn, api: ApiDep) -> dict[str, Any]:
     return (await _service(api).step(replay_id, body.n)).to_dict()

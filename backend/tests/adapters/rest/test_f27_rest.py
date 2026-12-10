@@ -138,3 +138,31 @@ async def test_mcp_and_rest_give_the_same_numbers_at_each_step(tmp_path: Path) -
         {"asset": "USDT", "free": "4000", "locked": "0"},
     ]
     assert rest_stopped["run"]["kind"] == run["kind"]
+
+
+async def test_rest_fills_route_lists_only_fills_up_to_the_cursor(tmp_path: Path) -> None:
+    rig = await build_rig(tmp_path / "db.sqlite")
+    with TestClient(create_app(services_for(rig)), base_url=BASE_URL) as client:
+        started = client.post(
+            "/api/replay",
+            json={
+                "symbol": SYMBOL,
+                "timeframe": "1h",
+                "start": T0,
+                "end": END,
+                "initial_quote": 10000,
+                "at": at(3),
+            },
+        ).json()
+        replay_id = started["replay_id"]
+        placed = client.post(f"/api/replay/{replay_id}/orders", json=BUY).json()
+        assert client.get(f"/api/replay/{replay_id}/fills").json()["fills"] == []
+        client.post(f"/api/replay/{replay_id}/step", json={"n": 1})
+        body = client.get(f"/api/replay/{replay_id}/fills").json()
+        assert body["revealed"] == 4
+        assert body["time"] == at(4)
+        assert [
+            (f["time"], f["side"], f["quantity"], f["price"], f["fee"], f["fee_asset"])
+            for f in body["fills"]
+        ] == [(at(4), "BUY", "0.1", "60000", "0.0001", "BTC")]
+        assert body["fills"][0]["order_id"] == placed["order"]["order_id"]

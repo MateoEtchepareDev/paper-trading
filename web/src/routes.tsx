@@ -15,6 +15,7 @@ import { LivePage } from "./pages/LivePage";
 import { MarketsPage } from "./pages/MarketsPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { OrdersPage } from "./pages/OrdersPage";
+import { ReplayPage } from "./pages/ReplayPage";
 import { RunDetailPage } from "./pages/RunDetailPage";
 import { RunsPage } from "./pages/RunsPage";
 import { SettingsPage } from "./pages/SettingsPage";
@@ -40,6 +41,7 @@ export const routes: RouteObject[] = [
       { path: "alerts", element: <AlertsPage /> },
       { path: "strategies", element: <StrategiesPage /> },
       { path: "strategies/:name/:version", element: <StrategyVersionPage /> },
+      { path: "replay", element: <ReplayPage /> },
       { path: "runs", element: <RunsPage /> },
       { path: "runs/:id", element: <RunDetailPage /> },
       { path: "sweeps", element: <SweepsPage /> },

@@ -37,13 +37,15 @@ Updated by the lead at the end of each loop (see [development.md](development.md
 | F24 | Traditional markets (yfinance) | R1 | **done** | [F24](specs/F24-traditional-markets.md) | 2026-12-08 |
 | F25 | USDⓈ-M futures | R21 | done | [F25](specs/F25-usdm-futures.md) | |
 | F26 | OTO, OTOCO, take-profit orders, Futures Grid, TWAP, VP | R17, R22 | **done** | [F26](specs/F26-orders-and-bots-phase2.md) | 2026-12-10 |
-| F27 | Bar replay | R14 | in progress (phase A) | [F27](specs/F27-bar-replay.md) | |
+| F27 | Bar replay | R14 | **done** | [F27](specs/F27-bar-replay.md) | 2026-12-10 |
 | F28 | Margin and funding arbitrage | R17, R22 | todo | | |
 | F29 | Docker packaging, README and clean-install test | R12 | todo | | |
 
 ## Finished features
 
 Each entry: date, how to test it, how it was tested, known limits.
+
+- **F27 Bar replay** (2026-12-10): `uv run pytest -q backend/tests/application/test_f27_replay.py` and `cd web; npx playwright test e2e/f27-replay.spec.ts`. A forward-only replay on stored candles with a virtual wallet, step, play and jump, orders that fill on the next bar, fills up to the cursor (REST, MCP and the page), stop saves a `replay` run; reload keeps the cursor. Full e2e in 4 batches: 125 passed. Known limits in the [spec](specs/F27-bar-replay.md#result).
 
 - **F01 Project setup** (2026-12-07): `uv sync`, `uv run pytest`, `uv run python -m papertrading` then `/health`. Tested by 9 unit tests, all gates, probe files for the architecture rule, and `docker compose build`. Details in the [spec](specs/F01-project-setup.md#result).
 - **F02 Sandbox socket** (2026-12-07): `uv run pytest -m docker` and the benchmark. 3,313 to 3,533 candles per second in Docker (target 2,000). 47 tests, plus manual protocol abuse and `docker inspect`. [Details](specs/F02-sandbox-socket.md#result).
@@ -82,7 +84,7 @@ Each entry: date, how to test it, how it was tested, known limits.
 - **F36 n8n:** blocked until Docker Desktop starts (the user is fixing it).
   - Then check that `docker ps -a --filter name=pt-n8n` and `docker volume ls --filter name=pt-n8n` are empty (remove only those exact names), and run `uv run pytest -m n8n -q -s backend/tests/n8n`.
   - The 405 fix for GET and DELETE `/mcp` is untested end to end. See the F36 Progress section.
-- **Now:** F27 bar replay.
+- **Now:** F28 margin and funding arbitrage.
 - **GitHub:** private repo github.com/MateoEtchepareDev/paper-trading (`origin`), pushed 2026-12-10. The user asked Claude to run all GitHub commands; push `main` after each feature commit. `gh` is logged in as MateoEtchepareDev (the active account).
 - Test policy: builders run only their feature's e2e; the lead runs the full e2e once at feature close, alone (memory).
 - Then F23 to F29, then the whole-project test.
