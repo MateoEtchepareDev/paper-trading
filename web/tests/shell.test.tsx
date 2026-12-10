@@ -51,16 +51,13 @@ describe("app shell", () => {
     renderApp("/markets");
     expect(screen.getByRole("banner")).toBeInTheDocument();
     const nav = screen.getByRole("navigation", { name: "Main navigation" });
-    for (const label of ["Markets", "Spot", "Wallet", "Orders", "Alerts", "Strategies"]) {
+    for (const label of ["Markets", "Spot", "Futures", "Wallet", "Orders", "Alerts", "Strategies"]) {
       expect(within(nav).getByRole("link", { name: label })).toBeInTheDocument();
     }
     for (const label of ["Runs", "Compare", "Live", "Agents", "Data", "Settings"]) {
       expect(within(nav).getByRole("link", { name: label })).toBeInTheDocument();
     }
-    expect(within(nav).getByText("Futures", { exact: false })).toHaveAttribute(
-      "aria-disabled",
-      "true",
-    );
+    expect(within(nav).getByRole("link", { name: "Futures" })).toBeInTheDocument();
     expect(within(nav).getByRole("link", { name: "Bots" })).toBeInTheDocument();
     expect(screen.getByRole("main")).toBeInTheDocument();
   });

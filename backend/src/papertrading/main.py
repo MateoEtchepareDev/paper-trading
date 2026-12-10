@@ -39,7 +39,7 @@ from papertrading.adapters.outbound.market_data.ccxt_ticker import CcxtBinanceTi
 from papertrading.adapters.outbound.market_data.fake_market import (
     FakeFutures,
     FakeMarket,
-    FakeMarkStream,
+    LiveFakeMarkStream,
     fake_yahoo_downloader,
 )
 from papertrading.adapters.outbound.market_data.yfinance_source import YahooSource
@@ -47,7 +47,7 @@ from papertrading.adapters.outbound.model import make_client
 from papertrading.adapters.outbound.notify.webhook import HttpxNotifier
 from papertrading.adapters.outbound.sandbox.session import SandboxPortAdapter
 from papertrading.adapters.outbound.storage.agent_store import SqliteAgentStore
-from papertrading.adapters.outbound.storage.brackets_file import load_brackets
+from papertrading.adapters.outbound.storage.brackets_file import load_brackets, save_brackets
 from papertrading.adapters.outbound.storage.candle_store import ParquetCandleStore
 from papertrading.adapters.outbound.storage.database import Database
 from papertrading.adapters.outbound.storage.event_store import SqliteFeedStore
@@ -70,6 +70,7 @@ from papertrading.application.alerts import AlertService, WebhookSender
 from papertrading.application.briefing import BriefingService
 from papertrading.application.events import EventFeed
 from papertrading.application.fee_settings import FeeSettings, PersonSettingStore, load_use_bnb
+from papertrading.application.futures_brackets import BracketService
 from papertrading.application.futures_matching import FuturesLive
 from papertrading.application.futures_settings import FuturesSettingsService
 from papertrading.application.get_guide import GetGuide
@@ -200,7 +201,7 @@ def build_services(settings: Settings) -> Services:
         market.symbols,
         lambda: load_brackets(settings.data_dir),
         stream_factory,
-        FakeMarkStream([]) if settings.fake_market else CcxtMarkStream(),
+        LiveFakeMarkStream(clock) if settings.fake_market else CcxtMarkStream(),
         futures,
         paper.wallets,
         clock,
@@ -214,7 +215,7 @@ def build_services(settings: Settings) -> Services:
         briefing=briefing,
         exchange_closers=_exchange_closers(source, ticker, futures),
         fees=fees,
-        wallets=WalletService(paper),
+        wallets=WalletService(paper, futures_live),
         market=market,
         tickers=tickers,
         sandbox=sandbox,
@@ -238,6 +239,10 @@ def build_services(settings: Settings) -> Services:
         model_settings=model_settings,
         futures_settings=FuturesSettingsService(
             settings_store, lambda: load_brackets(settings.data_dir)
+        ),
+        brackets=BracketService(
+            lambda: load_brackets(settings.data_dir),
+            lambda book: save_brackets(settings.data_dir, book),
         ),
         supervisor=supervisor,
         reports=reports,

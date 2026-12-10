@@ -94,3 +94,24 @@ def test_scripted_marks_drive_the_live_futures_service(tmp_path: Path) -> None:
     asyncio.run(pump())
     assert futures.account(OWNER).wallet.balance("USDT").total == Decimal("9934.8")
     db.close()
+
+
+async def test_the_offline_app_mark_stream_follows_the_offline_price() -> None:
+    # PT_FAKE_MARKET wires this stream, so the e2e Futures page has a mark and a funding rate:
+    # each subscribed symbol's mark is the offline price at that instant, the rate 0.01%.
+    from papertrading.adapters.outbound.market_data.fake_market import (
+        LiveFakeMarkStream,
+        price_at,
+    )
+
+    now = 1_767_225_600_000
+    stream = LiveFakeMarkStream(lambda: now, interval_s=0.01)
+    await stream.subscribe("BTCUSDT")
+    await stream.subscribe("NOPEUSDT")  # unknown to the offline market: ignored
+    updates = stream.updates()
+    first = await anext(updates)
+    await stream.close()
+    assert first.symbol == "BTCUSDT"
+    assert first.mark == price_at("BTCUSDT", now)
+    assert str(first.funding_rate) == "0.0001"
+    assert first.time == now

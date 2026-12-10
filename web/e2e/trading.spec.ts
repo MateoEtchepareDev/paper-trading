@@ -131,7 +131,8 @@ test("the wallet matches the API, and top-up is person-only", async ({ page, req
 
   await page.goto(`/?token=${adminToken()}`);
   await page.goto("/wallet");
-  await page.getByRole("textbox", { name: "Amount" }).fill("100");
+  /* Wallet also has the spot <-> futures transfer form (F25), with its own Amount field. */
+  await page.getByRole("region", { name: "Fund the spot wallet" }).getByRole("textbox", { name: "Amount" }).fill("100");
   await page.getByRole("button", { name: "Add funds" }).click();
   await expect
     .poll(async () => {

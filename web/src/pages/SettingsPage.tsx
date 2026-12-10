@@ -9,6 +9,7 @@ import type { Settings } from "../api/types";
 import { AdminButton } from "../components/AdminButton";
 import { ModelSettings } from "../components/agents/ModelSettings";
 import { ErrorNotice } from "../components/ErrorNotice";
+import { FuturesBrackets } from "../components/FuturesBrackets";
 import { LANGUAGES, type Language } from "../i18n";
 import { useLanguage } from "../i18n/useLanguage";
 import { isDecimal } from "../money/decimal";
@@ -202,6 +203,7 @@ export function SettingsPage() {
         </p>
         {personHint}
       </section>
+      <FuturesBrackets />
       <ModelSettings />
     </section>
   );

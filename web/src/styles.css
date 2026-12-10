@@ -1060,3 +1060,48 @@ table.heatmap td span {
   font-size: 0.75em;
   vertical-align: middle;
 }
+
+.futures-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(200px, 1fr) minmax(260px, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+
+.futures-grid > .chart-card {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.futures-grid > .book {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.futures-side {
+  grid-column: 3;
+  grid-row: 1;
+  display: grid;
+  gap: 12px;
+}
+
+.futures-account,
+.futures-modes,
+.futures-panel,
+.brackets {
+  background: var(--panel);
+  padding: 12px;
+}
+
+@media (max-width: 1100px) {
+  .futures-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .futures-grid > .chart-card,
+  .futures-grid > .book,
+  .futures-side {
+    grid-column: 1;
+    grid-row: auto;
+  }
+}

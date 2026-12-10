@@ -4,6 +4,7 @@ import { Navigate } from "react-router";
 import { Shell } from "./components/Shell";
 import { ComparePage } from "./pages/ComparePage";
 import { DataPage } from "./pages/DataPage";
+import { FuturesPage } from "./pages/FuturesPage";
 import { AgentComparePage } from "./pages/AgentComparePage";
 import { AgentDetailPage } from "./pages/AgentDetailPage";
 import { AgentsPage } from "./pages/AgentsPage";
@@ -32,6 +33,8 @@ export const routes: RouteObject[] = [
       { path: "markets", element: <MarketsPage /> },
       { path: "spot", element: <SpotPage /> },
       { path: "spot/:symbol", element: <SpotPage /> },
+      { path: "futures", element: <FuturesPage /> },
+      { path: "futures/:symbol", element: <FuturesPage /> },
       { path: "wallet", element: <WalletPage /> },
       { path: "orders", element: <OrdersPage /> },
       { path: "alerts", element: <AlertsPage /> },

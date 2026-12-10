@@ -1,6 +1,6 @@
 # F25 USDⓈ-M futures
 
-Status: in progress (phase C). Requirements: R17, R21 ([exchange-parity.md](../exchange-parity.md) "Rules copied from Binance", "Data needed"; [design.md](../design.md) U21). Depends on F04 (exchange model), F06 (candle matcher), F10, F13 to F16 (live), F19 and F20 (web).
+Status: done. Requirements: R17, R21 ([exchange-parity.md](../exchange-parity.md) "Rules copied from Binance", "Data needed"; [design.md](../design.md) U21). Depends on F04 (exchange model), F06 (candle matcher), F10, F13 to F16 (live), F19 and F20 (web).
 
 ## Goal
 
@@ -212,8 +212,79 @@ Sources: [Leverage and Margin of USDⓈ-M Futures](https://www.binance.com/en/su
     - an admin-only `POST /api/agents/{id}/futures/close` closes an agent's leftover positions and releases the funds (not in MCP).
   - The backtest engine is single-symbol, so its cross terms are unchanged.
 - Phase B gates: 2,169 backend tests (182 for F25); ruff and pyright clean.
-- Phase C (web) next.
+- Phase C (web):
+  - Built: the Futures page (chart with liquidation and mark lines, order book, order form, leverage capped at the bracket max, mode controls with Binance's refusal text, positions, orders, history, funding and transactions), an account panel, the mark, funding rate and countdown, transfers on Wallet, and the brackets editor in Settings.
+  - Backend gaps it found, fixed:
+    - routes `GET /api/futures/{live/{symbol},account,mark/{symbol},funding,brackets}` and `PUT /api/futures/brackets/{symbol}`;
+    - the futures book on `GET /api/markets/{symbol}?market=futures`;
+    - manual orders fund from the futures wallet, and transfers back take only free cash.
+  - Found by the lead in the e2e:
+    - **a futures market order after the stream had been released did not wait** (an old last price skipped the wait). Now the symbol is always watched for the call, and a book received after the call started is awaited (`wait_for_fresh_book`, by local receipt time, not the exchange's clock);
+    - positions were hidden until the first mark (they now fall back to the last price, then the entry price);
+    - the offline app had no mark stream (`LiveFakeMarkStream`).
+  - Gates: 2,184 backend tests; web 332 unit tests; `f25-futures.spec.ts` 5 of 5; 260.28 KB gzipped JS.
+- Phase C tester: 18 unit and 18 e2e tests (`f25-tester`). The page numbers match `GET /api/positions?market=futures` and `GET /api/futures/account` (hand values in the tests). It also checked hedge, isolated, reduce-only, the leverage cap, keyboard use, axe in both themes, and admin versus non-admin brackets. Bugs found:
+  1. every futures post-only order was refused (LIMIT_MAKER was given a time in force);
+  2. the form's Available read the futures wallet (0 after a manual order);
+  3. a one-way short (side BOTH, negative size) was labelled Long;
+  4. no es hints for futures errors;
+  5. the post-only refusal used the web's own text, not Binance's;
+  6. a blank required field disabled Buy with no message.
+  - Noted: a saved bracket table changes `bracket_max_leverage` only after a restart (as documented).
+  - Not reachable offline: a real funding charge on the page (the empty state and row rendering were tested).
+  - All six fixed:
+    - post-only has no time in force, as on spot;
+    - Available reads `GET /api/futures/account`;
+    - side from the size sign for BOTH;
+    - es and en hints for every futures error code;
+    - the backend's Binance text on refusals;
+    - missing fields named at once.
+- Full e2e at the close: 5 spot regressions from phase C, fixed by the lead.
+  - The transfer form had overwritten the `wallet.balances` key (the Balances table caption), so the table lost its name and showed `{{asset}}`. The key was restored, and the form got `wallet.transferBalances`.
+  - The wallet top-up test's Amount selector was scoped, because Wallet now has two Amount fields.
 
 ## Result
 
-_Not finished._
+**Finished:** 2026-12-09.
+
+**How to test it:**
+
+```
+uv run pytest -q backend/tests -k f25
+cd web; npx vitest run tests/f25-futures.test.tsx tests/f25-tester.test.tsx; npm run build; npx playwright test e2e/f25-futures.spec.ts e2e/f25-tester.spec.ts
+```
+
+**Manual check** (offline: `PT_FAKE_MARKET=1 uv run python -m papertrading`):
+
+1. Move 2,000 USDT from spot to futures on Wallet.
+2. Open Futures, set 20x, and buy 0.01 BTCUSDT at market. The position row shows the entry, mark, liquidation price and margin ratio, and the chart draws the liquidation and mark lines.
+3. Try to change the margin mode: Binance's refusal shows.
+4. Close the position from the table, then move the free cash back to spot.
+5. In Settings, edit a bracket as the admin. A bad tier is refused on its row and field.
+
+In a backtest, `market="futures"` with leverage, mode and funding works through MCP `run_backtest` and the form.
+
+**How it was tested:**
+
+- Hand-computed numbers everywhere:
+  - fees and P&L;
+  - isolated and cross liquidation prices with Binance's formula (47,690.76 isolated 20x; 40,240.96 cross with a second symbol's leg);
+  - funding at 8-hour times, with each hedge leg paying or receiving on its own;
+  - margin ratio, and reconciled ledgers.
+- Restarts:
+  - positions, orders, trailing peaks and triggers recover from the journal;
+  - funding missed while down is charged once;
+  - no double liquidation.
+- Agent hard limits at their exact boundaries; reduce orders are never refused.
+- The web numbers equal the API. Also checked: hedge, isolated, keyboard only, Spanish, axe in both themes, and admin-only brackets.
+- One builder and one independent tester per phase. All tester bugs fixed: the hedge funding metrics, cross liquidation across symbols, session wake-ups, post-only, one-way short labels, and more (see Progress).
+- Gates: 2,185 backend tests; ruff and pyright clean. Web: 351 unit tests; full e2e at the close: 115 of 115, run alone in 3 batches (memory).
+
+**Known limits:**
+
+- Brackets are approximate defaults in `data_dir/futures_brackets.json`, editable in Settings. Binance's real tables need a signed endpoint. A saved table applies to running futures only after a restart.
+- In the backtest engine, each run has one symbol, so cross terms from other symbols don't apply there.
+- In hedge mode with cross margin, the combined account is liquidated, and over-closing a hedge leg is not checked against Binance.
+- The offline market's funding rate is fixed at 0.01%. A real funding charge on the page was not reachable in the offline e2e.
+- OCO is refused on futures. Futures Grid, OTO and OTOCO come with F26.
+

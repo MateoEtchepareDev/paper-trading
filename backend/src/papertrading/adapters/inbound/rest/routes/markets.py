@@ -13,6 +13,7 @@ from papertrading.adapters.inbound.rest.schemas import (
     PublicTradeOut,
     TickerOut,
 )
+from papertrading.application import futures_requests as futures
 from papertrading.application.ports import Ticker
 from papertrading.application.tickers import TIMEFRAME_MS
 from papertrading.domain.errors import fmt_decimal, shape_error
@@ -129,11 +130,19 @@ async def list_candles(
 
 
 @router.get("/markets/{symbol}", response_model=MarketOut, summary="One symbol: price, book, rules")
-async def get_market(api: ApiDep, symbol: str) -> MarketOut:
+async def get_market(api: ApiDep, symbol: str, market: str = "spot") -> MarketOut:
+    """With market=futures the book and stream state are the futures book stream's (the rules
+    and fees are the symbol's spot ones, which the futures rules share)."""
     trading, _ = paper_trading(api)
     view = await trading.market(symbol.upper(), BOOK_LEVELS)
     info = view.info
     notional = info.notional.min_notional if info.notional is not None else None
+    bids, asks, stream = view.bids, view.asks, str(view.stream)
+    if futures.check_market(market) == "futures":
+        book, state = await futures.service(api.services.futures).book(info.symbol)
+        bids = () if book is None else book.bids[:BOOK_LEVELS]
+        asks = () if book is None else book.asks[:BOOK_LEVELS]
+        stream = str(state)
     return MarketOut(
         symbol=info.symbol,
         status=info.status,
@@ -144,7 +153,7 @@ async def get_market(api: ApiDep, symbol: str) -> MarketOut:
         min_notional=None if notional is None else fmt_decimal(notional),
         maker_fee=fmt_decimal(view.fees.maker),
         taker_fee=fmt_decimal(view.fees.taker),
-        stream=str(view.stream),
-        bids=[[fmt_decimal(p), fmt_decimal(q)] for p, q in view.bids],
-        asks=[[fmt_decimal(p), fmt_decimal(q)] for p, q in view.asks],
+        stream=stream,
+        bids=[[fmt_decimal(p), fmt_decimal(q)] for p, q in bids],
+        asks=[[fmt_decimal(p), fmt_decimal(q)] for p, q in asks],
     )

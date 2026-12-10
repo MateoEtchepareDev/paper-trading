@@ -7,12 +7,13 @@ import asyncio
 import contextlib
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from dataclasses import dataclass
 from decimal import Decimal
 from typing import Protocol
 
-from papertrading.application.futures_live import FuturesJournal, LiveFutures
+from papertrading.application.futures_live import FundingCharge, FuturesJournal, LiveFutures
 from papertrading.application.live_matching import LiveMatchingService
-from papertrading.application.ports import MarketStream, MarkUpdate, StreamEvent
+from papertrading.application.ports import MarketStream, MarkUpdate, StreamEvent, StreamState
 from papertrading.domain.engine.settings import FundingPoint
 from papertrading.domain.errors import (
     DomainError,
@@ -21,6 +22,7 @@ from papertrading.domain.errors import (
     shape_error,
 )
 from papertrading.domain.exchange.account import Account
+from papertrading.domain.exchange.book import OrderBook
 from papertrading.domain.exchange.book_matcher import BookSettings, MatcherState
 from papertrading.domain.exchange.brackets import BracketBook
 from papertrading.domain.exchange.events import Event
@@ -36,6 +38,19 @@ from papertrading.domain.models import Candle, Fill, Order, OrderRequest
 KEY_PREFIX = "F-"
 MARK_TIMEFRAME = "1h"
 logger = logging.getLogger("papertrading.futures")
+
+
+@dataclass(frozen=True, slots=True)
+class AccountSummary:
+    """Quote-asset cash of one owner: wallet_balance = account + futures wallet (free and locked),
+    available = free cash of both, margin_used = the positions' margin, unrealised at the marks."""
+
+    asset: str
+    wallet_balance: Decimal
+    available: Decimal
+    margin_used: Decimal
+    unrealised: Decimal
+    margin_ratio: Decimal
 
 
 class MarkStream(Protocol):
@@ -137,15 +152,20 @@ class FuturesMatching:
         return self._futures.account(owner)
 
     def position_views(self, owner: str, symbol: str | None = None) -> list[PositionView]:
-        """Positions with mark, liquidation price and margin ratio. A symbol without a mark
-        since this start is left out until its first mark update."""
+        """Positions with mark, liquidation price and margin ratio. Before a symbol's first mark
+        update since this start, it is valued at the last traded price, else at its entry price,
+        so an open position is never hidden."""
         account = self._futures.account(owner)
         symbols = [symbol] if symbol else sorted({p.symbol for p in account.positions()})
         views: list[PositionView] = []
         for name in symbols:
-            mark = self._futures.mark(name)
-            if mark is not None:
-                views += account.views(name, mark)
+            legs = [p for p in account.positions() if p.symbol == name]
+            if not legs:
+                continue
+            mark = (
+                self._futures.mark(name) or self._matching.last_price(name) or legs[0].entry_price
+            )
+            views += account.views(name, mark)
         return views
 
     def mark(self, symbol: str) -> Decimal | None:
@@ -202,9 +222,22 @@ class FuturesMatching:
         await self._matching.watch(symbol)
 
     async def place(self, owner: str, req: OrderRequest) -> Order:
+        """Place on the book stream. Without a book or a last price yet, the symbol is watched
+        and its first book awaited first (as the spot place does), so a market order is not
+        refused while the stream is still delivering; the watch is released after the call."""
         key = self.attach(owner)
         await self._marks.subscribe(req.symbol)
-        return await self._matching.place_for(key, req)
+        # A last price or a book kept from an earlier subscription is not enough: a market order
+        # waits for the next book, which comes only while the stream is subscribed. So the symbol
+        # is always watched for the call, and a fresh book awaited when it was not subscribed.
+        cold = self._matching.status(req.symbol).state is StreamState.UNSUBSCRIBED
+        await self._matching.watch(req.symbol)
+        try:
+            if cold or self._matching.latest_book(req.symbol) is None:
+                await self._matching.wait_for_fresh_book(req.symbol, self._clock())
+            return await self._matching.place_for(key, req)
+        finally:
+            await self._matching.unwatch(req.symbol)
 
     async def cancel(self, owner: str, order_id: int) -> Order:
         return await self._matching.cancel_for(self.attach(owner), order_id)
@@ -246,6 +279,80 @@ class FuturesMatching:
         self._futures.deposit(owner, amount, self._clock())
         self._wallets.futures.debit_free(asset, amount)
         self._persist()
+
+    def fund_free(self, owner: str) -> Decimal:
+        """Move all the futures wallet's free quote cash into the owner's account, so that the
+        owner's orders draw on it (the person's manual account; runs are funded by their budget).
+        Returns the amount moved."""
+        asset = self._futures.account(owner).quote_asset
+        free = self._wallets.futures.balance(asset).free
+        if free > Decimal(0):
+            self.fund(owner, free)
+        return free
+
+    def summary(self, owner: str) -> AccountSummary:
+        """The owner's futures cash: the futures wallet plus the owner's account, with the margin
+        in use and the unrealised P&L of the positions at their marks."""
+        account = self._futures.account(owner)
+        asset = account.quote_asset
+        cash = account.wallet.balance(asset)
+        wallet = self._wallets.futures.balance(asset)
+        views = self._summary_views(owner)
+        return AccountSummary(
+            asset=asset,
+            wallet_balance=cash.total + wallet.total,
+            available=cash.free + wallet.free,
+            margin_used=sum((v.margin for v in views), _ZERO),
+            unrealised=sum((v.unrealised for v in views), _ZERO),
+            margin_ratio=max((v.margin_ratio for v in views), default=_ZERO),
+        )
+
+    def _summary_views(self, owner: str) -> list[PositionView]:
+        """Every held symbol's views. Without a mark since this start, a position is valued at its
+        entry price, so its margin still counts (its unrealised P&L is then zero)."""
+        account = self._futures.account(owner)
+        views: list[PositionView] = []
+        for name in sorted({p.symbol for p in account.positions()}):
+            mark = self._futures.mark(name)
+            if mark is None:
+                mark = account.positions(name)[0].entry_price
+            views += account.views(name, mark)
+        return views
+
+    def now(self) -> int:
+        return self._clock()
+
+    def funding_rate(self, symbol: str) -> Decimal | None:
+        return self._futures.rate(symbol)
+
+    def fundings(self, owner: str) -> list[FundingCharge]:
+        return self._futures.fundings(owner)
+
+    async def book(self, symbol: str) -> tuple[OrderBook | None, StreamState]:
+        """The futures book of `symbol` and the stream state. Without a book yet, the symbol is
+        watched and its first book awaited for up to 8 s, then released again."""
+        watching = self._matching.latest_book(symbol) is None
+        if watching:
+            await self._matching.watch(symbol)
+        try:
+            if watching:
+                await self._matching.wait_for_book(symbol)
+            return self._matching.latest_book(symbol), self._matching.status(symbol).state
+        finally:
+            if watching:
+                await self._matching.unwatch(symbol)
+
+    def return_free(self, owner: str) -> Decimal:
+        """Move the owner's free quote cash back into the futures wallet. Locked margin and
+        unrealised P&L never move. Returns the amount moved."""
+        account = self._futures.account(owner)
+        asset = account.quote_asset
+        free = account.wallet.balance(asset).free
+        if free > Decimal(0):
+            self._futures.withdraw(owner, free, self._clock())
+            self._wallets.futures.credit(asset, free)
+            self._persist()
+        return free
 
     def release(self, owner: str) -> Decimal:
         """Give the owner's free quote cash back to the futures wallet. Refused while the owner

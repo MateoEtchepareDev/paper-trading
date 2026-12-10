@@ -12,6 +12,7 @@ from papertrading.application.bots import BotService
 from papertrading.application.briefing import BriefingService
 from papertrading.application.events import EventFeed
 from papertrading.application.fee_settings import FeeSettings
+from papertrading.application.futures_brackets import BracketService
 from papertrading.application.futures_matching import FuturesLive
 from papertrading.application.futures_settings import FuturesSettingsService
 from papertrading.application.get_guide import GetGuide
@@ -78,3 +79,4 @@ class Services:
     tickers: TickerService | None = None
     sweeps: SweepService | None = None
     futures: FuturesLive | None = None
+    brackets: BracketService | None = None

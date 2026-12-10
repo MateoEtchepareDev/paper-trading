@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { Market, Ticker } from "../api/types";
@@ -10,10 +11,14 @@ export function TickerHeader({
   symbol,
   market,
   ticker,
+  heading,
+  extra,
 }: {
   symbol: string;
   market: Market | undefined;
   ticker: Ticker | undefined;
+  heading?: string;
+  extra?: ReactNode;
 }) {
   const { t } = useTranslation();
   const { locale } = useLanguage();
@@ -23,7 +28,7 @@ export function TickerHeader({
   const falling = change !== null && change.startsWith("-");
   return (
     <header className="ticker-header">
-      <h1 className="sr-only">{t("nav.spot")}</h1>
+      <h1 className="sr-only">{heading ?? t("nav.spot")}</h1>
       <h2 className="pair">
         {baseOf(symbol)}/{quote}
       </h2>
@@ -54,6 +59,7 @@ export function TickerHeader({
           </dd>
         </div>
       </dl>
+      {extra}
     </header>
   );
 }

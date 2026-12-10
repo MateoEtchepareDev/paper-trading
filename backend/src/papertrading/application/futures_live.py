@@ -45,6 +45,17 @@ class _Entry:
     args: dict[str, Any]
 
 
+@dataclass(frozen=True, slots=True)
+class FundingCharge:
+    """One funding time that moved cash: the account's net flow (negative when it paid)."""
+
+    time: int
+    symbol: str
+    rate: Decimal
+    mark: Decimal
+    amount: Decimal
+
+
 @dataclass(slots=True)
 class _State:
     account: FuturesAccount
@@ -53,6 +64,7 @@ class _State:
     cursors: dict[str, int] = field(default_factory=dict)  # symbol -> last funding time charged
     margin_active: set[str] = field(default_factory=set)
     trails: dict[int, TrailState] = field(default_factory=dict)  # open stops' peaks
+    fundings: list[FundingCharge] = field(default_factory=list)  # rebuilt by replay
 
 
 @dataclass(slots=True)
@@ -94,6 +106,14 @@ class LiveFutures:
     def cursors(self, owner: str) -> dict[str, int]:
         """The last funding time charged per symbol, for the owner's symbols."""
         return dict(self._state(owner).cursors)
+
+    def rate(self, symbol: str) -> Decimal | None:
+        """The funding rate of the last mark update of `symbol` since this start."""
+        return self._rates.get(symbol)
+
+    def fundings(self, owner: str) -> list[FundingCharge]:
+        """The owner's funding charges that moved cash, oldest first."""
+        return list(self._state(owner).fundings)
 
     # --- commands --------------------------------------------------------------------------
 
@@ -349,8 +369,14 @@ def _apply(state: _State, kind: str, args: Mapping[str, Any]) -> Any:
         return None
     if kind == "funding":
         symbol = str(args["symbol"])
-        state.cursors[symbol] = int(args["time"])
-        return account.apply_funding_by_leg(symbol, args["rate"], args["mark"], int(args["time"]))
+        time = int(args["time"])
+        state.cursors[symbol] = time
+        flows = account.apply_funding_by_leg(symbol, args["rate"], args["mark"], time)
+        total = sum(flows, _ZERO)
+        if total != _ZERO:
+            charge = FundingCharge(time, symbol, args["rate"], args["mark"], total)
+            state.fundings.append(charge)
+        return flows
     if kind == "liquidate":
         # The marks the check saw are journaled with it, so a replay values the cross legs alike.
         for name, mark in dict(args.get("marks", {})).items():

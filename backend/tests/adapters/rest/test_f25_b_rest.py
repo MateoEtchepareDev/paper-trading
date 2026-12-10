@@ -108,6 +108,9 @@ async def test_rest_live_futures_settings_order_and_positions(tmp_path: Path) ->
         "margin_mode": "ISOLATED",
         "position_mode": "ONE_WAY",
         "trigger_price_type": "MARK",
+        # Flat when set: notional 0, so the first table bracket (0 to 50,000) allows 125x.
+        "bracket_max_leverage": 125,
+        "notional": "0",
     }
     assert placed.status_code == 200, placed.text
     [order] = placed.json()

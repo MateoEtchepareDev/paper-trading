@@ -144,7 +144,7 @@ function draftOf(kind: FormKind, values: Values): OrderDraft {
 }
 
 function bodyOf(kind: FormKind, side: Side, symbol: string, values: Values): PlaceOrderBody {
-  const base = { symbol, side };
+  const base = { symbol, side, market: "spot", position_side: "BOTH", reduce_only: false };
   switch (kind) {
     case "LIMIT":
       return { ...base, type: "LIMIT", price: values.price, quantity: values.quantity, tif: "GTC" };

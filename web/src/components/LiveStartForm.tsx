@@ -67,6 +67,7 @@ export function LiveStartForm({ onStarted, activeRuns }: { onStarted: (run: Live
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const body: StartLiveInput = {
+      market: "spot",
       strategy: strategy.trim() === "" ? null : strategy.trim(),
       code: null,
       symbol: symbol.trim().toUpperCase(),

@@ -37,6 +37,8 @@ from papertrading.domain.exchange.symbols import SymbolInfo
 from papertrading.domain.models import Fill, Order, OrderRequest
 
 _TICK_S = 0.25
+_BOOK_WAIT_S = 8.0
+_BOOK_POLL_S = 0.1
 logger = logging.getLogger("papertrading.live")
 
 
@@ -221,6 +223,34 @@ class LiveMatchingService:
     async def watch(self, symbol: str) -> None:
         self._watchers[symbol] = self._watchers.get(symbol, 0) + 1
         await self._ensure(symbol)
+
+    async def wait_for_book(self, symbol: str, wait_s: float = _BOOK_WAIT_S) -> OrderBook | None:
+        """The first book of `symbol` the stream delivers, or None after `wait_s` seconds. The
+        caller must watch the symbol first, so the stream is subscribed while it waits."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + wait_s
+        book = self.latest_book(symbol)
+        while book is None and loop.time() < deadline:
+            await asyncio.sleep(_BOOK_POLL_S)
+            book = self.latest_book(symbol)
+        return book
+
+    async def wait_for_fresh_book(
+        self, symbol: str, since: int, wait_s: float = _BOOK_WAIT_S
+    ) -> OrderBook | None:
+        """The latest book of `symbol` once the stream has delivered an event at or after `since`
+        (local receipt time, not the exchange's clock), or None after `wait_s` seconds. A book kept
+        from an earlier subscription does not count until the stream speaks again."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + wait_s
+
+        def fresh() -> bool:
+            seen = self._seen.get(symbol)
+            return seen is not None and seen >= since and self.latest_book(symbol) is not None
+
+        while not fresh() and loop.time() < deadline:
+            await asyncio.sleep(_BOOK_POLL_S)
+        return self.latest_book(symbol) if fresh() else None
 
     async def unwatch(self, symbol: str) -> None:
         remaining = self._watchers.get(symbol, 0) - 1

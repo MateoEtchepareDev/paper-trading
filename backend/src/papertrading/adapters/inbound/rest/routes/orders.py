@@ -78,7 +78,7 @@ def _futures(api: ApiDep) -> futures.FuturesMatching:
 async def place_order(api: ApiDep, body: PlaceOrderIn) -> list[OrderOut]:
     if futures.check_market(body.market) == "futures":
         request = _futures_request(body)
-        order = await _futures(api).place(futures.FUTURES_OWNER, request)
+        order = await futures.place_manual(_futures(api), request)
         return [order_out(order, None)]
     trading, _ = paper_trading(api)
     orders = await trading.place(_args(body))

@@ -617,6 +617,17 @@
         "title": "BotsOut",
         "type": "object"
       },
+      "BracketsIn": {
+        "additionalProperties": false,
+        "description": "The tiers of one symbol, lowest notional first. Each tier: floor, cap (null for the last),\nmax_leverage, mmr and cum (optional; derived when left out). Checked by the service.",
+        "properties": {
+          "tiers": {
+            "title": "Tiers"
+          }
+        },
+        "title": "BracketsIn",
+        "type": "object"
+      },
       "CancelOut": {
         "properties": {
           "canceled": {
@@ -1545,6 +1556,150 @@
         "title": "FillsPage",
         "type": "object"
       },
+      "FuturesLiveIn": {
+        "additionalProperties": false,
+        "properties": {
+          "leverage": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Leverage"
+          },
+          "margin_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Margin Mode"
+          },
+          "position_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position Mode"
+          },
+          "trigger_price_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trigger Price Type"
+          }
+        },
+        "title": "FuturesLiveIn",
+        "type": "object"
+      },
+      "FuturesPositionOut": {
+        "properties": {
+          "entry_price": {
+            "title": "Entry Price",
+            "type": "string"
+          },
+          "leverage": {
+            "title": "Leverage",
+            "type": "integer"
+          },
+          "liquidation_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Liquidation Price"
+          },
+          "margin": {
+            "title": "Margin",
+            "type": "string"
+          },
+          "margin_ratio": {
+            "title": "Margin Ratio",
+            "type": "string"
+          },
+          "mark_price": {
+            "title": "Mark Price",
+            "type": "string"
+          },
+          "side": {
+            "title": "Side",
+            "type": "string"
+          },
+          "size": {
+            "title": "Size",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "unrealized_usdt": {
+            "title": "Unrealized Usdt",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "side",
+          "size",
+          "entry_price",
+          "mark_price",
+          "liquidation_price",
+          "margin_ratio",
+          "margin",
+          "leverage",
+          "unrealized_usdt"
+        ],
+        "title": "FuturesPositionOut",
+        "type": "object"
+      },
+      "FuturesSettingIn": {
+        "properties": {
+          "leverage": {
+            "title": "Leverage",
+            "type": "integer"
+          },
+          "margin_mode": {
+            "default": "ISOLATED",
+            "title": "Margin Mode",
+            "type": "string"
+          },
+          "position_mode": {
+            "default": "ONE_WAY",
+            "title": "Position Mode",
+            "type": "string"
+          },
+          "trigger_price_type": {
+            "default": "LAST",
+            "title": "Trigger Price Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "leverage"
+        ],
+        "title": "FuturesSettingIn",
+        "type": "object"
+      },
       "GuardOut": {
         "properties": {
           "attempts": {
@@ -2421,6 +2576,16 @@
             "title": "Final Equity",
             "type": "number"
           },
+          "funding_paid": {
+            "default": 0.0,
+            "title": "Funding Paid",
+            "type": "number"
+          },
+          "funding_received": {
+            "default": 0.0,
+            "title": "Funding Received",
+            "type": "number"
+          },
           "gross_loss": {
             "title": "Gross Loss",
             "type": "number"
@@ -2439,6 +2604,11 @@
               }
             ],
             "title": "Kurtosis"
+          },
+          "liquidations": {
+            "default": 0,
+            "title": "Liquidations",
+            "type": "integer"
           },
           "magnifier_missing": {
             "default": 0,
@@ -2487,6 +2657,11 @@
               }
             ],
             "title": "Max Drawdown Pct"
+          },
+          "max_leverage_used": {
+            "default": 0.0,
+            "title": "Max Leverage Used",
+            "type": "number"
           },
           "max_position_qty": {
             "title": "Max Position Qty",
@@ -3182,6 +3357,11 @@
             ],
             "title": "Orig Quote Order Qty"
           },
+          "position_side": {
+            "default": "BOTH",
+            "title": "Position Side",
+            "type": "string"
+          },
           "price": {
             "anyOf": [
               {
@@ -3192,6 +3372,11 @@
               }
             ],
             "title": "Price"
+          },
+          "reduce_only": {
+            "default": false,
+            "title": "Reduce Only",
+            "type": "boolean"
           },
           "side": {
             "$ref": "#/components/schemas/Side"
@@ -3252,6 +3437,11 @@
               }
             ],
             "title": "Trailing Delta"
+          },
+          "trigger_price_type": {
+            "default": "LAST",
+            "title": "Trigger Price Type",
+            "type": "string"
           },
           "type": {
             "$ref": "#/components/schemas/OrderType"
@@ -3391,6 +3581,11 @@
             ],
             "title": "Client Order Id"
           },
+          "market": {
+            "default": "spot",
+            "title": "Market",
+            "type": "string"
+          },
           "percent": {
             "anyOf": [
               {
@@ -3401,6 +3596,11 @@
               }
             ],
             "title": "Percent"
+          },
+          "position_side": {
+            "default": "BOTH",
+            "title": "Position Side",
+            "type": "string"
           },
           "price": {
             "anyOf": [
@@ -3434,6 +3634,11 @@
               }
             ],
             "title": "Quote"
+          },
+          "reduce_only": {
+            "default": false,
+            "title": "Reduce Only",
+            "type": "boolean"
           },
           "side": {
             "title": "Side",
@@ -4040,10 +4245,48 @@
             "title": "Initial Quote",
             "type": "number"
           },
+          "leverage": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Leverage"
+          },
+          "margin_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Margin Mode"
+          },
+          "market": {
+            "default": "spot",
+            "title": "Market",
+            "type": "string"
+          },
           "params": {
             "additionalProperties": true,
             "title": "Params",
             "type": "object"
+          },
+          "position_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position Mode"
           },
           "seed": {
             "default": 0,
@@ -4079,6 +4322,17 @@
           "timeframe": {
             "title": "Timeframe",
             "type": "string"
+          },
+          "trigger_price_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trigger Price Type"
           }
         },
         "required": [
@@ -4599,6 +4853,11 @@
             ],
             "title": "Limits"
           },
+          "market": {
+            "default": "spot",
+            "title": "Market",
+            "type": "string"
+          },
           "max_children": {
             "anyOf": [
               {
@@ -4844,6 +5103,11 @@
               }
             ],
             "title": "Code"
+          },
+          "market": {
+            "default": "spot",
+            "title": "Market",
+            "type": "string"
           },
           "params": {
             "anyOf": [
@@ -6969,6 +7233,45 @@
         "summary": "Fills of the session's orders"
       }
     },
+    "/api/agents/{agent_id}/futures/close": {
+      "post": {
+        "operationId": "close_agent_futures_api_agents__agent_id__futures_close_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/papertrading__adapters__inbound__rest__routes__agents__StopOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Close a stopped futures session's leftover positions at market (admin, person only)"
+      }
+    },
     "/api/agents/{agent_id}/journal": {
       "get": {
         "operationId": "agent_journal_api_agents__agent_id__journal_get",
@@ -8276,6 +8579,408 @@
         "summary": "Trades, newest first"
       }
     },
+    "/api/futures/account": {
+      "get": {
+        "operationId": "get_futures_account_api_futures_account_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Futures Account Api Futures Account Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Futures cash, margin used, unrealised P&L and ratio"
+      }
+    },
+    "/api/futures/brackets": {
+      "get": {
+        "operationId": "get_brackets_api_futures_brackets_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Brackets Api Futures Brackets Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Leverage brackets: every table, approximate flags"
+      }
+    },
+    "/api/futures/brackets/{symbol}": {
+      "get": {
+        "operationId": "get_bracket_api_futures_brackets__symbol__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "title": "Symbol",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Bracket Api Futures Brackets  Symbol  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Leverage brackets of one symbol"
+      },
+      "put": {
+        "operationId": "put_bracket_api_futures_brackets__symbol__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "title": "Symbol",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BracketsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Put Bracket Api Futures Brackets  Symbol  Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save the leverage brackets of a symbol (admin, person only)"
+      }
+    },
+    "/api/futures/funding": {
+      "get": {
+        "operationId": "get_futures_funding_api_futures_funding_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "symbol",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Symbol"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Get Futures Funding Api Futures Funding Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Funding charges of the futures account, newest first"
+      }
+    },
+    "/api/futures/live/{symbol}": {
+      "get": {
+        "operationId": "get_live_futures_api_futures_live__symbol__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "title": "Symbol",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Live Futures Api Futures Live  Symbol  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Live futures settings of a symbol, with the bracket's max leverage at its notional"
+      },
+      "put": {
+        "operationId": "put_live_futures_api_futures_live__symbol__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "title": "Symbol",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FuturesLiveIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Put Live Futures Api Futures Live  Symbol  Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Live futures settings of a symbol: leverage, margin and position mode, trigger"
+      }
+    },
+    "/api/futures/mark/{symbol}": {
+      "get": {
+        "operationId": "get_futures_mark_api_futures_mark__symbol__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "title": "Symbol",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Futures Mark Api Futures Mark  Symbol  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mark price, funding rate and next funding time"
+      }
+    },
+    "/api/futures/settings/{symbol}": {
+      "get": {
+        "operationId": "get_futures_settings_api_futures_settings__symbol__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "title": "Symbol",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Futures Settings Api Futures Settings  Symbol  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Saved futures settings of a symbol"
+      },
+      "put": {
+        "operationId": "put_futures_settings_api_futures_settings__symbol__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "title": "Symbol",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FuturesSettingIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Put Futures Settings Api Futures Settings  Symbol  Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save futures settings of a symbol (admin, person only)"
+      }
+    },
     "/api/guide": {
       "get": {
         "operationId": "get_guide_api_guide_get",
@@ -8724,6 +9429,7 @@
     },
     "/api/markets/{symbol}": {
       "get": {
+        "description": "With market=futures the book and stream state are the futures book stream's (the rules\nand fees are the symbol's spot ones, which the futures rules share).",
         "operationId": "get_market_api_markets__symbol__get",
         "parameters": [
           {
@@ -8732,6 +9438,16 @@
             "required": true,
             "schema": {
               "title": "Symbol",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "market",
+            "required": false,
+            "schema": {
+              "default": "spot",
+              "title": "Market",
               "type": "string"
             }
           }
@@ -8896,6 +9612,16 @@
               ],
               "title": "Symbol"
             }
+          },
+          {
+            "in": "query",
+            "name": "market",
+            "required": false,
+            "schema": {
+              "default": "spot",
+              "title": "Market",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -8974,6 +9700,16 @@
               "title": "Offset",
               "type": "integer"
             }
+          },
+          {
+            "in": "query",
+            "name": "market",
+            "required": false,
+            "schema": {
+              "default": "spot",
+              "title": "Market",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -9002,7 +9738,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Open orders, history or trades"
+        "summary": "Open orders or history"
       },
       "post": {
         "operationId": "place_order_api_orders_post",
@@ -9057,6 +9793,16 @@
               "title": "Order Id",
               "type": "integer"
             }
+          },
+          {
+            "in": "query",
+            "name": "market",
+            "required": false,
+            "schema": {
+              "default": "spot",
+              "title": "Market",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -9094,6 +9840,16 @@
               "title": "Order Id",
               "type": "integer"
             }
+          },
+          {
+            "in": "query",
+            "name": "market",
+            "required": false,
+            "schema": {
+              "default": "spot",
+              "title": "Market",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -9124,23 +9880,71 @@
     "/api/positions": {
       "get": {
         "operationId": "list_positions_api_positions_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "market",
+            "required": false,
+            "schema": {
+              "default": "spot",
+              "title": "Market",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "symbol",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Symbol"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/PositionOut"
-                  },
-                  "title": "Response List Positions Api Positions Get",
-                  "type": "array"
+                  "anyOf": [
+                    {
+                      "items": {
+                        "$ref": "#/components/schemas/PositionOut"
+                      },
+                      "type": "array"
+                    },
+                    {
+                      "items": {
+                        "$ref": "#/components/schemas/FuturesPositionOut"
+                      },
+                      "type": "array"
+                    }
+                  ],
+                  "title": "Response List Positions Api Positions Get"
                 }
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
-        "summary": "Spot positions"
+        "summary": "Spot positions, or live futures positions with market=futures"
       }
     },
     "/api/runs": {
@@ -9720,6 +10524,47 @@
           }
         },
         "summary": "Orders of a run, paged"
+      }
+    },
+    "/api/runs/{run_id}/positions": {
+      "get": {
+        "operationId": "get_run_positions_api_runs__run_id__positions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Run Positions Api Runs  Run Id  Positions Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Futures settings, final positions and liquidations"
       }
     },
     "/api/runs/{run_id}/report": {

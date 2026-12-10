@@ -12,15 +12,16 @@ import { DataTable, type Column } from "../components/DataTable";
 import { ErrorNotice } from "../components/ErrorNotice";
 import { LedgerPanel } from "../components/LedgerPanel";
 import { PositionsTable } from "../components/PositionsTable";
+import { TransferForm } from "../components/TransferForm";
 import { useLanguage } from "../i18n/useLanguage";
 import { add, formatDecimal, isDecimal, isPositive } from "../money/decimal";
 
 export const RESET_WORD = "RESET";
 const RESET_BALANCE = "10000";
 
-/* The spot wallet: balances with an estimated USDT value and the total, top-up and reset (the
-   person only; reset asks for the word RESET), the positions and the ledger. Only the spot
-   wallet is shown until futures arrive, so there is no transfer control yet. */
+/* The spot wallet: balances with an estimated USDT value and the total, a transfer between spot
+   and futures, top-up and reset (the person only; reset asks for the word RESET), the positions
+   and the ledger. */
 export function WalletPage() {
   const { t } = useTranslation();
   const { locale } = useLanguage();
@@ -163,6 +164,7 @@ export function WalletPage() {
         </ConfirmDialog>
       ) : null}
 
+      <TransferForm />
       <PositionsTable />
       <LedgerPanel />
     </section>

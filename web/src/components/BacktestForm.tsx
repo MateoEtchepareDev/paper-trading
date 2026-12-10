@@ -69,6 +69,7 @@ export function BacktestForm({
     }
     setLocalError(null);
     const body: RunInput = {
+      market: "spot",
       strategy: strategy.trim() === "" ? null : strategy.trim(),
       code: null,
       symbol: symbol.trim().toUpperCase(),

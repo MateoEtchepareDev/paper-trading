@@ -481,6 +481,13 @@ class FuturesLiveIn(Body):
     trigger_price_type: str | None = None  # LAST or MARK, per symbol
 
 
+class BracketsIn(Body):
+    """The tiers of one symbol, lowest notional first. Each tier: floor, cap (null for the last),
+    max_leverage, mmr and cum (optional; derived when left out). Checked by the service."""
+
+    tiers: Any = None
+
+
 class BalanceOut(BaseModel):
     asset: str
     free: str

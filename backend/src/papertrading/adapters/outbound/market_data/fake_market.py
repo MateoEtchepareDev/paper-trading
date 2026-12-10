@@ -309,3 +309,35 @@ class FakeMarkStream:
 
     async def close(self) -> None:
         return None
+
+
+FAKE_FUNDING_RATE = _D("0.0001")
+
+
+class LiveFakeMarkStream:
+    """F25 offline live mark stream for the app's offline market (PT_FAKE_MARKET): every second,
+    each subscribed symbol's mark is its offline price (`price_at`), with a 0.01% funding rate."""
+
+    def __init__(self, clock: Callable[[], int], interval_s: float = 1.0) -> None:
+        self._clock = clock
+        self._interval_s = interval_s
+        self._symbols: list[str] = []
+        self._closed = False
+
+    async def subscribe(self, symbol: str) -> None:
+        if symbol in MARKETS and symbol not in self._symbols:
+            self._symbols.append(symbol)
+
+    async def unsubscribe(self, symbol: str) -> None:
+        if symbol in self._symbols:
+            self._symbols.remove(symbol)
+
+    async def updates(self) -> AsyncIterator[MarkUpdate]:
+        while not self._closed:
+            now = self._clock()
+            for symbol in list(self._symbols):
+                yield MarkUpdate(symbol, price_at(symbol, now), FAKE_FUNDING_RATE, now)
+            await asyncio.sleep(self._interval_s)
+
+    async def close(self) -> None:
+        self._closed = True

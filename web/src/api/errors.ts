@@ -8,8 +8,9 @@ export interface ErrorText {
 }
 
 /* The backend sends a code. The text comes from the web app's translations. The backend's hint is
-   English: it is shown as is only in English; other languages show a translated hint for the code
-   (errorHints.<code>) or none. Unknown codes fall back to a generic text. */
+   English: in English it is shown as is (the translated hint for the code, errorHints.<code>, when
+   the backend sends none); other languages show the translated hint or none. Unknown codes fall
+   back to a generic text. */
 export function describeError(error: unknown, t: TFunction): ErrorText {
   if (error instanceof ApiError) {
     return {
@@ -20,10 +21,19 @@ export function describeError(error: unknown, t: TFunction): ErrorText {
   return { message: String(t("errors.unknown")), hint: null };
 }
 
+/* The backend's own message (its English text), shown in English only. */
+export function backendMessageOf(error: ApiError): string | null {
+  return isEnglish() ? error.message : null;
+}
+
+function isEnglish(): boolean {
+  return (i18next.language || "en").toLowerCase().startsWith("en");
+}
+
 function hintFor(error: ApiError, t: TFunction): string | null {
+  if (isEnglish() && error.hint) return error.hint;
   const key = `errorHints.${error.code}`;
   const translated = String(t(key, { defaultValue: "" }));
   if (translated !== "" && translated !== key) return translated;
-  const english = (i18next.language || "en").toLowerCase().startsWith("en");
-  return english ? error.hint : null;
+  return null;
 }

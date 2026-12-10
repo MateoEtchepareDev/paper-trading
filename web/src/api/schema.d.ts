@@ -158,6 +158,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/agents/{agent_id}/futures/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Close a stopped futures session's leftover positions at market (admin, person only) */
+        post: operations["close_agent_futures_api_agents__agent_id__futures_close_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/agents/{agent_id}/journal": {
         parameters: {
             query?: never;
@@ -585,6 +602,128 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/futures/account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Futures cash, margin used, unrealised P&L and ratio */
+        get: operations["get_futures_account_api_futures_account_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/futures/brackets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Leverage brackets: every table, approximate flags */
+        get: operations["get_brackets_api_futures_brackets_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/futures/brackets/{symbol}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Leverage brackets of one symbol */
+        get: operations["get_bracket_api_futures_brackets__symbol__get"];
+        /** Save the leverage brackets of a symbol (admin, person only) */
+        put: operations["put_bracket_api_futures_brackets__symbol__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/futures/funding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Funding charges of the futures account, newest first */
+        get: operations["get_futures_funding_api_futures_funding_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/futures/live/{symbol}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Live futures settings of a symbol, with the bracket's max leverage at its notional */
+        get: operations["get_live_futures_api_futures_live__symbol__get"];
+        /** Live futures settings of a symbol: leverage, margin and position mode, trigger */
+        put: operations["put_live_futures_api_futures_live__symbol__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/futures/mark/{symbol}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Mark price, funding rate and next funding time */
+        get: operations["get_futures_mark_api_futures_mark__symbol__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/futures/settings/{symbol}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Saved futures settings of a symbol */
+        get: operations["get_futures_settings_api_futures_settings__symbol__get"];
+        /** Save futures settings of a symbol (admin, person only) */
+        put: operations["put_futures_settings_api_futures_settings__symbol__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/guide": {
         parameters: {
             query?: never;
@@ -763,7 +902,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** One symbol: price, book, rules */
+        /**
+         * One symbol: price, book, rules
+         * @description With market=futures the book and stream state are the futures book stream's (the rules
+         *     and fees are the symbol's spot ones, which the futures rules share).
+         */
         get: operations["get_market_api_markets__symbol__get"];
         put?: never;
         post?: never;
@@ -814,7 +957,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Open orders, history or trades */
+        /** Open orders or history */
         get: operations["list_orders_api_orders_get"];
         put?: never;
         /** Place a paper order */
@@ -851,7 +994,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Spot positions */
+        /** Spot positions, or live futures positions with market=futures */
         get: operations["list_positions_api_positions_get"];
         put?: never;
         post?: never;
@@ -990,6 +1133,23 @@ export interface paths {
         };
         /** Orders of a run, paged */
         get: operations["get_orders_api_runs__run_id__orders_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/runs/{run_id}/positions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Futures settings, final positions and liquidations */
+        get: operations["get_run_positions_api_runs__run_id__positions_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1690,6 +1850,15 @@ export interface components {
             /** Bots */
             bots: components["schemas"]["BotTypeOut"][];
         };
+        /**
+         * BracketsIn
+         * @description The tiers of one symbol, lowest notional first. Each tier: floor, cap (null for the last),
+         *     max_leverage, mmr and cum (optional; derived when left out). Checked by the service.
+         */
+        BracketsIn: {
+            /** Tiers */
+            tiers?: unknown;
+        };
         /** CancelOut */
         CancelOut: {
             /** Canceled */
@@ -1977,6 +2146,60 @@ export interface components {
             /** Total */
             total: number;
         };
+        /** FuturesLiveIn */
+        FuturesLiveIn: {
+            /** Leverage */
+            leverage?: number | null;
+            /** Margin Mode */
+            margin_mode?: string | null;
+            /** Position Mode */
+            position_mode?: string | null;
+            /** Trigger Price Type */
+            trigger_price_type?: string | null;
+        };
+        /** FuturesPositionOut */
+        FuturesPositionOut: {
+            /** Entry Price */
+            entry_price: string;
+            /** Leverage */
+            leverage: number;
+            /** Liquidation Price */
+            liquidation_price: string | null;
+            /** Margin */
+            margin: string;
+            /** Margin Ratio */
+            margin_ratio: string;
+            /** Mark Price */
+            mark_price: string;
+            /** Side */
+            side: string;
+            /** Size */
+            size: string;
+            /** Symbol */
+            symbol: string;
+            /** Unrealized Usdt */
+            unrealized_usdt: string;
+        };
+        /** FuturesSettingIn */
+        FuturesSettingIn: {
+            /** Leverage */
+            leverage: number;
+            /**
+             * Margin Mode
+             * @default ISOLATED
+             */
+            margin_mode: string;
+            /**
+             * Position Mode
+             * @default ONE_WAY
+             */
+            position_mode: string;
+            /**
+             * Trigger Price Type
+             * @default LAST
+             */
+            trigger_price_type: string;
+        };
         /** GuardOut */
         GuardOut: {
             /** Attempts */
@@ -2228,12 +2451,27 @@ export interface components {
             fees_paid: number;
             /** Final Equity */
             final_equity: number;
+            /**
+             * Funding Paid
+             * @default 0
+             */
+            funding_paid: number;
+            /**
+             * Funding Received
+             * @default 0
+             */
+            funding_received: number;
             /** Gross Loss */
             gross_loss: number;
             /** Gross Profit */
             gross_profit: number;
             /** Kurtosis */
             kurtosis?: number | null;
+            /**
+             * Liquidations
+             * @default 0
+             */
+            liquidations: number;
             /**
              * Magnifier Missing
              * @default 0
@@ -2255,6 +2493,11 @@ export interface components {
             max_drawdown_duration_days: number | null;
             /** Max Drawdown Pct */
             max_drawdown_pct: number | null;
+            /**
+             * Max Leverage Used
+             * @default 0
+             */
+            max_leverage_used: number;
             /** Max Position Qty */
             max_position_qty: number;
             /** Max Position Value */
@@ -2427,8 +2670,18 @@ export interface components {
             orig_qty: string;
             /** Orig Quote Order Qty */
             orig_quote_order_qty: string | null;
+            /**
+             * Position Side
+             * @default BOTH
+             */
+            position_side: string;
             /** Price */
             price: string | null;
+            /**
+             * Reduce Only
+             * @default false
+             */
+            reduce_only: boolean;
             side: components["schemas"]["Side"];
             source: components["schemas"]["OrderSource"];
             /** Source Id */
@@ -2443,6 +2696,11 @@ export interface components {
             time_in_force: components["schemas"]["TimeInForce"] | null;
             /** Trailing Delta */
             trailing_delta: number | null;
+            /**
+             * Trigger Price Type
+             * @default LAST
+             */
+            trigger_price_type: string;
             type: components["schemas"]["OrderType"];
             /** Update Time */
             update_time: number;
@@ -2486,14 +2744,29 @@ export interface components {
         PlaceOrderIn: {
             /** Client Order Id */
             client_order_id?: string | null;
+            /**
+             * Market
+             * @default spot
+             */
+            market: string;
             /** Percent */
             percent?: string | null;
+            /**
+             * Position Side
+             * @default BOTH
+             */
+            position_side: string;
             /** Price */
             price?: string | null;
             /** Quantity */
             quantity?: string | null;
             /** Quote */
             quote?: string | null;
+            /**
+             * Reduce Only
+             * @default false
+             */
+            reduce_only: boolean;
             /** Side */
             side: string;
             /** Stop */
@@ -2688,10 +2961,21 @@ export interface components {
              * @default 10000
              */
             initial_quote: number;
+            /** Leverage */
+            leverage?: number | null;
+            /** Margin Mode */
+            margin_mode?: string | null;
+            /**
+             * Market
+             * @default spot
+             */
+            market: string;
             /** Params */
             params?: {
                 [key: string]: unknown;
             };
+            /** Position Mode */
+            position_mode?: string | null;
             /**
              * Seed
              * @default 0
@@ -2705,6 +2989,8 @@ export interface components {
             symbol: string;
             /** Timeframe */
             timeframe: string;
+            /** Trigger Price Type */
+            trigger_price_type?: string | null;
         };
         /** RunListOut */
         RunListOut: {
@@ -2851,6 +3137,11 @@ export interface components {
             limits?: {
                 [key: string]: unknown;
             } | null;
+            /**
+             * Market
+             * @default spot
+             */
+            market: string;
             /** Max Children */
             max_children?: number | null;
             /** Max Starts Per Day */
@@ -2923,6 +3214,11 @@ export interface components {
             base?: string | null;
             /** Code */
             code?: string | null;
+            /**
+             * Market
+             * @default spot
+             */
+            market: string;
             /** Params */
             params?: {
                 [key: string]: unknown;
@@ -3823,6 +4119,37 @@ export interface operations {
             };
         };
     };
+    close_agent_futures_api_agents__agent_id__futures_close_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["papertrading__adapters__inbound__rest__routes__agents__StopOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     agent_journal_api_agents__agent_id__journal_get: {
         parameters: {
             query?: {
@@ -4677,6 +5004,326 @@ export interface operations {
             };
         };
     };
+    get_futures_account_api_futures_account_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    get_brackets_api_futures_brackets_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    get_bracket_api_futures_brackets__symbol__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                symbol: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_bracket_api_futures_brackets__symbol__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                symbol: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BracketsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_futures_funding_api_futures_funding_get: {
+        parameters: {
+            query?: {
+                symbol?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    }[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_live_futures_api_futures_live__symbol__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                symbol: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_live_futures_api_futures_live__symbol__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                symbol: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FuturesLiveIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_futures_mark_api_futures_mark__symbol__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                symbol: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_futures_settings_api_futures_settings__symbol__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                symbol: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_futures_settings_api_futures_settings__symbol__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                symbol: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FuturesSettingIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_guide_api_guide_get: {
         parameters: {
             query?: never;
@@ -5006,7 +5653,9 @@ export interface operations {
     };
     get_market_api_markets__symbol__get: {
         parameters: {
-            query?: never;
+            query?: {
+                market?: string;
+            };
             header?: never;
             path: {
                 symbol: string;
@@ -5109,6 +5758,7 @@ export interface operations {
                 symbol?: string | null;
                 limit?: number;
                 offset?: number;
+                market?: string;
             };
             header?: never;
             path?: never;
@@ -5173,6 +5823,7 @@ export interface operations {
         parameters: {
             query?: {
                 symbol?: string | null;
+                market?: string;
             };
             header?: never;
             path?: never;
@@ -5202,7 +5853,9 @@ export interface operations {
     };
     get_order_api_orders__order_id__get: {
         parameters: {
-            query?: never;
+            query?: {
+                market?: string;
+            };
             header?: never;
             path: {
                 order_id: number;
@@ -5233,7 +5886,9 @@ export interface operations {
     };
     cancel_order_api_orders__order_id__delete: {
         parameters: {
-            query?: never;
+            query?: {
+                market?: string;
+            };
             header?: never;
             path: {
                 order_id: number;
@@ -5264,7 +5919,10 @@ export interface operations {
     };
     list_positions_api_positions_get: {
         parameters: {
-            query?: never;
+            query?: {
+                market?: string;
+                symbol?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -5277,7 +5935,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PositionOut"][];
+                    "application/json": components["schemas"]["PositionOut"][] | components["schemas"]["FuturesPositionOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -5585,6 +6252,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OrdersPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_run_positions_api_runs__run_id__positions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
             /** @description Validation Error */

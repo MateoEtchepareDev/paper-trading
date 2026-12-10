@@ -11,6 +11,7 @@ from papertrading.application.futures_requests import (
     build_request,
     check_market,
     open_or_closed,
+    place_manual,
     service,
 )
 from papertrading.domain.errors import fmt_decimal, shape_error
@@ -23,6 +24,7 @@ __all__ = [
     "build_request",
     "check_market",
     "open_or_closed",
+    "place_manual",
     "service",
 ]
 

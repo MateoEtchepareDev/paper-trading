@@ -7,7 +7,8 @@ from typing import Any
 
 from papertrading.application.futures_matching import FuturesLive, FuturesMatching
 from papertrading.application.parsing import parse_member, parse_optional
-from papertrading.domain.errors import DomainError, ErrorInfo, shape_error
+from papertrading.domain.errors import DomainError, ErrorInfo, fmt_decimal, shape_error
+from papertrading.domain.exchange.funding_clock import FUNDING_EVERY_MS
 from papertrading.domain.exchange.futures import FuturesPosition, MarginMode, PositionMode
 from papertrading.domain.models import (
     Order,
@@ -22,6 +23,7 @@ FUTURES_OWNER = "manual"
 MARKETS = ("spot", "futures")
 TRIGGERS = ("LAST", "MARK")
 _LIMIT_TYPES = frozenset({OrderType.LIMIT, OrderType.LIMIT_MAKER, OrderType.STOP_LOSS_LIMIT})
+_TIF_TYPES = frozenset({OrderType.LIMIT, OrderType.STOP_LOSS_LIMIT})
 _STOP_TYPES = frozenset({OrderType.STOP_LOSS, OrderType.STOP_LOSS_LIMIT, OrderType.TAKE_PROFIT})
 
 
@@ -64,7 +66,7 @@ def build_request(
         raise shape_error("quantity", "futures orders take a quantity")
     order_type = parse_optional(OrderType, "type", kind) or _default_type(price, stop)
     time_in_force = parse_optional(TimeInForce, "tif", tif)
-    if time_in_force is None and order_type in _LIMIT_TYPES:
+    if time_in_force is None and order_type in _TIF_TYPES:
         time_in_force = TimeInForce.GTC
     return OrderRequest(
         symbol=symbol.upper(),
@@ -129,11 +131,68 @@ def apply_live_mode(
 
 
 def live_settings(futures: FuturesMatching, symbol: str) -> dict[str, Any]:
+    """The live settings of `symbol`, and the bracket's max leverage for the current notional
+    (the open size at the last mark; the first bracket when flat)."""
     account = futures.account(FUTURES_OWNER)
+    mark = futures.mark(symbol) or Decimal(0)
+    notional = abs(account.net_size(symbol)) * mark
     return {
         "symbol": symbol,
         "leverage": account.leverage(symbol),
         "margin_mode": account.margin_mode(symbol).value,
         "position_mode": account.position_mode.value,
         "trigger_price_type": account.trigger_price_type(symbol),
+        "bracket_max_leverage": account.table(symbol).bracket_for(notional).max_leverage,
+        "notional": fmt_decimal(notional),
+    }
+
+
+async def place_manual(futures: FuturesMatching, request: OrderRequest) -> Order:
+    """Place a manual futures order: the futures wallet's free cash moves into the manual account
+    first, so the order draws on the money the person transferred in."""
+    futures.fund_free(FUTURES_OWNER)
+    return await futures.place(FUTURES_OWNER, request)
+
+
+def mark_out(futures: FuturesMatching, symbol: str) -> dict[str, Any]:
+    """The last mark and funding rate seen on the mark stream, and the next funding time (UTC
+    00:00, 08:00, 16:00). The index price is not streamed, so it is null."""
+    mark = futures.mark(symbol)
+    rate = futures.funding_rate(symbol)
+    now = futures.now()
+    next_time = (now // FUNDING_EVERY_MS + 1) * FUNDING_EVERY_MS
+    return {
+        "symbol": symbol,
+        "mark": None if mark is None else fmt_decimal(mark),
+        "index": None,
+        "funding_rate": None if rate is None else fmt_decimal(rate),
+        "next_funding_time": next_time,
+    }
+
+
+def funding_out(futures: FuturesMatching, symbol: str | None) -> list[dict[str, Any]]:
+    """The owner's funding charges that moved cash, newest first. amount is the account's flow:
+    negative when it paid."""
+    rows = [r for r in futures.fundings(FUTURES_OWNER) if symbol is None or r.symbol == symbol]
+    return [
+        {
+            "time": r.time,
+            "symbol": r.symbol,
+            "rate": fmt_decimal(r.rate),
+            "mark": fmt_decimal(r.mark),
+            "amount": fmt_decimal(r.amount),
+        }
+        for r in reversed(rows)
+    ]
+
+
+def account_out(futures: FuturesMatching) -> dict[str, Any]:
+    summary = futures.summary(FUTURES_OWNER)
+    return {
+        "asset": summary.asset,
+        "wallet_balance": fmt_decimal(summary.wallet_balance),
+        "available": fmt_decimal(summary.available),
+        "margin_used": fmt_decimal(summary.margin_used),
+        "unrealised_pnl": fmt_decimal(summary.unrealised),
+        "margin_ratio": fmt_decimal(summary.margin_ratio),
     }

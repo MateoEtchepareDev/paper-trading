@@ -346,7 +346,7 @@ class TradingTools:
                     reduce_only,
                     position_side,
                 )
-                order = await futures.service(self._futures).place(futures.FUTURES_OWNER, request)
+                order = await futures.place_manual(futures.service(self._futures), request)
                 return _text(futures.order_text(order), order_dict(order, None))
             if reduce_only or position_side != "BOTH":
                 raise shape_error("reduce_only", "reduce_only and position_side are futures only")

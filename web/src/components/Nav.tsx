@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { NavLink } from "react-router";
 
-import { LATER_SECTIONS, SECTIONS } from "../sections";
+import { SECTIONS } from "../sections";
 
 export function Nav() {
   const { t } = useTranslation();
@@ -13,13 +13,6 @@ export function Nav() {
             <NavLink to={`/${id}`} className="nav-link">
               {t(`nav.${id}`)}
             </NavLink>
-          </li>
-        ))}
-        {LATER_SECTIONS.map((id) => (
-          <li key={id}>
-            <span className="nav-link nav-later" aria-disabled="true">
-              {t(`nav.${id}`)} <small>{t("nav.later")}</small>
-            </span>
           </li>
         ))}
       </ul>

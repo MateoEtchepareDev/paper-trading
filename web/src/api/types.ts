@@ -9,6 +9,7 @@ export type Market = Schemas["MarketOut"];
 export type Order = Schemas["papertrading__adapters__inbound__rest__schemas__OrderOut"];
 export type Fill = Schemas["papertrading__adapters__inbound__rest__schemas__FillOut"];
 export type Position = Schemas["PositionOut"];
+export type FuturesPosition = Schemas["FuturesPositionOut"];
 export type Balance = Schemas["BalanceOut"];
 export type SubWallet = Schemas["SubWalletOut"];
 export type LedgerRow = Schemas["LedgerOut"];

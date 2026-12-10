@@ -1,6 +1,7 @@
 export const SECTIONS = [
   "markets",
   "spot",
+  "futures",
   "wallet",
   "orders",
   "alerts",
@@ -13,7 +14,5 @@ export const SECTIONS = [
   "data",
   "settings",
 ] as const;
-
-export const LATER_SECTIONS = ["futures"] as const;
 
 export type Section = (typeof SECTIONS)[number];

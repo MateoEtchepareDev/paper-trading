@@ -315,3 +315,28 @@ def bracket_digest(book: BracketBook) -> str:
     for symbol in sorted(book.tables):
         rows[symbol] = _table_rows(book.tables[symbol])
     return hashlib.sha256(json.dumps(rows, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def _table_data(table: BracketTable) -> dict[str, object]:
+    return {
+        "approximate": table.approximate,
+        "brackets": [
+            {
+                "floor": fmt_decimal(b.floor),
+                "cap": None if b.cap is None else fmt_decimal(b.cap),
+                "max_leverage": b.max_leverage,
+                "mmr": fmt_decimal(b.mmr),
+                "cum": fmt_decimal(b.cum),
+            }
+            for b in table.brackets
+        ],
+    }
+
+
+def book_to_data(book: BracketBook) -> dict[str, object]:
+    """The JSON shape of the brackets file (the inverse of load_bracket_book)."""
+    return {
+        "version": book.version,
+        "generic": _table_data(book.generic),
+        "symbols": {sym: _table_data(t) for sym, t in sorted(book.tables.items())},
+    }

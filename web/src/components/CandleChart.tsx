@@ -70,7 +70,7 @@ function toneColour(tone: MarkTone, palette: Palette): string {
 export interface ChartLevel {
   price: number;
   title: string;
-  tone: "up" | "down";
+  tone: "up" | "down" | "neutral";
 }
 
 /* The fields of an order the chart needs: the symbol, side, type, and the prices it is placed at. */
@@ -319,7 +319,7 @@ export function CandleChart({
     levelLines.current = levels.map((level) =>
       series.createPriceLine({
         price: level.price,
-        color: level.tone === "up" ? palette.up : palette.down,
+        color: level.tone === "up" ? palette.up : level.tone === "down" ? palette.down : palette.text,
         lineWidth: 1,
         lineStyle: 0,
         axisLabelVisible: true,

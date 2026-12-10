@@ -4,15 +4,20 @@ top-up and reset (U19). The routes call top_up and reset only behind the admin t
 from collections.abc import Mapping
 from decimal import Decimal
 
+from papertrading.application.futures_matching import FuturesLive
 from papertrading.application.paper_book import PaperBook
 from papertrading.application.ports import LedgerRow
+from papertrading.domain.errors import insufficient_balance_error
 from papertrading.domain.exchange.wallet import WalletKind
 from papertrading.domain.models import Balance
 
+FUTURES_OWNER = "manual"
+
 
 class WalletService:
-    def __init__(self, book: PaperBook) -> None:
+    def __init__(self, book: PaperBook, futures: FuturesLive | None = None) -> None:
         self._book = book
+        self._futures = futures
 
     async def balances(self, kind: WalletKind) -> list[Balance]:
         await self._book.ensure_started()
@@ -28,8 +33,23 @@ class WalletService:
         self, asset: str, amount: Decimal, from_: WalletKind, to: WalletKind
     ) -> None:
         await self._book.ensure_started()
+        if from_ is WalletKind.FUTURES and self._futures is not None and self._futures.started:
+            self._pull_manual_free(asset, amount)
         wallets = self._book.wallets
         self._book.write("transfer", lambda: wallets.transfer(asset, amount, from_, to))
+
+    def _pull_manual_free(self, asset: str, amount: Decimal) -> None:
+        """Before a futures-to-spot transfer, move the manual futures account's free cash back to
+        the futures wallet. The transfer may take at most the available cash: the futures wallet's
+        free plus the account's free. Locked margin and unrealised P&L are never available."""
+        assert self._futures is not None
+        service = self._futures.service
+        account_free = service.account(FUTURES_OWNER).wallet.balance(asset).free
+        wallet_free = self._book.wallets.futures.balance(asset).free
+        available = account_free + wallet_free
+        if amount > available:
+            raise insufficient_balance_error(asset, amount, available)
+        service.return_free(FUTURES_OWNER)
 
     async def top_up(self, asset: str, amount: Decimal) -> None:
         await self._book.ensure_started()

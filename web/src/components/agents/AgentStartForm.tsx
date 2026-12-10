@@ -105,6 +105,7 @@ export function AgentStartForm({ onCancel }: { onCancel?: () => void }) {
       if (value !== null) limitValues[field] = value;
     }
     const body: AgentStart = {
+      market: "spot",
       kind,
       symbols: symbolList,
       quote: budget.trim(),
