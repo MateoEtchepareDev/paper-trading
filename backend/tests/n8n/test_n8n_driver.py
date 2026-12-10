@@ -275,6 +275,38 @@ def _session(stack: Stack) -> dict[str, Any]:
         return body
 
 
+def _feed_counts(stack: Stack) -> dict[str, int]:
+    """Count the app's feed events by kind (agent_wake, webhook_failed and the rest)."""
+    counts: dict[str, int] = {}
+    since = 0
+    with httpx.Client(base_url=stack.app.base, timeout=30) as http:
+        for _ in range(200):
+            reply = http.get("/api/events", params={"since_id": since, "limit": 100})
+            if reply.status_code != 200:
+                return {"error": reply.status_code}
+            body = reply.json()
+            for event in body["events"]:
+                counts[event["kind"]] = counts.get(event["kind"], 0) + 1
+            if not body["events"] or body["next_since_id"] == since:
+                break
+            since = body["next_since_id"]
+    return counts
+
+
+N8N_EXECUTIONS_JS = (
+    "const s=require('/usr/local/lib/node_modules/n8n/node_modules/sqlite3');"
+    "const db=new s.Database('/home/node/.n8n/database.sqlite',s.OPEN_READONLY);"
+    "db.all('SELECT status, COUNT(*) AS n FROM execution_entity GROUP BY status',"
+    "(e,r)=>console.log(e?'error '+e.message:JSON.stringify(r)));"
+)
+
+
+def _n8n_executions() -> str:
+    """Execution counts by status, read from n8n's database in the pt-n8n container."""
+    reply = _docker("exec", CONTAINER, "node", "-e", N8N_EXECUTIONS_JS, check=False)
+    return (reply.stdout + reply.stderr).strip()[-300:] or f"exit {reply.returncode}"
+
+
 def test_the_example_workflow_drives_a_session_for_ten_minutes(stack: Stack) -> None:
     deadline = time.monotonic() + RUN_SECONDS
     while time.monotonic() < deadline:
@@ -283,12 +315,16 @@ def test_the_example_workflow_drives_a_session_for_ten_minutes(stack: Stack) -> 
     session = _session(stack)
     logs = _docker("logs", CONTAINER, check=False)
     script = stack.model.script
-    print(
-        f"\nF36 e2e: {len(decisions)} decisions, {len(script.calls)} tool calls, "
+    feed = _feed_counts(stack)
+    executions = _n8n_executions()
+    summary = (
+        f"{len(decisions)} decisions, {len(script.calls)} tool calls, "
         f"{script.session_errors} 'Session not found', model wakes {script.wakes}, "
-        f"session {session['status']}"
+        f"session {session['status']}; app feed events by kind {feed}; "
+        f"n8n executions by status {executions}"
     )
-    assert len(decisions) >= MIN_DECISIONS
-    assert script.session_errors == 0
-    assert "Session not found" not in logs.stdout + logs.stderr
-    assert session["status"] in ("running", "paused")
+    print(f"\nF36 e2e: {summary}")
+    assert len(decisions) >= MIN_DECISIONS, summary
+    assert script.session_errors == 0, summary
+    assert "Session not found" not in logs.stdout + logs.stderr, summary
+    assert session["status"] in ("running", "paused"), summary

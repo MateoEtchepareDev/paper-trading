@@ -36,7 +36,7 @@
             {
               "id": "from-webhook-agent",
               "name": "agent_id",
-              "value": "={{ ($json.body && $json.body.event && $json.body.event.source) || '' }}",
+              "value": "={{ ((($json.body && $json.body.event && ($json.body.event.batch || [$json.body.event])) || []).find(x => x && String(x.source || '').indexOf('agent:') === 0) || {source: ''}).source.replace('agent:', '') }}",
               "type": "string"
             },
             {

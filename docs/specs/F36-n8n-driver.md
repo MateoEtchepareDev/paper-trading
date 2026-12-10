@@ -84,4 +84,9 @@ backend/tests/... test_f36_*.py ; backend/tests/n8n/test_n8n_driver.py
 
 ## Result
 
-_Not finished._
+AC3 passes. AC4 (the real-model run) is still pending for the lead.
+
+- Root cause of the failed wakes: the app names a session's feed events `agent:A-xxxxxxxx`, and a batched webhook has `event.batch` instead of `event.source`. The workflow's Set node passed the value through, so the IF node (`startsWith "A-"`) stopped every webhook wake before the model. Fix: the Set node finds the session's event in the webhook body and strips the `agent:` prefix (`examples/n8n/agent-driver.json`, `docs/n8n.md`).
+- The e2e failure message now includes the app feed event counts by kind and the n8n execution counts by status.
+- e2e run (1 of 2, passed): 12 decisions, 25 tool calls, 0 "Session not found", 10 `agent_wake` events, 13 n8n executions (all success). Container and volume removed by teardown. Runtime 647 s.
+- Gates: ruff clean; `pytest -k "agent or wake or webhook or f36"` 255 passed; pyright 0 errors; graphify updated.
