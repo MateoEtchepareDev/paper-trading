@@ -43,7 +43,13 @@ Order matters: a wake stays open until a decision is logged, and wakes that arri
 - End-to-end, with Docker running (marker `n8n`, not in the normal run):
   `uv run pytest -m n8n -q -s backend/tests/n8n`
   It starts `pt-n8n` with its volume, imports the workflow, runs the app on the offline market, points the workflow at a scripted OpenAI-compatible server, runs the session for 10 minutes (`N8N_TEST_SECONDS` changes this), and asserts at least 5 decisions, no "Session not found" errors and no broken limits. Teardown removes `pt-n8n` and `pt-n8n-data` by exact name, even on failure. No other container is touched.
-- The real-model run (AC4) is not part of the test suite. It is run by hand: keep the app and n8n running, start the session with a 5-minute wake schedule, and let it run for 30 minutes with the Ollama model. Then read the decisions in `GET /api/agents/{id}/journal`.
+- The real-model run (AC4, the lead run) uses the same test in real-model mode. Set these env vars in the shell that runs pytest (PowerShell: `$env:NAME = "value"`):
+  - `N8N_REAL_MODEL_URL` (required to enable the mode), the OpenAI-compatible `/v1` URL of the model, e.g. `http://10.1.1.52:11434/v1`. The n8n container reaches a LAN IP directly, so no host rewrite is applied. The fake server is not started.
+  - `N8N_REAL_MODEL`, the model name (default `qwen3.5:27b`).
+  - `N8N_TEST_SECONDS`, the run length in seconds (default `1800` in real-model mode, `600` otherwise).
+  The session's wakes come from the workflow's Schedule node, which fires every 5 minutes. The run asserts at least 1 decision, no "Session not found" in the n8n logs, and no limit or risk-stop refusal in the journal. It then prints each decision (UTC time, action, short reason).
+  Command: `uv run pytest -m n8n -q -s backend/tests/n8n` with the variables above set. Fake-model mode is unchanged when `N8N_REAL_MODEL_URL` is unset.
+  Teardown removes `pt-n8n` and `pt-n8n-data` as in the fake run. The decisions are also in `GET /api/agents/{id}/journal`.
 
 ## Known limits
 

@@ -16,6 +16,7 @@ import sys
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -37,7 +38,12 @@ WORKFLOW_ID = "ptAgentDriver01"
 N8N_URL = "http://127.0.0.1:5679"
 WEBHOOK_PATH = "/webhook/pt-agent-wake"
 SYMBOL = "BTCUSDT"
-RUN_SECONDS = int(os.environ.get("N8N_TEST_SECONDS", "600"))
+# Real-model mode (F36 AC4): set N8N_REAL_MODEL_URL to an OpenAI-compatible /v1 URL on the LAN,
+# e.g. http://10.1.1.52:11434/v1. No fake server is started; the run lasts 30 minutes by default.
+REAL_MODEL_URL = os.environ.get("N8N_REAL_MODEL_URL", "").strip()
+REAL_MODEL = os.environ.get("N8N_REAL_MODEL", "qwen3.5:27b").strip() or "qwen3.5:27b"
+REAL_MODE = bool(REAL_MODEL_URL)
+RUN_SECONDS = int(os.environ.get("N8N_TEST_SECONDS", "1800" if REAL_MODE else "600"))
 MIN_DECISIONS = 5
 WAKE_KINDS = ["risk_stop", "run_failed", "gap", "price_alert", "live_fill", "agent_wake"]
 
@@ -54,7 +60,7 @@ class App:
 class Stack:
     app: App
     agent_id: str
-    model: FakeModelServer
+    model: FakeModelServer | None
 
 
 def _docker(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -161,22 +167,27 @@ def _app_healthy(base: str, process: "subprocess.Popen[bytes]") -> bool:
 def stack(tmp_path: Path) -> Iterator[Stack]:
     key = secrets.token_hex(16)
     teardown_stack()
-    model = FakeModelServer(free_port(), key)
+    model: FakeModelServer | None = None if REAL_MODE else FakeModelServer(free_port(), key)
     app: App | None = None
     try:
         _docker("compose", "-f", str(COMPOSE), "-p", PROJECT, "up", "-d")
         _wait(_n8n_healthy, "the n8n container", 180)
-        model.start()
+        if model is not None:
+            model.start()
+            model_url = f"http://host.docker.internal:{model.port}/v1"
+        else:
+            model_url = REAL_MODEL_URL
         app = _start_app(tmp_path / "data", free_port())
         agent_id = _start_session(app)
-        _configure(tmp_path, app, agent_id, key, model.port)
+        _configure(tmp_path, app, agent_id, key, model_url)
         _connect(app, agent_id)
         yield Stack(app, agent_id, model)
     finally:
         if app is not None:
             app.process.terminate()
             app.process.wait(timeout=30)
-        model.stop()
+        if model is not None:
+            model.stop()
         teardown_stack()
 
 
@@ -215,8 +226,9 @@ def _connect(app: App, agent_id: str) -> None:
         assert resumed.status_code == 200, resumed.text
 
 
-def _configure(tmp_path: Path, app: App, agent_id: str, key: str, model_port: int) -> None:
-    """Issue the session token, then import the credentials and the workflow into n8n."""
+def _configure(tmp_path: Path, app: App, agent_id: str, key: str, model_url: str) -> None:
+    """Issue the session token, then import the credentials and the workflow into n8n.
+    The model is the fake server (host.docker.internal) or the real URL in real-model mode."""
     with httpx.Client(base_url=app.base, timeout=30) as http:
         issued = http.post(
             f"/api/agents/{agent_id}/tokens",
@@ -229,7 +241,7 @@ def _configure(tmp_path: Path, app: App, agent_id: str, key: str, model_port: in
             "id": "ptModelCredential",
             "name": "Paper trading model",
             "type": "openAiApi",
-            "data": {"apiKey": key, "url": f"http://host.docker.internal:{model_port}/v1"},
+            "data": {"apiKey": key, "url": model_url},
         },
         {
             "id": "ptSessionToken",
@@ -244,6 +256,8 @@ def _configure(tmp_path: Path, app: App, agent_id: str, key: str, model_port: in
             node["parameters"]["endpointUrl"] = f"http://host.docker.internal:{app.port}/mcp/"
         if node["name"] == "From schedule":
             node["parameters"]["assignments"]["assignments"][0]["value"] = agent_id
+        if REAL_MODE and node["name"] == "Chat model":
+            node["parameters"]["model"]["value"] = REAL_MODEL
     creds_file = tmp_path / "credentials.json"
     flow_file = tmp_path / "agent-driver.json"
     creds_file.write_text(json.dumps(creds), encoding="utf-8")
@@ -307,6 +321,26 @@ def _n8n_executions() -> str:
     return (reply.stdout + reply.stderr).strip()[-300:] or f"exit {reply.returncode}"
 
 
+def _print_decisions(decisions: list[dict[str, Any]]) -> None:
+    """One line per journal decision, oldest first: time (UTC), action, short reason."""
+    print("\nF36 AC4 decisions (UTC time, action, reason):")
+    for row in sorted(decisions, key=lambda r: int(r["time"])):
+        when = datetime.fromtimestamp(int(row["time"]) / 1000, tz=UTC)
+        reason = " ".join(str(row.get("reasoning", "")).split())[:120]
+        print(f"  {when:%Y-%m-%d %H:%M:%S} {row.get('action', '')} {reason}")
+
+
+def _limit_refusals(decisions: list[dict[str, Any]]) -> list[str]:
+    """Refusals the app gave for a limit or the risk stop, across the decisions."""
+    found: list[str] = []
+    for row in decisions:
+        for refusal in row.get("refusals", []):
+            code = str(refusal.get("code", ""))
+            if code.startswith(("limit", "risk")):
+                found.append(code)
+    return found
+
+
 def test_the_example_workflow_drives_a_session_for_ten_minutes(stack: Stack) -> None:
     deadline = time.monotonic() + RUN_SECONDS
     while time.monotonic() < deadline:
@@ -314,9 +348,24 @@ def test_the_example_workflow_drives_a_session_for_ten_minutes(stack: Stack) -> 
     decisions = _journal(stack)
     session = _session(stack)
     logs = _docker("logs", CONTAINER, check=False)
-    script = stack.model.script
     feed = _feed_counts(stack)
     executions = _n8n_executions()
+    if stack.model is None:
+        # Real-model mode (AC4): the wakes come from the Schedule node every 5 minutes.
+        _print_decisions(decisions)
+        summary = (
+            f"real model {REAL_MODEL} at {REAL_MODEL_URL}: {len(decisions)} decisions, "
+            f"session {session['status']}; app feed events by kind {feed}; "
+            f"n8n executions by status {executions}"
+        )
+        print(f"\nF36 AC4: {summary}")
+        refusals = _limit_refusals(decisions)
+        assert len(decisions) >= 1, summary
+        assert "Session not found" not in logs.stdout + logs.stderr, summary
+        assert not refusals, f"limit refusals {refusals}; {summary}"
+        assert session["status"] in ("running", "paused"), summary
+        return
+    script = stack.model.script
     summary = (
         f"{len(decisions)} decisions, {len(script.calls)} tool calls, "
         f"{script.session_errors} 'Session not found', model wakes {script.wakes}, "
