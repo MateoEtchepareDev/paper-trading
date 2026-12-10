@@ -1,22 +1,40 @@
+# Project pt-app. Every object it creates starts with pt-app; nothing else on the host is touched.
+name: pt-app
+
 services:
-  app:
+  pt-app:
+    image: pt-app:0.1.0
     build:
       context: .
       dockerfile: backend/Dockerfile
+    container_name: pt-app
+    restart: unless-stopped
+    depends_on:
+      - pt-app-sandbox
     environment:
       PT_HOST: 0.0.0.0
+      PT_PORT: 8710
       PT_DATA_DIR: /data
       PT_SANDBOX_ADDRESS: unix:/run/pt/sandbox.sock
+      PT_FAKE_MARKET: ${PT_FAKE_MARKET:-0}
     ports:
       - "127.0.0.1:8710:8710"
     volumes:
-      - ptdata:/data
-      - ptsock:/run/pt
+      - pt-app-data:/data
+      - pt-app-sock:/run/pt
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8710/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
 
-  sandbox:
+  pt-app-sandbox:
+    image: pt-app-sandbox:0.1.0
     build:
       context: .
       dockerfile: sandbox/Dockerfile
+    container_name: pt-app-sandbox
     restart: unless-stopped
     network_mode: none
     read_only: true
@@ -29,9 +47,11 @@ services:
     tmpfs:
       - /tmp:size=16m
     volumes:
-      - ptsock:/run/pt
+      - pt-app-sock:/run/pt
     command: ["python", "-m", "pt_sandbox", "--listen", "unix:/run/pt/sandbox.sock"]
 
 volumes:
-  ptdata:
-  ptsock:
+  pt-app-data:
+    name: pt-app-data
+  pt-app-sock:
+    name: pt-app-sock
