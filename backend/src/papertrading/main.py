@@ -58,6 +58,7 @@ from papertrading.adapters.outbound.storage.candle_store import ParquetCandleSto
 from papertrading.adapters.outbound.storage.database import Database
 from papertrading.adapters.outbound.storage.event_store import SqliteFeedStore
 from papertrading.adapters.outbound.storage.fetched_ranges import SqliteFetchedRanges
+from papertrading.adapters.outbound.storage.funding_arb_store import SqliteFundingArbStore
 from papertrading.adapters.outbound.storage.futures_journal import SqliteFuturesJournal
 from papertrading.adapters.outbound.storage.guard_store import SqliteGuardStore
 from papertrading.adapters.outbound.storage.live_store import SqliteLiveStore
@@ -81,6 +82,12 @@ from papertrading.application.algo_venues import FuturesAlgoVenue, SpotAlgoVenue
 from papertrading.application.briefing import BriefingService
 from papertrading.application.events import EventFeed
 from papertrading.application.fee_settings import FeeSettings, PersonSettingStore, load_use_bnb
+from papertrading.application.funding_arb_live import (
+    FundingArbLive,
+    FuturesShortLeg,
+    MarketRates,
+    PaperSpotLeg,
+)
 from papertrading.application.futures_brackets import BracketService
 from papertrading.application.futures_matching import FuturesLive
 from papertrading.application.futures_settings import FuturesSettingsService
@@ -225,6 +232,14 @@ def build_services(settings: Settings) -> Services:
     )
     agents.attach_futures(futures_live)
     live.attach_futures(futures_live)
+    funding = FundingArbLive(
+        SqliteFundingArbStore(db),
+        PaperSpotLeg(paper, clock),
+        FuturesShortLeg(futures_live),
+        MarketRates(market),
+        market,
+        clock,
+    )
     margin = MarginService(
         SqliteMarginJournal(db),
         paper,
@@ -288,6 +303,7 @@ def build_services(settings: Settings) -> Services:
         algos=algos,
         margin=margin,
         margin_orders=margin_orders,
+        funding=funding,
     )
 
 
@@ -312,6 +328,31 @@ async def _margin_ticker(margin: MarginService) -> None:
         except Exception:
             logger.exception("margin tick failed")
         await asyncio.sleep(MARGIN_TICK_S)
+
+
+FUNDING_TICK_S = 5.0
+
+
+async def _start_funding(funding: FundingArbLive) -> None:
+    """Restore the funding arbitrage bots that hold legs. A failure is logged: the bots then
+    report nothing, and the bot tools say the live side is off."""
+    try:
+        restored = await funding.start()
+    except Exception:
+        logger.exception("funding arbitrage bots did not start")
+        return
+    if restored:
+        logger.info("Recovered %d funding arbitrage bot(s)", len(restored))
+
+
+async def _funding_ticker(funding: FundingArbLive) -> None:
+    """Open the waiting funding arbitrage bots at their entry spread and check the shorts."""
+    while True:
+        try:
+            await funding.tick()
+        except Exception:
+            logger.exception("funding arbitrage tick failed")
+        await asyncio.sleep(FUNDING_TICK_S)
 
 
 async def _start_futures(futures: FuturesLive) -> None:
@@ -516,6 +557,11 @@ def create_app(services: Services | None = None, web_dist: Path | None = None) -
             # Futures first: a futures session reattaches to its futures account, which the
             # futures service replays from its journal.
             await _start_futures(deps.futures)
+        funding_ticker: asyncio.Task[None] | None = None
+        if deps.funding is not None and deps.futures is not None and deps.futures.started:
+            # After the futures: a bot's short is on the futures service, which must be running.
+            await _start_funding(deps.funding)
+            funding_ticker = asyncio.create_task(_funding_ticker(deps.funding))
         if deps.agents is not None:
             # Sessions before the live runs: a child run that settles after a restart returns its
             # funds to its session's sub-wallet, which must be back in place.
@@ -541,6 +587,12 @@ def create_app(services: Services | None = None, web_dist: Path | None = None) -
             margin_ticker.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await margin_ticker
+        if funding_ticker is not None:
+            funding_ticker.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await funding_ticker
+        if deps.funding is not None:
+            await deps.funding.close()
         if deps.briefing is not None:
             await deps.briefing.close()
         for close in deps.exchange_closers:

@@ -13,6 +13,7 @@ from papertrading.application.bots import BotService
 from papertrading.application.briefing import BriefingService
 from papertrading.application.events import EventFeed
 from papertrading.application.fee_settings import FeeSettings
+from papertrading.application.funding_arb_live import FundingArbLive
 from papertrading.application.futures_brackets import BracketService
 from papertrading.application.futures_matching import FuturesLive
 from papertrading.application.futures_settings import FuturesSettingsService
@@ -45,6 +46,7 @@ def build_bot_service(services: "Services") -> BotService:
         services.market,
         services.agents,
         services.tickers,
+        services.funding,
     )
 
 
@@ -88,3 +90,4 @@ class Services:
     replay: ReplayService | None = None
     margin: MarginService | None = None
     margin_orders: MarginOrders | None = None
+    funding: FundingArbLive | None = None

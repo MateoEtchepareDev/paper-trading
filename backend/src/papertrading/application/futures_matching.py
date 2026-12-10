@@ -163,6 +163,7 @@ class FuturesMatching:
         self._clock = clock
         self._persist = persist or (lambda: None)
         self._recovered = False
+        self._mark_hooks: list[Callable[[MarkUpdate], None]] = []
 
     def account(self, owner: str) -> FuturesAccount:
         return self._futures.account(owner)
@@ -315,7 +316,14 @@ class FuturesMatching:
         """Funding, liquidation and margin calls first, then the MARK stops, in time order."""
         drafts = self._futures.on_mark(update.symbol, update.mark, update.funding_rate, update.time)
         self._matching.on_mark(update, update.time)
+        for hook in self._mark_hooks:
+            hook(update)
         return drafts
+
+    def add_on_mark(self, hook: Callable[[MarkUpdate], None]) -> None:
+        """Called after each mark update has been applied (F28: a funding arbitrage bot watches
+        its short for a liquidation). Must not await."""
+        self._mark_hooks.append(hook)
 
     async def run_marks(self) -> None:
         """The mark loop: one update after another until the stream ends or fails."""

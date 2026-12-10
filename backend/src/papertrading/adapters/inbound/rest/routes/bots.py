@@ -20,7 +20,7 @@ from papertrading.application.bots import (
 )
 from papertrading.application.runs import finite_decimal
 from papertrading.application.times import parse_time
-from papertrading.bots.params import REBALANCE
+from papertrading.bots.params import FUNDING_ARB, REBALANCE
 from papertrading.domain.errors import DomainError, ErrorInfo, fmt_decimal
 from papertrading.domain.live.risk import RiskStops
 
@@ -125,9 +125,17 @@ async def preview(api: ApiDep, body: PreviewIn) -> dict[str, Any]:
     return await _service(api).preview(body.bot, body.params, body.symbol.upper(), reference)
 
 
-@router.post("/bots/backtest", response_model=BacktestOut, summary="Backtest a bot (an attempt)")
-async def backtest(api: ApiDep, body: BacktestIn) -> BacktestOut:
+@router.post(
+    "/bots/backtest",
+    response_model=BacktestOut | dict[str, Any],
+    summary="Backtest a bot (an attempt); a funding arbitrage bot returns its simulated numbers",
+)
+async def backtest(api: ApiDep, body: BacktestIn) -> Any:
     service = _service(api)
+    if body.bot == FUNDING_ARB:
+        return await service.funding_backtest(
+            body.params, parse_time(body.start, "start"), parse_time(body.end, "end")
+        )
     if body.bot == REBALANCE:
         record, result = await service.rebalance_backtest(
             body.params, parse_time(body.start, "start"), parse_time(body.end, "end")
@@ -169,9 +177,15 @@ async def backtest(api: ApiDep, body: BacktestIn) -> BacktestOut:
     )
 
 
-@router.post("/bots/start", response_model=StartOut, summary="Start a bot on live prices")
-async def start(api: ApiDep, body: StartIn) -> StartOut:
+@router.post(
+    "/bots/start",
+    response_model=StartOut | dict[str, Any],
+    summary="Start a bot on live prices; a funding arbitrage bot returns its bot_id and state",
+)
+async def start(api: ApiDep, body: StartIn) -> Any:
     service = _service(api)
+    if body.bot == FUNDING_ARB:
+        return await service.funding_start(body.params)
     if body.bot == REBALANCE:
         view = await service.rebalance_start(body.params)
         config = view.record.config
@@ -209,6 +223,14 @@ async def start(api: ApiDep, body: StartIn) -> StartOut:
     summary="The bot numbers of a live bot run or rebalancing session",
 )
 async def live_bot_numbers(api: ApiDep, run_id: str) -> dict[str, Any]:
+    funding = await _service(api).funding_status(run_id)
+    if funding is not None:
+        return {
+            "run_id": run_id,
+            "bot": FUNDING_ARB,
+            "bot_numbers": funding["bot_numbers"],
+            "state": funding,
+        }
     session = await _service(api).rebalance_session(run_id)
     if session is not None:
         numbers = await _service(api).rebalance_numbers(session)
@@ -228,3 +250,11 @@ async def live_bot_numbers(api: ApiDep, run_id: str) -> dict[str, Any]:
         )
     numbers = await _service(api).live_numbers_of(kind, view)
     return {"run_id": run_id, "bot": kind, "bot_numbers": numbers_dict(numbers)}
+
+
+@router.post(
+    "/bots/funding/{bot_id}/stop",
+    summary="End a funding arbitrage bot; close=false keeps both legs open",
+)
+async def stop_funding(api: ApiDep, bot_id: str, close: bool = True) -> dict[str, Any]:
+    return await _service(api).funding_stop(bot_id, close)

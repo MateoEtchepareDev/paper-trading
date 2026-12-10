@@ -10,6 +10,7 @@ from typing import Any
 
 from papertrading.application.agents import AgentService, AgentView
 from papertrading.application.agents import StartRequest as AgentStartRequest
+from papertrading.application.funding_arb_live import FundingArbLive
 from papertrading.application.live_control import LiveControl, RunView, StartRequest
 from papertrading.application.market_data import MarketDataService
 from papertrading.application.ports import TIMEFRAME_MS, DecisionRecord
@@ -19,10 +20,14 @@ from papertrading.application.strategies import SaveResult, StrategyService
 from papertrading.application.tickers import TICKER_TTL_MS, TickerService
 from papertrading.bots.dca import DCA_CODE, dca_levels
 from papertrading.bots.funding_arb import (
+    POSITIVE_CARRY,
     FundingArbSettings,
+    apr,
     build_steps,
+    direction_of,
     history_rates,
     simulate_hedge,
+    size_position,
 )
 from papertrading.bots.funding_arb import SimResult as FundingResult
 from papertrading.bots.futures_grid import FUTURES_GRID_CODE, futures_grid_preview
@@ -195,7 +200,9 @@ class BotService:
         market: MarketDataService,
         agents: AgentService | None = None,
         tickers: TickerService | None = None,
+        funding: FundingArbLive | None = None,
     ) -> None:
+        self._funding = funding
         self._strategies = strategies
         self._backtests = backtests
         self._live = live
@@ -220,6 +227,8 @@ class BotService:
         if bot == REBALANCE:
             raise _rebalance_only("preview")
         values = validate_bot_params(bot, raw)
+        if bot == FUNDING_ARB:
+            return await self._funding_preview(values, reference_price)
         info = await self._market.symbol_info(symbol)
         tick = info.price_filter.tick_size
         step = info.lot_size.step_size
@@ -491,6 +500,85 @@ class BotService:
             return None
         return held_value(setup, infos, fees, start, now, view.record.config.created)
 
+    async def _funding_preview(
+        self, values: Mapping[str, object], reference_price: Decimal | None
+    ) -> dict[str, Any]:
+        """The funding arbitrage's sizing at a reference price, with the 3-day rate and direction
+        of the symbol now (the same numbers the start shows)."""
+        symbol = str(values["symbol"])
+        info = await self._market.symbol_info(symbol)
+        if reference_price is None:
+            raise DomainError(
+                ErrorInfo(
+                    code="reference_price_needed",
+                    message="A funding arbitrage preview needs a reference price.",
+                    hint="give reference_price, the spot price to size the position at",
+                    location="reference_price",
+                )
+            )
+        settings = funding_settings(values)
+        sizing = size_position(
+            POSITIVE_CARRY,
+            Decimal(str(values["investment"])),
+            reference_price,
+            info.lot_size.step_size,
+            settings.buffer_pct,
+        )
+        rate = await self._funding_service().rate_3d(symbol)
+        direction = direction_of(rate)
+        return {
+            "bot": FUNDING_ARB,
+            "symbol": symbol,
+            "reference_price": str(reference_price),
+            "rate_3d": str(rate),
+            "direction": direction,
+            "apr": str(apr(rate)),
+            "investment": str(sizing.investment),
+            "buffer": str(sizing.buffer),
+            "deployed": str(sizing.deployed),
+            "quantity": str(sizing.quantity),
+            "notional": str(sizing.notional),
+            "leverage": settings.leverage,
+            "entry_spread": str(settings.entry_spread),
+            "exit_spread": str(settings.exit_spread),
+        }
+
+    def _funding_service(self) -> FundingArbLive:
+        if self._funding is None:
+            raise DomainError(
+                ErrorInfo(
+                    code="live_unavailable",
+                    message="Live funding arbitrage bots are not available here.",
+                    hint="start the server with live trading enabled",
+                )
+            )
+        return self._funding
+
+    async def funding_start(self, raw: Mapping[str, object]) -> dict[str, Any]:
+        """Start a funding arbitrage bot: both legs open at the entry spread, or wait for it."""
+        values = validate_bot_params(FUNDING_ARB, raw)
+        return await self._funding_service().start_bot(
+            str(values["symbol"]),
+            Decimal(str(values["investment"])),
+            int(str(values["leverage"])),
+            funding_settings(values),
+        )
+
+    async def funding_status(self, bot_id: str) -> dict[str, Any] | None:
+        if self._funding is None:
+            return None
+        return await self._funding.status(bot_id)
+
+    async def funding_stop(self, bot_id: str, close: bool = True) -> dict[str, Any]:
+        return await self._funding_service().stop(bot_id, close)
+
+    async def funding_backtest(
+        self, raw: Mapping[str, object], start: int, end: int
+    ) -> dict[str, Any]:
+        """The backtest of a funding arbitrage bot as a plain result (no run is saved)."""
+        result = await self.funding_arb_backtest(raw, start, end)
+        return funding_result_dict(result)
+
     async def funding_arb_backtest(
         self, raw: Mapping[str, object], start: int, end: int
     ) -> FundingResult:
@@ -618,6 +706,27 @@ class BotService:
             await self.dust(config.symbol),
             liquidation=liquidation,
         )
+
+
+def funding_result_dict(result: FundingResult) -> dict[str, Any]:
+    """The simulated funding arbitrage: its end state and the bot numbers (strings)."""
+    numbers = result.numbers
+    return {
+        "state": result.state,
+        "periods": result.periods,
+        "equity": str(result.equity),
+        "liquidation_price": str(result.liquidation_price),
+        "bot_numbers": {}
+        if numbers is None
+        else {
+            "funding_collected": str(numbers.funding_collected),
+            "basis_pnl": str(numbers.basis_pnl),
+            "fees": str(numbers.fees),
+            "net": str(numbers.net),
+            "apr": str(numbers.apr),
+            "runtime_ms": numbers.runtime_ms,
+        },
+    }
 
 
 def _futures_request(bot: str, values: Mapping[str, object]) -> dict[str, Any]:

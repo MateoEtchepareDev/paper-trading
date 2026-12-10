@@ -437,6 +437,18 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
             PRIMARY KEY (owner, seq)
         )""",
     ),
+    (
+        """CREATE TABLE funding_arb_bots (
+            bot_id TEXT PRIMARY KEY,
+            symbol TEXT NOT NULL,
+            status TEXT NOT NULL,
+            config TEXT NOT NULL,
+            state TEXT NOT NULL,
+            created INTEGER NOT NULL,
+            updated INTEGER NOT NULL
+        )""",
+        "CREATE INDEX funding_arb_bots_status ON funding_arb_bots(status)",
+    ),
 )
 SCHEMA_VERSION = len(MIGRATIONS)
 

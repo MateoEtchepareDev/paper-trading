@@ -27,7 +27,7 @@ from papertrading.application.bots import (
 from papertrading.application.runs import finite_decimal
 from papertrading.application.times import parse_time
 from papertrading.bots.numbers import DcaNumbers, FuturesGridNumbers, GridNumbers
-from papertrading.bots.params import BOT_TYPES, FUTURES_GRID, GRID, REBALANCE
+from papertrading.bots.params import BOT_TYPES, FUNDING_ARB, FUTURES_GRID, GRID, REBALANCE
 from papertrading.domain.agent.session import LLM
 from papertrading.domain.errors import fmt_decimal, shape_error
 from papertrading.domain.live.risk import RiskStops
@@ -82,6 +82,27 @@ def numbers_line(
     )
 
 
+def funding_text(result: dict[str, Any]) -> str:
+    numbers = result["bot_numbers"]
+    if not numbers:
+        return f"funding arbitrage backtest {result['state']}: no trade in this period"
+    return (
+        f"funding arbitrage backtest {result['state']}: {result['periods']} funding periods, "
+        f"funding {numbers['funding_collected']}, basis {numbers['basis_pnl']}, fees "
+        f"{numbers['fees']}, net {numbers['net']}, APR {numbers['apr']}"
+    )
+
+
+def funding_status_text(status: dict[str, Any]) -> str:
+    numbers = status["bot_numbers"]
+    return (
+        f"funding arbitrage bot {status['bot_id']} on {status['symbol']}: {status['status']}, "
+        f"quantity {status['quantity']}, investment {status['investment']} USDT, funding "
+        f"{numbers['funding_collected']} over {status['funding_periods']} periods, net "
+        f"{numbers['net']}, APR {numbers['apr']}"
+    )
+
+
 class BotTools:
     def __init__(self, bots: BotService) -> None:
         self._bots = bots
@@ -108,6 +129,19 @@ class BotTools:
             name="backtest_bot",
             description="Backtest a bot over stored candles with its settings. Counts as an "
             "attempt, like run_backtest. Returns the run summary and the bot numbers.",
+        )
+        server.add_tool(
+            self.get_bot,
+            name="get_bot",
+            description="The state and numbers of a funding arbitrage bot (bot_id from start_bot "
+            "with type funding_arb): its two legs, funding collected, APR, net and liquidation "
+            "price.",
+        )
+        server.add_tool(
+            self.stop_bot,
+            name="stop_bot",
+            description="End a funding arbitrage bot. By default both legs are closed and the "
+            "funds released; close=false keeps the legs open and leaves the funds reserved.",
         )
         server.add_tool(
             self.start_bot,
@@ -156,7 +190,14 @@ class BotTools:
             result = await self._bots.preview(
                 bot, params, symbol.upper(), _decimal("reference_price", reference_price)
             )
-        if bot == FUTURES_GRID:
+        if bot == FUNDING_ARB:
+            text = (
+                f"funding arbitrage {result['symbol']}: 3-day rate {result['rate_3d']} "
+                f"({result['direction'] or 'flat'}), APR {result['apr']}; quantity "
+                f"{result['quantity']} at {result['reference_price']}, notional "
+                f"{result['notional']}, buffer {result['buffer']} held back"
+            )
+        elif bot == FUTURES_GRID:
             text = (
                 f"futures grid {symbol.upper()}: {len(result['levels'])} levels at "
                 f"{result['leverage']}x, margin per level {result['margin_per_level']}, profit per "
@@ -207,6 +248,11 @@ class BotTools:
                         f"buy-and-hold {numbers['pnl_vs_hold']}, {numbers['rebalances']} rebalances"
                     )
                 return _text(text, structured)
+            if bot == FUNDING_ARB:
+                result = await self._bots.funding_backtest(
+                    params, parse_time(start, "start"), parse_time(end, "end")
+                )
+                return _text(funding_text(result), result)
             record = await self._bots.backtest(
                 bot,
                 params,
@@ -223,6 +269,20 @@ class BotTools:
         structured["bot_numbers"] = numbers_dict(numbers)
         text = f"{backtest_summary(record)}; {numbers_line(bot, numbers, record.quote_asset)}"
         return _text(text, structured)
+
+    @reports_failures
+    async def get_bot(self, bot_id: str) -> CallToolResult:
+        with tool_errors():
+            status = await self._bots.funding_status(bot_id)
+            if status is None:
+                raise ToolFailure(shape_error("bot_id", f"no funding arbitrage bot {bot_id}").info)
+        return _text(funding_status_text(status), status)
+
+    @reports_failures
+    async def stop_bot(self, bot_id: str, close: bool = True) -> CallToolResult:
+        with tool_errors():
+            status = await self._bots.funding_stop(bot_id, close)
+        return _text(funding_status_text(status), status)
 
     @reports_failures
     async def start_bot(
@@ -255,6 +315,9 @@ class BotTools:
                 stop_below=_decimal("stop_below", stop_below),
                 stop_above=_decimal("stop_above", stop_above),
             )
+            if bot == FUNDING_ARB:
+                status = await self._bots.funding_start(params)
+                return _text(funding_status_text(status), status)
             quote_value = _decimal("quote", quote) or Decimal(0)
             view = await self._bots.start(
                 bot, params, symbol.upper(), timeframe, quote_value, stops
