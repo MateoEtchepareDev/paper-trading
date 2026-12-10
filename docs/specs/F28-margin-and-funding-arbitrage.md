@@ -1,0 +1,153 @@
+# F28 Margin and funding arbitrage
+
+Status: todo (phase A in progress next). Requirements: R17, R22 ([exchange-parity.md](../exchange-parity.md) "Sections" (Margin, phase 3), "Trading bots" (Funding arbitrage, phase 3), "Wallet"). Depends on F05 (account), F15 and F19 (wallets and spot pages), F21 (bots), F25 (futures: funding, mark price, margin), F26 (algo and order rules), F16 (live runs).
+
+## Goal
+
+The phase-3 margin account and the Funding Rate Arbitrage bot, as on Binance, so a trader finds the same margin rules and the same arbitrage bot here as on Binance:
+
+- a **spot margin account** (cross and isolated) with borrow and repay, hourly interest, the margin level, the margin call and liquidation, in backtests and live;
+- the **funding arbitrage bot**: a spot or margin long plus a USDⓈ-M futures short (or the reverse), collecting funding;
+- the **web** pages for both, in Binance's layout.
+
+The person (web) and the LLM (MCP) use the same API. Backtests run where a backtest makes sense.
+
+## Binance rules used (checked 2026-12-10)
+
+Sources read:
+
+- [Funding Rate Arbitrage Bot FAQ](https://www.binance.com/en/support/faq/detail/f330e17d6fc04679b9b21d6f9350e787): direction, 3-day rate, APR formula, investment and buffer, spreads, holding period, stop, liquidation threshold.
+- [Margin Level and Risk Control FAQ](https://www.binance.com/en/support/faq/360030493931): margin level formulas for cross and isolated, margin call and liquidation ratios.
+- [How Are Liquidations Triggered on Binance Margin?](https://www.binance.com/en/support/faq/c08f0ef718214f40b651a2018ce1f71b): margin level thresholds by mode and leverage, liquidation fee.
+- [Margin Data page](https://www.binance.com/en-GB/margin-fee): the hourly rate page. The rates were **not shown** in the page text read, so no rate is taken from it.
+
+Not read (the search snippets said so, and they conflict): the early-termination levels (1.5 and 1.25 for cross 3x and 5x, 2 for Pro), the isolated margin-call ratios per leverage, and the hourly interest formula text. They are marked "to confirm". The pages were read through a summariser; re-check the values in the Binance UI before the margin forms are built.
+
+### Cross and isolated margin
+
+- **Hourly interest:** simple interest that accrues **hourly**. A loan open for part of an hour is charged the full hour (per the Binance interest FAQ, seen in search results only: to confirm).
+  - Interest = principal outstanding × hourly rate × hours charged, with hours charged = the hours open, rounded **up**.
+  - The hourly rate is set by Binance and changes with the market; it is **not read** (to confirm on the Margin Data page). Our tests use a fixture rate of 0.01% per hour.
+- **Margin level:**
+  - Cross (Classic): collateral value / (total liabilities + outstanding interest). Interest counts.
+  - Isolated: the isolated account's assets / (total liabilities + outstanding interest), per pair. Interest counts.
+  - From 2026-06-15 08:00 UTC, Binance applies collateral haircuts to the cross margin level (per the margin-level FAQ). Our haircut table is **to confirm**; the first version uses 1.0 for USDT and no haircut for other assets.
+- **Margin call and liquidation (Classic, read on the FAQ):**
+
+  | Mode | Margin call | Liquidation |
+  |------|-------------|-------------|
+  | Cross Classic 3x | 1.1 < level ≤ 1.3 | level ≤ 1.1 |
+  | Cross Classic 5x | 1.1 < level ≤ 1.16 | level ≤ 1.1 |
+  | Isolated 3x | to confirm | level ≤ 1.18 |
+  | Isolated 5x | to confirm | level ≤ 1.15 |
+  | Isolated 10x | to confirm | level ≤ 1.05 |
+
+- **Liquidation fee:** 2% of the debt repaid, for Cross Classic and Isolated (read on the liquidation FAQ; its example: 400,000 USDC of liabilities gives an 8,000 USDC fee).
+- **Early termination** of a liquidation when the level recovers (1.5 for Cross 3x, 1.25 for Cross 5x, 2 for Cross Pro): to confirm.
+- **Cross Pro** (liquidation at 1.0 for 10x and 20x, 3% fee, margin call 1.5): to confirm; **out of scope** for F28 (Classic only).
+- **Portfolio margin** (uniMMR below 105%, as the funding bot FAQ states): out of scope.
+
+### Funding Rate Arbitrage bot
+
+Read on the [Funding Rate Arbitrage Bot FAQ](https://www.binance.com/en/support/faq/detail/f330e17d6fc04679b9b21d6f9350e787):
+
+- **Direction:** the sign of the **3-day cumulative funding rate** (fixed 3-day window).
+  - Positive: Positive Carry, short the USDⓈ-M future and buy spot (or margin).
+  - Negative: Reverse Carry, long the future and sell spot.
+- **APR shown:** |3-day cumulative rate %| / 3 × 365.
+- **Investment:** USDT for USDⓈ-M Positive Carry (the base asset for Reverse Carry).
+- **Buffer:** 10% of the investment is held back (the FAQ example: 1,000 USDT, 900 deployed).
+- **Futures size:** equal to the spot size (delta neutral).
+- **Leverage:** adjustable; it changes the initial margin, not the hedge. Range and default: not stated.
+- **Limits:** the notional maximum is the first-tier cap × 0.1 (FAQ example: 40,000,000 USDT cap gives 4,000,000 USDT maximum). Up to 10 strategies, one per symbol. The minimum notional is 2.5 × (greater of the futures minimum notional and the spot minimum order), to confirm.
+- **Entry spread** (optional), default **-0.1%**:
+  - Positive Carry: (futures − spot) / spot; Reverse Carry: (spot − futures) / futures.
+  - The position opens only when the spread reaches the target. "Skip spread" opens at market.
+  - Positive Carry spot buys round up to the tick; Reverse Carry spot sells round down.
+- **Exit spread** (optional), default **-0.1%**: the mirror formula; "skip spread" closes at market.
+- **Holding period:** a breakeven estimate from the past 30-day average funding (3, 7 or 30-day scenarios). The exact formula is not stated.
+- **Stop:** "End" closes all or part of the futures size, and the spot leg closes an equivalent amount. Ending the bot terminates it. Delisting from margin or futures closes the position automatically.
+- **Monitoring:** spot and futures notional, total funding collected, and market value (balance at last price plus futures unrealised P&L). An alert fires when the 3-day or next funding points against the direction.
+- **Margin borrowing** is **not** supported in Binance's bot (the FAQ). Our margin-long option is therefore an extension, default off, and not Binance parity (see Decisions).
+- **Fees:** the trading and funding fee rates are not stated. We use the app's configured fee schedule.
+
+## Decisions
+
+- **Margin is a separate wallet** (R19 "margin later"): a margin account per symbol for isolated, and one cross account. Transfers between spot, futures and margin are ledger entries, as F15 does for futures.
+- **Interest:** charged hourly and rounded up to the full hour, on the principal outstanding. It accrues in live as hourly ticks, and in backtests as the candles pass each hour (on 1m or finer candles; hourly-only candles are refused for margin backtests). It is added to the liabilities for the margin level.
+- **Repay order:** interest first, then principal (our rule; to confirm against Binance's behaviour).
+- **Liquidation:** triggered when the margin level reaches the table above, evaluated on the **last** price (spot margin has no mark price). The position is sold at the trigger price and the 2% fee is charged on the debt repaid. This is an approximation of Binance's clearing: the book fill is at the trigger price, not at a book walk, for backtests and live alike.
+- **Funding arbitrage bot** is a bot template (`bot.funding_arb`) through the F21 service, with the reserved-funds run (F16) and the bot numbers. Its legs are one spot or margin position and one futures position, opened and closed together.
+- **Margin-long variant:** an extra option, default off, flagged in the UI as not on Binance. It borrows the spot leg's quote from the margin account, so the interest in the bot numbers counts against the funding.
+- **Spread and direction** use the price the bot sees (last price on spot, mark on futures).
+- **Hedge breaks:** if one leg is refused or liquidated, the bot closes the other leg at once and stops with a notice. Leaving a naked leg open is not allowed.
+
+## Phase A: spot margin account (backend)
+
+- `domain/exchange/margin.py`: the cross and isolated accounts, borrow, repay, hourly interest, the margin level, the margin call and liquidation (thresholds above, as a data table with the fixture values for tests), the liquidation fee.
+- Application: transfers to and from the margin wallet; borrow and repay (live and backtest); a margin account is refused when its margin level is below the margin-call ratio after a borrow.
+- Backtest: margin orders on the candle matcher (F06), interest accrued on candle times, liquidation on the candle's low (long) or high (short).
+- Live: the margin account on the live book (F14); interest ticks hourly; liquidation on the last trade.
+- MCP `transfer_margin`, `borrow`, `repay`, `get_margin_account`, and REST for the same.
+- Metrics: total interest paid, liquidations, the minimum margin level reached.
+
+**Tests A1:** by hand:
+
+- **Interest:** borrow 1,000 USDT at 0.01%/h, open 2.5 h → interest 0.30 USDT (3 hours charged); a loan open 0.4 h → 0.10 USDT (1 hour charged).
+- **Repay:** after 1.5 h, repay 1,000.20 USDT clears the debt (interest 0.20 = 1,000 × 0.0001 × 2 hours), with interest settled first.
+- **Cross margin level:** 2 BTC at 50,000 (collateral 100,000 USDT), liabilities 60,000 USDT and 30 USDT interest → level 100,000 / 60,030 = 1.6658.
+
+**Tests A2:** by hand:
+
+- **Cross liquidation:** 2 BTC, liabilities 60,030 USDT (Classic 3x).
+  - Margin call below BTC 39,019.50 (level 1.3); liquidation at BTC 33,016.50 (level 1.1).
+  - At 33,000 the liquidation runs and the fee is 2% × 60,030 = 1,200.60 USDT.
+- **Isolated 3x:** 1,000 USDT own, 2,000 USDT borrowed, 0.06 BTC held at 50,000 (value 3,000).
+  - Level 3,000 / 2,000 = 1.5; liquidation at level 1.18, so the BTC price is 2,360 / 0.06 = 39,333.33.
+- **Refusals:** a borrow that takes the level under the margin call is refused; a repay above the debt plus interest is refused; a transfer that leaves a margin level under the call is refused.
+
+**Tests A3:** on a scripted candle path, the backtest equals the live run (same fills, same interest and liquidation); the ledger reconciles to 0 at the end.
+
+## Phase B: funding arbitrage bot (backend)
+
+- `bots/funding_arb.py`, `bot.funding_arb`, through the F21 service and F16 runs:
+  - the 3-day cumulative rate and direction, the APR formula, the buffer and sizing, the notional limits, the entry and exit spreads, the holding-period estimate, stop (end), and the numbers (spot and futures notional, funding collected, market value).
+  - the margin-long variant (default off), which needs phase A.
+- Backtest on stored spot, futures, mark and funding history (F25 data).
+- MCP `start_bot` with type `funding_arb`, REST the same.
+
+**Tests B1:** by hand (fee fixture: spot taker 0.1%, futures taker 0.05%):
+
+- **Direction:** 3 days at 0.01% per 8 h, nine periods: 9 × 0.0001 = 0.09%, so Positive Carry. Its APR is 0.09% / 3 × 365 = 10.95%.
+- **Sizing:** 1,000 USDT investment, 10% buffer, 900 USDT deployed, so 0.018 BTC at 50,000 spot and 0.018 BTC short futures. Funding per 8 h = 900 × 0.0001 = 0.09 USDT; per year at 0.09 × 3 × 365 = 98.55 USDT.
+- **Entry spread:** Positive Carry spread (futures − spot) / spot. Futures 50,000 vs spot 50,000 gives 0.0%, which is ≥ -0.1%, so it opens. Futures 49,900 gives -0.2%, so it waits.
+- **Delta neutral:** spot 50,000 → 55,000 with 1 BTC: spot +5,000, futures −5,000, net 0 before fees and funding.
+- **Round trip (1 BTC):**
+  - fees: spot buy 50 and futures open 25 at entry; spot sell 50 and futures close 25 at exit; total 150.
+  - funding: 5 per 8 h, so the breakeven is 150 / 5 = 30 periods (10 days).
+  - After 3 periods at flat price: funding 15, fees 150, net −135.
+- **Stop:** ending the bot closes both legs in a single step; the ledger returns the buffer and the P&L.
+- **Refusal:** a notional above the tier cap is refused; one leg refused → the other closes at once and the bot stops.
+
+**Tests B2:** by hand:
+
+- the margin-long variant: borrow 50,000 USDT at 0.01%/h for 24 h → interest 50,000 × 0.0001 × 24 = 120 USDT a day, against 15 USDT funding a day on 1 BTC, so the bot loses 105 a day (shows why the variant is off by default);
+- a backtest equals a live run on the same scripted path;
+- a restart keeps both legs and the funding count;
+- a liquidation on either leg closes the other.
+
+## Phase C: web
+
+- **Margin page** (Binance layout): the account with its margin level, the margin-call and liquidation levels, borrow and repay forms, the interest accrued, transfers, and the trading form for cross and isolated (per pair).
+- **Bots page:** a Funding Rate Arbitrage form with the 3-day rate, direction, APR, the sizing and the spread fields, preview, backtest and start; running bots show the numbers. The margin-long option is labelled "not on Binance".
+- en and es, keyboard use, and axe in both themes.
+
+**Tests C1:** unit and e2e on the offline market:
+
+- a borrow and repay from the margin page, with the margin level on screen equal to the API;
+- a funding arbitrage preview, backtest, then start, with the APR and the buffer shown as in B1;
+- Spanish with no English labels; axe in both themes.
+
+## Progress
+
+- Spec written (2026-12-10). Binance rules read from the four pages above; the hourly rate, the isolated margin-call ratios, the early-termination levels and the bot's fee and range values are marked "to confirm".

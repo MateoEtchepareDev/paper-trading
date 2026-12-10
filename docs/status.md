@@ -38,7 +38,7 @@ Updated by the lead at the end of each loop (see [development.md](development.md
 | F25 | USDⓈ-M futures | R21 | done | [F25](specs/F25-usdm-futures.md) | |
 | F26 | OTO, OTOCO, take-profit orders, Futures Grid, TWAP, VP | R17, R22 | **done** | [F26](specs/F26-orders-and-bots-phase2.md) | 2026-12-10 |
 | F27 | Bar replay | R14 | **done** | [F27](specs/F27-bar-replay.md) | 2026-12-10 |
-| F28 | Margin and funding arbitrage | R17, R22 | todo | | |
+| F28 | Margin and funding arbitrage | R17, R22 | in progress (phase A) | [F28](specs/F28-margin-and-funding-arbitrage.md) | |
 | F29 | Docker packaging, README and clean-install test | R12 | todo | | |
 
 ## Finished features
