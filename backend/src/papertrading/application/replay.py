@@ -198,6 +198,8 @@ def check_request(req: ReplayRequest) -> None:
         raise invalid_request("timeframe", f"timeframe must be one of {', '.join(TIMEFRAME_MS)}")
     if req.start < 0 or req.start >= req.end:
         raise invalid_request("start", "start must be before end (ms since the epoch, UTC)")
+    if not req.initial_quote.is_finite():
+        raise invalid_request("initial_quote", "initial_quote must be a finite number")
     if req.initial_quote <= 0:
         raise invalid_request("initial_quote", "initial_quote must be greater than 0")
     if req.at is not None and not req.start <= req.at < req.end:

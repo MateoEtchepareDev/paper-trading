@@ -24,6 +24,7 @@ from papertrading.application.bots import (
     rebalance_numbers,
     run_numbers,
 )
+from papertrading.application.runs import finite_decimal
 from papertrading.application.times import parse_time
 from papertrading.bots.numbers import DcaNumbers, FuturesGridNumbers, GridNumbers
 from papertrading.bots.params import BOT_TYPES, FUTURES_GRID, GRID, REBALANCE
@@ -213,7 +214,7 @@ class BotTools:
                 timeframe,
                 parse_time(start, "start"),
                 parse_time(end, "end"),
-                Decimal(str(initial_quote)),
+                finite_decimal("initial_quote", initial_quote),
                 bar_magnifier=bar_magnifier,
             )
             base = await self._bots.base_asset(symbol.upper())

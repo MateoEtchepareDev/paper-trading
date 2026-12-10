@@ -4,7 +4,6 @@ run_sweep returns the sweep id at once; get_sweep reports progress, the best row
 for two parameters and the warnings; cancel_sweep stops the unstarted runs. Every combination
 counts as an attempt, and the text says so."""
 
-from decimal import Decimal
 from typing import Any
 
 from mcp.server.fastmcp import FastMCP
@@ -12,7 +11,7 @@ from mcp.types import CallToolResult
 
 from papertrading.adapters.inbound.mcp.formatters import fmt_num
 from papertrading.adapters.inbound.mcp.tools import _text, reports_failures, tool_errors
-from papertrading.application.runs import BacktestRequest, invalid_request
+from papertrading.application.runs import BacktestRequest, finite_decimal, invalid_request
 from papertrading.application.strategies import StrategyService
 from papertrading.application.sweeps import (
     DEFAULT_METRIC,
@@ -127,7 +126,7 @@ class SweepTools:
                 start=parse_time(start, "start"),
                 end=parse_time(end, "end"),
                 params=params or {},
-                initial_quote=Decimal(str(initial_quote)),
+                initial_quote=finite_decimal("initial_quote", initial_quote),
                 bar_magnifier=bar_magnifier,
                 seed=seed,
                 strategy=strategy_name,

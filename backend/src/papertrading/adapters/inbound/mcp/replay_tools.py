@@ -1,7 +1,6 @@
 """Bar replay (F27) as MCP tools: start, status, step, jump, bars, place_order, cancel_order and
 stop. Each call returns the session state after it; stop saves the run."""
 
-from decimal import Decimal
 from typing import Any
 
 from mcp.server.fastmcp import FastMCP
@@ -10,6 +9,7 @@ from mcp.types import CallToolResult
 from papertrading.adapters.inbound.mcp.formatters import fmt_num
 from papertrading.adapters.inbound.mcp.tools import _text, reports_failures, tool_errors
 from papertrading.application.replay import ReplayRequest, ReplayService, ReplayView, StopView
+from papertrading.application.runs import finite_decimal
 from papertrading.application.times import parse_time
 from papertrading.domain.errors import fmt_decimal
 
@@ -103,7 +103,7 @@ class ReplayTools:
                     timeframe=timeframe,
                     start=parse_time(start, "start"),
                     end=parse_time(end, "end"),
-                    initial_quote=Decimal(str(initial_quote)),
+                    initial_quote=finite_decimal("initial_quote", initial_quote),
                     at=None if at is None else parse_time(at, "at"),
                     bar_magnifier=bar_magnifier,
                 )

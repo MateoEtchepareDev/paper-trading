@@ -1,7 +1,6 @@
 """U5 to U9: start a backtest, read runs, compare them, page through their details and check the
 holdout. Each route calls the same use cases as the MCP tools."""
 
-from decimal import Decimal
 from typing import Any
 
 from fastapi import APIRouter, Query, Response
@@ -34,6 +33,7 @@ from papertrading.application.ports import TIMEFRAME_MS, RunQuery
 from papertrading.application.runs import (
     BacktestRequest,
     RunRecord,
+    finite_decimal,
     invalid_request,
     run_not_found,
 )
@@ -95,7 +95,7 @@ async def _start(api: ApiContext, body: RunIn) -> RunRecord:
         start=parse_time(body.start, "start"),
         end=parse_time(body.end, "end"),
         params=body.params,
-        initial_quote=Decimal(str(body.initial_quote)),
+        initial_quote=finite_decimal("initial_quote", body.initial_quote),
         bar_magnifier=body.bar_magnifier,
         seed=body.seed,
         strategy=strategy_name,

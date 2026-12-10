@@ -5,7 +5,6 @@ import time
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import asdict
-from decimal import Decimal
 from typing import Any, Protocol
 
 from mcp.server.fastmcp import FastMCP
@@ -53,6 +52,7 @@ from papertrading.application.runs import (
     RunRecord,
     RunRegistry,
     code_hash,
+    finite_decimal,
     invalid_request,
     run_not_found,
 )
@@ -524,7 +524,7 @@ class BacktestTools:
                 start=parse_time(start, "start"),
                 end=parse_time(end, "end"),
                 params=params or {},
-                initial_quote=Decimal(str(initial_quote)),
+                initial_quote=finite_decimal("initial_quote", initial_quote),
                 bar_magnifier=bar_magnifier,
                 seed=seed,
                 strategy=strategy_name,

@@ -102,8 +102,8 @@ web/e2e/f27-replay.spec.ts
 Bars, 1-hour BTCUSDT, closes b1 to b5: 60,000; 60,200; 60,400; 60,600; 60,800. Lows and highs are in the fixture where stated.
 
 - **No leak (AC1):** start at b3. The chart returns 3 bars and SMA(3) = (60,000 + 60,200 + 60,400) / 3 = 60,200. Step 1: 4 bars, SMA(3) = (60,200 + 60,400 + 60,600) / 3 = 60,400. Jump to b5 gives 5 bars. A jump to b2 gives `replay.rewind`. A bars request with `to` past the cursor returns bars up to the cursor only.
-- **Order timing and fill (AC2, AC3):** at cursor b3, place a limit buy of 0.1 BTC at 60,000. Before the step: USDT free 4,000.00, locked 6,000.00, no fill. Bar b4 has low 59,900 and high 60,500. After the step to b4: one fill at 60,000, fee 0.0001 BTC (0.1% of 0.1), USDT free 4,000.00, BTC free 0.0999, locked 0. Equity at the b4 close (60,600) = 4,000.00 + 0.0999 × 60,600 = 10,053.94.
-- **Stop and run (AC4):** stop at b5. Final equity = 4,000.00 + 0.0999 × 60,800 = 10,072.72, a return of +0.73% (0.7272%). The run has 1 trade, fees 6.00 USDT (0.0001 × 60,000), realized P&L 0.00, unrealized 72.72. It is kind `replay` and not counted as an attempt.
+- **Order timing and fill (AC2, AC3):** at cursor b3, place a limit buy of 0.1 BTC at 60,000. Before the step: USDT free 4,000.00, locked 6,000.00, no fill. Bar b4 has low 59,900 and high 60,650. After the step to b4: one fill at 60,000, fee 0.0001 BTC (0.1% of 0.1), USDT free 4,000.00, BTC free 0.0999, locked 0. Equity at the b4 close (60,600) = 4,000.00 + 0.0999 × 60,600 = 10,053.94.
+- **Stop and run (AC4):** stop at b5. Final equity = 4,000.00 + 0.0999 × 60,800 = 10,073.92, a return of +0.74% (0.7392%). The run has 1 trade, fees 6.00 USDT (0.0001 × 60,000), realized P&L 0.00, unrealized 73.92. It is kind `replay` and not counted as an attempt.
 - **Restart (AC5):** place the order at b3, restart before any step. After restart the cursor is b3, the order is open and 6,000.00 USDT is locked. Step to b4: one fill, not two.
 - **Magnifier (AC3):** with the magnifier on, a bar where a stop and a target both fall is resolved from the 1-minute candles inside that hour only. A store spy shows 60 one-minute reads for that hour and none for a later hour.
 - **Limits (AC6):** a 6th open session gives `replay.limit`. `step` with n = 501 gives `replay.too_many_bars`, and a chart of 201 bars the same. A start on a range with no stored candles gives `replay.no_data`. Any call after stop gives `replay.closed`.
@@ -127,6 +127,8 @@ Run: `cd web; npm run build; npx playwright test e2e/f27-replay.spec.ts`.
 - Spec written (2026-12-10).
 - Phase A built (2026-12-10): cursor domain, ReplayService (state rebuilt from stored events), migration 17, 8 MCP tools (34 to 42) and REST routes in `routes/replay.py`. Gates green: 876 domain, 881 application, 524 passed and 2 skipped for the rest, pyright 0.
 - Phase A deviations for the lead: the spec's b5 stop figures are recomputed (10,073.92 and +0.74%, not 10,072.72 and +0.73%); b4 high is 60,650, since 60,500 is below its close; OCO and magnifier fills are not reachable through replay_place_order (single orders only); a stopped replay refuses changes but stays readable.
+
+- Tester (2026-12-10): `uv run pytest -q backend/tests/application/test_f27_tester.py` has 20 tests, and b5 is confirmed at 10,073.92 (+0.74%). The fix for NaN and Infinity inputs adds 21 parametrised refusal cases (REST replay, backtest, bot backtest and top-up; MCP replay, backtest and bot tools), so the file has 41. The shared `finite_decimal` helper in `application/runs.py` refuses them with `invalid_request` and the field name, and the replay service checks finiteness before comparing.
 
 ## Result
 

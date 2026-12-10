@@ -5,7 +5,7 @@ import hashlib
 import json
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from enum import StrEnum
 from secrets import token_hex
 from typing import TYPE_CHECKING, Any
@@ -55,6 +55,17 @@ def invalid_request(name: str, hint: str) -> DomainError:
             location=name,
         )
     )
+
+
+def finite_decimal(name: str, value: object) -> Decimal:
+    """A number from a REST or MCP input: refuses text, NaN and Infinity with a field error."""
+    try:
+        parsed = Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        raise invalid_request(name, f"{name} must be a number, got {value!r}") from None
+    if not parsed.is_finite():
+        raise invalid_request(name, f"{name} must be a finite number, got {value!r}")
+    return parsed
 
 
 def run_not_found(run_id: str) -> DomainError:

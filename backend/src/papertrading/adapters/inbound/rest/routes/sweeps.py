@@ -1,7 +1,6 @@
 """Parameter sweeps (F22): start a grid, list sweeps, read one with its table and heatmap, and
 cancel. Every combination counts as an attempt; the response says how many were counted."""
 
-from decimal import Decimal
 from typing import Any
 
 from fastapi import APIRouter, Query
@@ -9,7 +8,7 @@ from pydantic import BaseModel, Field
 
 from papertrading.adapters.inbound.rest.context import ApiContext, ApiDep
 from papertrading.application.ports import SweepRow
-from papertrading.application.runs import BacktestRequest, invalid_request
+from papertrading.application.runs import BacktestRequest, finite_decimal, invalid_request
 from papertrading.application.sweeps import LIST_LIMIT, METRICS, SweepRequest, SweepService
 from papertrading.domain.errors import DomainError, ErrorInfo
 
@@ -69,7 +68,7 @@ async def start_sweep(api: ApiDep, body: SweepIn) -> dict[str, Any]:
         start=body.start,
         end=body.end,
         params=body.params,
-        initial_quote=Decimal(str(body.initial_quote)),
+        initial_quote=finite_decimal("initial_quote", body.initial_quote),
         bar_magnifier=body.bar_magnifier,
         seed=body.seed,
         strategy=strategy,

@@ -18,6 +18,7 @@ from papertrading.application.bots import (
     rebalance_setup,
     run_numbers,
 )
+from papertrading.application.runs import finite_decimal
 from papertrading.application.times import parse_time
 from papertrading.bots.params import REBALANCE
 from papertrading.domain.errors import DomainError, ErrorInfo, fmt_decimal
@@ -148,7 +149,7 @@ async def backtest(api: ApiDep, body: BacktestIn) -> BacktestOut:
         body.timeframe,
         parse_time(body.start, "start"),
         parse_time(body.end, "end"),
-        Decimal(body.initial_quote),
+        finite_decimal("initial_quote", body.initial_quote),
         bar_magnifier=body.bar_magnifier,
     )
     numbers = run_numbers(

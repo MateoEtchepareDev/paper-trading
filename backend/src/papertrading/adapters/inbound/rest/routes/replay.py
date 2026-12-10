@@ -2,7 +2,6 @@
 and stop (which saves the run). Every response is the session state after the call; the same
 session can be driven through MCP."""
 
-from decimal import Decimal
 from typing import Any
 
 from fastapi import APIRouter
@@ -10,6 +9,7 @@ from pydantic import BaseModel, Field
 
 from papertrading.adapters.inbound.rest.context import ApiContext, ApiDep
 from papertrading.application.replay import ReplayRequest, ReplayService
+from papertrading.application.runs import finite_decimal
 from papertrading.domain.errors import DomainError, ErrorInfo
 
 router = APIRouter()
@@ -49,7 +49,7 @@ async def start_replay(body: ReplayIn, api: ApiDep) -> dict[str, Any]:
             timeframe=body.timeframe,
             start=body.start,
             end=body.end,
-            initial_quote=Decimal(str(body.initial_quote)),
+            initial_quote=finite_decimal("initial_quote", body.initial_quote),
             at=body.at,
             bar_magnifier=body.bar_magnifier,
         )
