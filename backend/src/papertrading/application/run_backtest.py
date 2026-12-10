@@ -11,6 +11,12 @@ from papertrading.application.futures_backtest import (
     outcome,
 )
 from papertrading.application.guard import KIND_BACKTEST, KIND_HOLDOUT, GuardService
+from papertrading.application.margin_backtest import (
+    MARKET,
+    check_margin_quote,
+    check_margin_request,
+    margin_terms,
+)
 from papertrading.application.market_data import MarketDataService
 from papertrading.application.ports import TIMEFRAME_MS, SandboxPort, SandboxSession
 from papertrading.application.runs import (
@@ -30,6 +36,8 @@ from papertrading.domain.engine.step import Engine
 from papertrading.domain.errors import DomainError, ErrorInfo
 from papertrading.domain.exchange.brackets import BracketBook, default_bracket_book
 from papertrading.domain.exchange.fees import BNB_PRICE_QUOTE, FeeSchedule
+from papertrading.domain.exchange.margin import MarginTerms
+from papertrading.domain.exchange.margin_rules import MarginRules, default_margin_rules
 from papertrading.domain.exchange.symbols import SymbolInfo
 from papertrading.domain.guard.warnings import Notice, run_notices
 from papertrading.domain.market.calendar import days_per_year as asset_days_per_year
@@ -54,14 +62,23 @@ def check_request(req: BacktestRequest) -> None:
         raise invalid_request("start", "start must be before end (ms since the epoch, UTC)")
     if req.initial_quote <= 0:
         raise invalid_request("initial_quote", "initial_quote must be greater than 0")
-    error = check_futures_request(
-        req.market,
-        req.leverage,
-        req.margin_mode,
-        req.position_mode,
-        req.trigger_price_type,
-        req.bar_magnifier,
-    )
+    if req.market == MARKET:
+        error = check_margin_request(
+            req.margin_mode,
+            req.position_mode,
+            req.trigger_price_type,
+            req.bar_magnifier,
+            TIMEFRAME_MS[req.timeframe],
+        )
+    else:
+        error = check_futures_request(
+            req.market,
+            req.leverage,
+            req.margin_mode,
+            req.position_mode,
+            req.trigger_price_type,
+            req.bar_magnifier,
+        )
     if error is not None:
         raise DomainError(error)
 
@@ -102,7 +119,9 @@ class RunBacktest:
         clock: Callable[[], int],
         guard: GuardService | None = None,
         brackets: Callable[[], BracketBook] = default_bracket_book,
+        margin_rules: Callable[[], MarginRules] = default_margin_rules,
     ) -> None:
+        self._margin_rules = margin_rules
         self._market = market
         self._sandbox = sandbox
         self._registry = registry
@@ -235,6 +254,9 @@ class RunBacktest:
                 )
             )
         balances = {info.quote_asset: req.initial_quote, info.base_asset: Decimal(0)}
+        margin = None
+        if req.market == MARKET:
+            margin = self._margin(req, info)
         futures = None
         if req.market == "futures":
             futures = await load_inputs(
@@ -277,6 +299,7 @@ class RunBacktest:
             slippage_bps=req.slippage_bps,
             max_volume_pct=req.max_volume_pct,
             futures=None if futures is None else futures.run,
+            margin=margin,
             bnb_closes=bnb_closes or None,
         )
         if req.bar_magnifier and smaller_timeframe(req.timeframe) is None:
@@ -287,6 +310,13 @@ class RunBacktest:
                 )
             )
         await self._simulate(record, req, info, symbols, settings, bars, history)
+
+    def _margin(self, req: BacktestRequest, info: SymbolInfo) -> MarginTerms:
+        """F28: the spot margin account of a margin run, with the rules of the live account."""
+        error = check_margin_quote(info.quote_asset)
+        if error is not None:
+            raise DomainError(error)
+        return margin_terms(self._margin_rules(), req.margin_mode, req.leverage, req.symbol)
 
     def _bnb_closes(
         self, req: BacktestRequest, quote: str, fees: FeeSchedule, warm_start: int

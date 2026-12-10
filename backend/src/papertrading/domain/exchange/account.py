@@ -54,7 +54,7 @@ def _require_positive(value: Decimal, name: str) -> None:
         raise shape_error(name, f"{name} must be greater than 0")
 
 
-def _lock_for(req: OrderRequest, info: SymbolInfo, ref_price: Decimal) -> tuple[str, Decimal]:
+def lock_for(req: OrderRequest, info: SymbolInfo, ref_price: Decimal) -> tuple[str, Decimal]:
     if req.side is Side.SELL:
         if req.quote_order_qty is not None:
             return info.base_asset, req.quote_order_qty / ref_price * _STOP_BUFFER
@@ -276,7 +276,7 @@ class Account:
         order_id = self._next_order_id
         cid = self._client_id(req.client_order_id, order_id)
         self._check_duplicates([cid])
-        asset, amount = _lock_for(req, info, ref_price)
+        asset, amount = lock_for(req, info, ref_price)
         orig_qty = _orig_qty(req, info, ref_price)
         self._wallet.lock(asset, amount)
         order = _new_order(req, order_id, cid, orig_qty, now, -1)
@@ -305,8 +305,8 @@ class Account:
         cid_above = self._client_id(above.client_order_id, first_id)
         cid_below = self._client_id(below.client_order_id, first_id + 1)
         self._check_duplicates([cid_above, cid_below])
-        asset, need_above = _lock_for(above, info, ref_price)
-        _, need_below = _lock_for(below, info, ref_price)
+        asset, need_above = lock_for(above, info, ref_price)
+        _, need_below = lock_for(below, info, ref_price)
         amount = max(need_above, need_below)
         qty_above = _orig_qty(above, info, ref_price)
         qty_below = _orig_qty(below, info, ref_price)
@@ -350,7 +350,7 @@ class Account:
         first_id = self._next_order_id
         cids = [self._client_id(r.client_order_id, first_id + i) for i, r in enumerate(reqs)]
         self._check_duplicates(cids)
-        asset, need_work = _lock_for(working, info, ref_price)
+        asset, need_work = lock_for(working, info, ref_price)
         list_id = self._next_list_id
         head = _new_order(
             working, first_id, cids[0], _orig_qty(working, info, ref_price), now, list_id

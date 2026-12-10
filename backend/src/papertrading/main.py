@@ -184,6 +184,7 @@ def build_services(settings: Settings) -> Services:
         clock,
         guard,
         brackets=lambda: load_brackets(settings.data_dir),
+        margin_rules=lambda: load_margin_rules_file(settings.data_dir),
     )
     sweeps = SweepService(SqliteSweepStore(db), backtests, registry, market, sandbox, guard, clock)
     reports = AgentReports(

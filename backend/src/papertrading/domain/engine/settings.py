@@ -5,6 +5,7 @@ from decimal import Decimal
 from papertrading.domain.exchange.brackets import BracketBook
 from papertrading.domain.exchange.fees import FeeSchedule
 from papertrading.domain.exchange.futures import MarginMode, PositionMode
+from papertrading.domain.exchange.margin import MarginTerms
 from papertrading.domain.models import Candle
 
 
@@ -45,3 +46,6 @@ class BacktestSettings:
     # F26: the BNBUSDT close at each candle time, for BNB fees. None (or empty) when the run has
     # no BNBUSDT candles: the fee is then paid in the received asset.
     bnb_closes: Mapping[int, Decimal] | None = None
+    # F28: the spot margin account of a margin backtest (the wallet is its collateral). None for
+    # spot and futures runs.
+    margin: MarginTerms | None = None

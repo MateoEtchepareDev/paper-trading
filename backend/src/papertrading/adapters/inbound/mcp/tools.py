@@ -296,7 +296,9 @@ class BacktestTools:
             name="run_backtest",
             description="Run a strategy over a period of stored candles and return the summary "
             "with metrics. Give code, or strategy=name (latest) or name@version. Downloads "
-            "missing candles first.",
+            "missing candles first. market=margin (F28) runs a spot margin account: borrows "
+            "automatically, hourly interest, liquidation at the candle low; needs leverage 3, 5 or "
+            "10 and a USDT pair, candles under 1h.",
         )
         server.add_tool(
             self.set_futures_mode,

@@ -7,6 +7,7 @@ from typing import cast
 from papertrading.domain.algo import request_from_mapping
 from papertrading.domain.engine.algos import EngineAlgos
 from papertrading.domain.engine.magnifier import resolve_pair
+from papertrading.domain.engine.margin_sim import MarginSim
 from papertrading.domain.engine.settings import BacktestSettings, FuturesRun
 from papertrading.domain.errors import (
     DomainError,
@@ -55,6 +56,7 @@ _FIELDS = frozenset(
     }
 )
 _BOTH = "BOTH"
+_MARGIN_NO_LIST = ("oco", "oto", "otoco", "algo")
 
 
 @dataclass(frozen=True, slots=True)
@@ -251,6 +253,9 @@ class Engine:
             small_candles,
             resolve_pair if small_candles is not None else None,
         )
+        self.margin: MarginSim | None = (
+            None if settings.margin is None else MarginSim(settings.margin, self._info.base_asset)
+        )
         self._bnb_closes = settings.bnb_closes or None
         self._bnb_last: Decimal | None = None
         self.equity_curve: list[EquityPoint] = []
@@ -276,6 +281,8 @@ class Engine:
         if self.futures_account is not None and self._settings.futures is not None:
             return self._process_futures(candle, self.futures_account, self._settings.futures)
         self._set_bnb_price(candle.t)
+        if self.margin is not None:
+            self._margin_candle(candle)
         fills = self.matcher.on_candle(candle)
         for info in self.matcher.drain_errors():
             self._reject(info)
@@ -284,6 +291,8 @@ class Engine:
         base = base_balance.total
         quote = self.wallet.balance(self._info.quote_asset)
         equity = quote.total + base * _d(candle.c)
+        if self.margin is not None:
+            equity = self.margin.equity(_d(candle.c), self.wallet)
         self.equity_curve.append(EquityPoint(candle.t, equity))
         view = PortfolioView(
             time=candle.t,
@@ -366,6 +375,15 @@ class Engine:
         if used > self.max_leverage_used:
             self.max_leverage_used = used
 
+    def _margin_candle(self, candle: Candle) -> None:
+        """F28: a liquidation at the low cancels the open orders, then sells the holdings."""
+        if self.margin is None:
+            return
+        liquidation = self.margin.step(candle, self.wallet)
+        if liquidation is not None:
+            self.cancel_open(candle)
+            self.margin.settle(self.wallet, liquidation)
+
     def submit(self, intents: Sequence[Mapping[str, object]], candle: Candle) -> list[Order]:
         placed: list[Order] = []
         for intent in intents:
@@ -394,6 +412,8 @@ class Engine:
         self.cancel(order_id, candle)
 
     def _apply_intent(self, intent: Mapping[str, object], candle: Candle) -> list[Order]:
+        if self.margin is not None and any(k in intent for k in _MARGIN_NO_LIST):
+            raise shape_error("margin", "a margin backtest takes single orders: no oco, oto, algo")
         if "cancel" in intent:
             self.cancel(_order_id(intent["cancel"]), candle)
             return []
@@ -443,6 +463,8 @@ class Engine:
             and req.stop_price is not None
         ):
             check_activation(req.side, req.stop_price, ref)
+        if self.margin is not None:
+            self.margin.fund(req, ref, candle.t, self.wallet, self._info)
         return self.account.place(req, ref, candle.t)
 
     def _place_oco(self, legs: object, candle: Candle) -> tuple[Order, Order]:
