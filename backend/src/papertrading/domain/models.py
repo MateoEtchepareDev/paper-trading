@@ -45,6 +45,7 @@ class OrderSource(StrEnum):
     STRATEGY = "strategy"
     BOT = "bot"
     AGENT = "agent"
+    ALGO = "algo"  # F26 B1: a child order of a TWAP or VP algo order (source_id = algo id)
 
 
 LIMIT_TYPES: frozenset[OrderType] = frozenset(

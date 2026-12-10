@@ -17,6 +17,7 @@ from papertrading.adapters.inbound.rest.errors import (
 )
 from papertrading.adapters.inbound.rest.routes import (
     agents,
+    algos,
     bots,
     briefing,
     compare,
@@ -95,6 +96,7 @@ def install_api(app: FastAPI, services: Services) -> None:
         bots,
         sweeps,
         futures,
+        algos,
     ):
         app.include_router(module.router, prefix=API_PREFIX)
 

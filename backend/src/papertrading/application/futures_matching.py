@@ -22,7 +22,7 @@ from papertrading.domain.errors import (
     shape_error,
 )
 from papertrading.domain.exchange.account import Account
-from papertrading.domain.exchange.book import OrderBook
+from papertrading.domain.exchange.book import OrderBook, PublicTrade
 from papertrading.domain.exchange.book_matcher import BookSettings, MatcherState
 from papertrading.domain.exchange.brackets import BracketBook
 from papertrading.domain.exchange.events import Event
@@ -232,6 +232,16 @@ class FuturesMatching:
             return
         self._futures.set_trails(owner, trails, self._clock())
         self._persist()
+
+    def latest_book(self, symbol: str) -> OrderBook | None:
+        return self._matching.latest_book(symbol)
+
+    def add_on_trade(self, callback: Callable[[PublicTrade], None]) -> None:
+        """Called for each public trade of the futures stream (F26 B1: VP's minute volume)."""
+        self._matching.add_on_trade(callback)
+
+    async def unwatch(self, symbol: str) -> None:
+        await self._matching.unwatch(symbol)
 
     async def watch(self, symbol: str) -> None:
         """Subscribe to the symbol's book, so that market orders have a reference price."""

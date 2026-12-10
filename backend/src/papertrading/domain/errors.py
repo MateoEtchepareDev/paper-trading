@@ -17,6 +17,7 @@ class ErrorCode(StrEnum):
     FILTER_MIN_NOTIONAL = "filter_min_notional"
     FILTER_MAX_NUM_ORDERS = "filter_max_num_orders"
     FILTER_MAX_NUM_ALGO_ORDERS = "filter_max_num_algo_orders"
+    ALGO_LIMIT = "algo_limit"
     WOULD_TAKE = "would_take"
     NO_MARKET_DATA = "no_market_data"
     INSUFFICIENT_BALANCE = "insufficient_balance"
@@ -318,5 +319,18 @@ def reservation_has_locked_funds_error(owner_id: str, asset: str, locked: Decima
             ),
             location="owner_id",
             details={"asset": asset},
+        )
+    )
+
+
+def algo_limit_error(location: str, message: str, hint: str) -> DomainError:
+    """A TWAP or VP algo order outside its limits (F26 B1): duration, notional, minQty, counts."""
+    return DomainError(
+        ErrorInfo(
+            code=ErrorCode.ALGO_LIMIT,
+            message=message,
+            hint=hint,
+            location=location,
+            binance_code=BINANCE_FILTER,
         )
     )

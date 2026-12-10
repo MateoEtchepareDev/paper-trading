@@ -19,6 +19,7 @@ from papertrading.adapters.inbound.mcp.tools import (
     reports_failures,
     tool_errors,
 )
+from papertrading.application.algo_orders import AlgoService, unavailable, view
 from papertrading.application.futures_matching import FuturesLive
 from papertrading.application.parsing import parse_member, parse_optional
 from papertrading.application.ports import LedgerRow, Ticker
@@ -31,6 +32,7 @@ from papertrading.application.trading import (
     Trading,
 )
 from papertrading.application.wallets import WalletService
+from papertrading.domain.algo import request_from_mapping
 from papertrading.domain.errors import fmt_decimal, shape_error
 from papertrading.domain.exchange.wallet import WalletKind
 from papertrading.domain.models import (
@@ -217,10 +219,12 @@ class TradingTools:
         trading: Trading,
         wallets: WalletService,
         live_futures: FuturesLive | None = None,
+        algos: AlgoService | None = None,
     ) -> None:
         self._trading = trading
         self._wallets = wallets
         self._futures = live_futures
+        self._algos = algos
 
     def register(self, server: FastMCP) -> None:
         server.add_tool(
@@ -266,6 +270,25 @@ class TradingTools:
             name="cancel_order",
             description="Cancel one order by order_id (its OCO partner too), or all=true with "
             "an optional symbol. Says what was cancelled and what funds were released.",
+        )
+        server.add_tool(
+            self.place_algo_order,
+            name="place_algo_order",
+            description="A TWAP or VP algo order on spot or futures (market=spot|futures). TWAP "
+            "(kind=TWAP) sends one slice a minute over duration_s (300 to 86400 s), each an IOC "
+            "at limit_price or a market order; a slice that does not fill carries over, and the "
+            "rest expires at the end. VP (kind=VP, urgency LOW, MEDIUM or HIGH) sends each minute "
+            "a share of the last minute's traded volume (5%, 10% or 20%) as an IOC at the touch "
+            "(mid for MEDIUM). Limits: quantity must be above minQty per minute (TWAP); futures "
+            "TWAP notional above 1,000 USDT, futures VP above 10,000, spot VP at least 1,000. The "
+            "result shows the status (WORKING, FINISHED, CANCELLED, EXPIRED), the executed "
+            "quantity and the average price.",
+        )
+        server.add_tool(
+            self.cancel_algo_order,
+            name="cancel_algo_order",
+            description="Cancel a working TWAP or VP algo order by algo_id. Its open slice is "
+            "cancelled; what filled is kept.",
         )
         server.add_tool(
             self.get_orders,
@@ -433,6 +456,52 @@ class TradingTools:
         lines = [futures.order_text(o) for o in orders]
         text = "\n".join(lines) or "no stops placed"
         return _text(text, {"orders": rows})
+
+    @reports_failures
+    async def place_algo_order(
+        self,
+        symbol: str,
+        side: str,
+        kind: str,
+        quantity: str,
+        duration_s: int,
+        market: str = "spot",
+        urgency: str | None = None,
+        limit_price: str | None = None,
+        reduce_only: bool = False,
+        position_side: str = "BOTH",
+    ) -> CallToolResult:
+        with tool_errors():
+            service = self._algo_service()
+            req = request_from_mapping(
+                {
+                    "kind": kind,
+                    "side": side,
+                    "quantity": quantity,
+                    "duration_s": duration_s,
+                    "urgency": urgency,
+                    "limit_price": limit_price,
+                    "reduce_only": reduce_only,
+                    "position_side": position_side,
+                },
+                symbol.upper(),
+                futures.check_market(market) == "futures",
+            )
+            state = await service.place(req)
+        data = view(state)
+        return _text(_algo_line(data), data)
+
+    @reports_failures
+    async def cancel_algo_order(self, algo_id: int) -> CallToolResult:
+        with tool_errors():
+            state = await self._algo_service().cancel(algo_id)
+        data = view(state)
+        return _text(_algo_line(data), data)
+
+    def _algo_service(self) -> AlgoService:
+        if self._algos is None:
+            raise ToolFailure(unavailable().info)
+        return self._algos
 
     @reports_failures
     async def place_order_list(
@@ -673,3 +742,11 @@ def _asset_free(balances: list[Any], asset: str) -> str:
         if b.asset == asset.upper():
             return f"{asset.upper()} {_fmt(b.free)} free"
     return f"{asset.upper()} 0 free"
+
+
+def _algo_line(data: dict[str, Any]) -> str:
+    return (
+        f"algo order {data['algo_id']} {data['symbol']} {data['side']} {data['kind']}: "
+        f"{data['status']}, executed {data['executed']} of {data['quantity']}, "
+        f"average price {data['average_price'] or 'n/a'}"
+    )

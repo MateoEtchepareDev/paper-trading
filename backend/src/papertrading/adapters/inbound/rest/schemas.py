@@ -386,6 +386,19 @@ class SettingsOut(BaseModel):
     admin: bool
 
 
+class AlgoOrderIn(Body):
+    symbol: str
+    side: str
+    kind: str
+    quantity: str
+    duration_s: int
+    market: str = "spot"
+    urgency: str | None = None
+    limit_price: str | None = None
+    reduce_only: bool = False
+    position_side: str = "BOTH"
+
+
 class PlaceOrderIn(Body):
     symbol: str
     side: str

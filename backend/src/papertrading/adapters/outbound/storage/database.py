@@ -396,6 +396,14 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
             PRIMARY KEY (owner, seq)
         )""",
     ),
+    (
+        """CREATE TABLE algo_orders (
+            algo_id INTEGER PRIMARY KEY,
+            market TEXT NOT NULL,
+            status TEXT NOT NULL,
+            body TEXT NOT NULL
+        )""",
+    ),
 )
 SCHEMA_VERSION = len(MIGRATIONS)
 

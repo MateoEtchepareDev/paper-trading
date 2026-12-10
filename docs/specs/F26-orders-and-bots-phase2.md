@@ -217,6 +217,8 @@ Pages were read through a summariser. Re-check values in the Binance UI when the
 - Fixes (phase A): a GTD order expires at recovery and before every book, trade, mark and tick event; attached TP and SL in one candle keep the stop without the magnifier, and with it the small candles decide.
 - Fixes (phase A): `use_bnb` pays the BNB fee at the BNBUSDT price (ticker port for live and paper, stored BNBUSDT candles in backtests, else the received asset with a `bnb_unavailable` run notice).
 - Gates: 830 domain, 809 application and 515 other tests (2 skipped); ruff and pyright clean.
+- B1 built: TWAP and VP algo orders, spot and futures, live and in backtests (`domain/algo.py`, `domain/engine/algos.py`, `application/algo_orders.py`, `application/algo_venues.py`), the `algo_orders` table (migration 16), MCP `place_algo_order` and `cancel_algo_order`, REST routes, and restart recovery.
+- B1 deviations: missed slices carry over; backtests are exact only on 1m candles; the spot VP open limit is 20. Gates: 861 domain, 812 application and 518 other tests (2 skipped); ruff and pyright clean; two stale test assertions fixed (schema version 16, pyright typing).
 
 ## Result
 

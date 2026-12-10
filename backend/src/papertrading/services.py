@@ -8,6 +8,7 @@ from papertrading.application.agent_runner import AgentRunner
 from papertrading.application.agent_tokens import AgentTokens
 from papertrading.application.agents import AgentService
 from papertrading.application.alerts import AlertService
+from papertrading.application.algo_orders import AlgoService
 from papertrading.application.bots import BotService
 from papertrading.application.briefing import BriefingService
 from papertrading.application.events import EventFeed
@@ -80,3 +81,4 @@ class Services:
     sweeps: SweepService | None = None
     futures: FuturesLive | None = None
     brackets: BracketService | None = None
+    algos: AlgoService | None = None

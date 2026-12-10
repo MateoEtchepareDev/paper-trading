@@ -48,6 +48,7 @@ from papertrading.adapters.outbound.model import make_client
 from papertrading.adapters.outbound.notify.webhook import HttpxNotifier
 from papertrading.adapters.outbound.sandbox.session import SandboxPortAdapter
 from papertrading.adapters.outbound.storage.agent_store import SqliteAgentStore
+from papertrading.adapters.outbound.storage.algo_store import SqliteAlgoStore
 from papertrading.adapters.outbound.storage.brackets_file import load_brackets, save_brackets
 from papertrading.adapters.outbound.storage.candle_store import ParquetCandleStore
 from papertrading.adapters.outbound.storage.database import Database
@@ -68,6 +69,8 @@ from papertrading.application.agent_runner import AgentRunner
 from papertrading.application.agent_tokens import AgentTokens
 from papertrading.application.agents import AgentService
 from papertrading.application.alerts import AlertService, WebhookSender
+from papertrading.application.algo_orders import AlgoService, Venues
+from papertrading.application.algo_venues import FuturesAlgoVenue, SpotAlgoVenue
 from papertrading.application.briefing import BriefingService
 from papertrading.application.events import EventFeed
 from papertrading.application.fee_settings import FeeSettings, PersonSettingStore, load_use_bnb
@@ -211,6 +214,14 @@ def build_services(settings: Settings) -> Services:
     )
     agents.attach_futures(futures_live)
     live.attach_futures(futures_live)
+    algos = AlgoService(
+        SqliteAlgoStore(db),
+        Venues(
+            spot=SpotAlgoVenue(paper),
+            futures=FuturesAlgoVenue(lambda: futures_live.service, market.symbols),
+        ),
+        clock,
+    )
     return Services(
         paper=paper,
         trading=trading,
@@ -251,6 +262,7 @@ def build_services(settings: Settings) -> Services:
         agent_tokens=agent_tokens,
         sweeps=sweeps,
         futures=futures_live,
+        algos=algos,
     )
 
 
@@ -351,7 +363,7 @@ def _catalog(
 def build_trading_tools(services: Services) -> TradingTools | None:
     if services.trading is None or services.wallets is None:
         return None
-    return TradingTools(services.trading, services.wallets, services.futures)
+    return TradingTools(services.trading, services.wallets, services.futures, services.algos)
 
 
 def build_live_tools(services: Services) -> LiveTools | None:
@@ -447,6 +459,8 @@ def create_app(services: Services | None = None, web_dist: Path | None = None) -
             deps.agents.set_poll_background()
         if deps.alerts is not None:
             await deps.alerts.start()
+        if deps.algos is not None:
+            deps.algos.start()
         if deps.open_url is not None:
             logger.info("Open the app: %s", deps.open_url)
         async with mcp_server.session_manager.run():
@@ -461,6 +475,8 @@ def create_app(services: Services | None = None, web_dist: Path | None = None) -
             await deps.runner.close()
         if deps.agents is not None:
             await deps.agents.close()
+        if deps.algos is not None:
+            await deps.algos.close()
         if deps.futures is not None:
             await deps.futures.close()
         if deps.live is not None:

@@ -4,6 +4,8 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import cast
 
+from papertrading.domain.algo import request_from_mapping
+from papertrading.domain.engine.algos import EngineAlgos
 from papertrading.domain.engine.magnifier import resolve_pair
 from papertrading.domain.engine.settings import BacktestSettings, FuturesRun
 from papertrading.domain.errors import (
@@ -260,6 +262,7 @@ class Engine:
         self.funding_received = _ZERO
         self.max_leverage_used = _ZERO
         self.mark_missing = 0
+        self.algos = EngineAlgos(self._info, settings.half_spread_bps, settings.futures is not None)
 
     def _set_bnb_price(self, t: int) -> None:
         """The BNBUSDT close at candle `t`, or the last one seen, for BNB fees (F26). Before the
@@ -276,6 +279,7 @@ class Engine:
         fills = self.matcher.on_candle(candle)
         for info in self.matcher.drain_errors():
             self._reject(info)
+        self.algos.tick(candle, self)
         base_balance = self.wallet.balance(self._info.base_asset)
         base = base_balance.total
         quote = self.wallet.balance(self._info.quote_asset)
@@ -304,6 +308,7 @@ class Engine:
         fills = self.matcher.on_candle(candle, mark)
         for info in self.matcher.drain_errors():
             self._reject(info)
+        self.algos.tick(candle, self)
         funding = self._apply_funding(candle, account, run)
         if mark is None:
             self.mark_missing += 1
@@ -373,9 +378,29 @@ class Engine:
     def cancel(self, order_id: int, candle: Candle) -> None:
         self.account.cancel(order_id, candle.t)
 
+    def place(self, req: OrderRequest, candle: Candle) -> Order:
+        """The algo driver's venue: its children are placed like a strategy's orders."""
+        return self._place(req, candle)
+
+    def children(self, order_ids: Sequence[int]) -> list[Order]:
+        return [self.account.order(order_id) for order_id in order_ids]
+
+    def cancel_child(self, order_id: int, candle: Candle) -> None:
+        self.cancel(order_id, candle)
+
     def _apply_intent(self, intent: Mapping[str, object], candle: Candle) -> list[Order]:
         if "cancel" in intent:
             self.cancel(_order_id(intent["cancel"]), candle)
+            return []
+        if "algo_cancel" in intent:
+            self.algos.cancel(_order_id(intent["algo_cancel"]), self, candle)
+            return []
+        if "algo" in intent:
+            body = _mapping(intent["algo"], "algo")
+            request = request_from_mapping(
+                body, self._settings.symbol, self.futures_account is not None
+            )
+            self.algos.place(request, self, candle)
             return []
         if "oco" in intent:
             return list(self._place_oco(intent["oco"], candle))

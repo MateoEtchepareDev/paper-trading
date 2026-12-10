@@ -29,7 +29,7 @@ def _feed(path: Path, clock: Clock | None = None, retention: int = RETENTION) ->
 
 def test_migration_six_creates_the_feed_and_alert_tables(tmp_path: Path) -> None:
     db = Database(tmp_path / "db.sqlite")
-    assert db.schema_version() == SCHEMA_VERSION == 15
+    assert db.schema_version() == SCHEMA_VERSION == 16
     names = {r["name"] for r in db.query("SELECT name FROM sqlite_master WHERE type='table'")}
     assert {"events", "price_alerts"} <= names
 
