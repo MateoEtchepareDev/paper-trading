@@ -72,6 +72,17 @@ class SpotBook(Protocol):
     def reload(self) -> None: ...
 
 
+class PriceWatch(Protocol):
+    """The spot live matcher's watch: a pair is streamed while a margin account holds or owes its
+    asset, so the last price of the asset is known."""
+
+    async def watch(self, symbol: str) -> None: ...
+
+    async def unwatch(self, symbol: str) -> None: ...
+
+    async def wait_for_fresh_book(self, symbol: str, since: int) -> object: ...
+
+
 class MarginJournal(Protocol):
     def owners(self) -> list[str]: ...
 
@@ -176,6 +187,18 @@ def _priced(acc: MarginAccount, prices: dict[str, Decimal]) -> bool:
     return all(a == QUOTE or a in prices for a in held)
 
 
+def _held_assets(acc: MarginAccount) -> set[str]:
+    """The assets the account holds (a balance above 0) or owes (principal or interest)."""
+    held = {a for a, q in acc.collateral.items() if q > _ZERO}
+    return held | {a for a, v in acc.loans.items() if v.principal > _ZERO or v.interest > _ZERO}
+
+
+def _unpriced(acc: MarginAccount, asset: str, prices: dict[str, Decimal]) -> list[str]:
+    """The assets the command needs a price for (held, and the one moved) that have none."""
+    needed = {*_held_assets(acc), asset}
+    return sorted(a for a in needed if a != QUOTE and a not in prices)
+
+
 def encode_trails(trails: Mapping[int, TrailState]) -> dict[str, dict[str, Any]]:
     return {
         str(order_id): {"active": t.active, "extreme": t.extreme, "ref": t.ref}
@@ -202,6 +225,7 @@ class MarginService:
         emit: Callable[[Sequence[FeedDraft]], None] | None = None,
         symbols: Callable[[], Awaitable[Mapping[str, SymbolInfo]]] | None = None,
         fees: FeeSchedule | None = None,
+        prices: PriceWatch | None = None,
     ) -> None:
         self._journal = journal
         self._spot = spot
@@ -214,6 +238,8 @@ class MarginService:
         self._symbols: dict[str, SymbolInfo] | None = None
         self._fees = fees or FeeSchedule()
         self._books: dict[str, _Book] = {}
+        self._prices_port = prices
+        self._watched: set[str] = set()
 
     async def start(self) -> None:
         """Load the symbols (for live orders) and rebuild every account from its journal rows."""
@@ -223,6 +249,7 @@ class MarginService:
             book = self._replay(owner)
             if book is not None:
                 self._books[owner] = book
+        await self.sync_watches()
 
     # --- time and ticks --------------------------------------------------------------------
 
@@ -231,6 +258,7 @@ class MarginService:
         only when an hour is charged, and a liquidation (which also cancels the live orders) is
         journaled when it happens, so a restart replays the same changes."""
         await self._spot.ensure_started()
+        await self.sync_watches()
         now = self._clock()
         for owner in list(self._books):
             self._tick_book(owner, now)
@@ -239,6 +267,8 @@ class MarginService:
         book = self._books[owner]
         acc = _cash(book.account, book.wallet)
         prices = self._prices(acc)
+        if not _priced(acc, prices):
+            return
         before = acc.status(prices)
         charged = acc.accrue(now).interest_charged != acc.interest_charged
         if not charged and before is not MarginStatus.LIQUIDATION:
@@ -366,9 +396,73 @@ class MarginService:
         else:
             self._check_leverage(book.account, spec)
             acc = _cash(book.account, book.wallet)
-        cmd = MarginCommand(kind, self._clock(), asset, amount, self._prices(acc, asset))
-        self._change(owner, [_Entry(KIND_COMMAND, asdict(cmd))], terms)
+        try:
+            prices = await self._priced_for(acc, asset)
+            cmd = MarginCommand(kind, self._clock(), asset, amount, prices)
+            self._change(owner, [_Entry(KIND_COMMAND, asdict(cmd))], terms)
+        finally:
+            await self.sync_watches()
         return self._view_of(owner, spec)
+
+    async def _priced_for(self, acc: MarginAccount, asset: str) -> dict[str, Decimal]:
+        """The prices a command needs. A missing one gets a single wait for the stream's fresh
+        book; still missing, the command is refused (the margin level cannot be checked)."""
+        prices = self._prices(acc, asset)
+        if acc.terms.assets and asset not in acc.terms.assets:
+            return prices  # the account refuses the asset itself
+        missing = _unpriced(acc, asset, prices)
+        if not missing:
+            return prices
+        port = self._prices_port
+        if port is not None:
+            now = self._clock()
+            for held in missing:
+                symbol = self._pair(held)
+                if symbol is not None:
+                    await self._watch(symbol)
+                    await port.wait_for_fresh_book(symbol, now)
+        prices = self._prices(acc, asset)
+        still = _unpriced(acc, asset, prices)
+        if still:
+            raise margin_error(
+                MarginErrorCode.PRICE_UNAVAILABLE,
+                f"No price for {', '.join(still)}: the margin level cannot be checked.",
+                "wait a few seconds for the price stream, then try again",
+                still[0],
+            )
+        return prices
+
+    def _pair(self, asset: str) -> str | None:
+        """The USDT pair of an asset, when the exchange lists it."""
+        symbol = f"{asset}{QUOTE}"
+        if self._symbols is not None and symbol not in self._symbols:
+            return None
+        return symbol
+
+    async def _watch(self, symbol: str) -> None:
+        port = self._prices_port
+        if port is None or symbol in self._watched:
+            return
+        await port.watch(symbol)
+        self._watched.add(symbol)
+
+    async def sync_watches(self) -> None:
+        """Watch the pair of every asset that any account holds or owes, and release the pairs no
+        account needs now (a balance back at 0)."""
+        port = self._prices_port
+        if port is None:
+            return
+        wanted = {
+            symbol
+            for book in self._books.values()
+            for asset in _held_assets(_cash(book.account, book.wallet))
+            if (symbol := self._pair(asset)) is not None
+        }
+        for symbol in sorted(wanted - self._watched):
+            await self._watch(symbol)
+        for symbol in sorted(self._watched - wanted):
+            await port.unwatch(symbol)
+            self._watched.discard(symbol)
 
     def order_step(self, spec: MarginSpec, op: str, args: dict[str, Any]) -> Any:
         """One step of the live orders (place, cancel, fill, expire, trigger, trails): journaled

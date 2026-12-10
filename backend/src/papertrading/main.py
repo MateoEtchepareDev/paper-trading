@@ -249,6 +249,7 @@ def build_services(settings: Settings) -> Services:
         clock,
         feed.record,
         market.symbols,
+        prices=paper,
     )
     margin_orders = MarginOrders(margin, stream_factory, clock)
     algos = AlgoService(

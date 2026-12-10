@@ -135,6 +135,18 @@ class PaperBook:
             self._note_gap()
         await self.live.resume()
 
+    async def watch(self, symbol: str) -> None:
+        """Stream a symbol's book and trades (the margin accounts' prices, F28)."""
+        await self.ensure_started()
+        await self.live.watch(symbol)
+
+    async def unwatch(self, symbol: str) -> None:
+        await self.live.unwatch(symbol)
+
+    async def wait_for_fresh_book(self, symbol: str, since: int) -> object:
+        await self.ensure_started()
+        return await self.live.wait_for_fresh_book(symbol, since)
+
     async def resume_if_open(self) -> None:
         if self._store.has_open_orders():
             await self.ensure_started()

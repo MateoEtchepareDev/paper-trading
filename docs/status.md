@@ -38,7 +38,7 @@ Updated by the lead at the end of each loop (see [development.md](development.md
 | F25 | USDⓈ-M futures | R21 | done | [F25](specs/F25-usdm-futures.md) | |
 | F26 | OTO, OTOCO, take-profit orders, Futures Grid, TWAP, VP | R17, R22 | **done** | [F26](specs/F26-orders-and-bots-phase2.md) | 2026-12-10 |
 | F27 | Bar replay | R14 | **done** | [F27](specs/F27-bar-replay.md) | 2026-12-10 |
-| F28 | Margin and funding arbitrage | R17, R22 | in progress (backend A and B, web C built; blocked: margin valuation gap, see spec) | [F28](specs/F28-margin-and-funding-arbitrage.md) | |
+| F28 | Margin and funding arbitrage | R17, R22 | **done** | [F28](specs/F28-margin-and-funding-arbitrage.md) | 2026-12-10 |
 | F29 | Docker packaging, README and clean-install test | R12 | todo | | |
 
 ## Finished features
@@ -84,7 +84,7 @@ Each entry: date, how to test it, how it was tested, known limits.
 - **F36 n8n:** blocked until Docker Desktop starts (the user is fixing it).
   - Then check that `docker ps -a --filter name=pt-n8n` and `docker volume ls --filter name=pt-n8n` are empty (remove only those exact names), and run `uv run pytest -m n8n -q -s backend/tests/n8n`.
   - The 405 fix for GET and DELETE `/mcp` is untested end to end. See the F36 Progress section.
-- **Now:** F28 margin and funding arbitrage.
+- **Now:** F29 Docker packaging, README and clean-install test (needs Docker Desktop running).
 - **GitHub:** private repo github.com/MateoEtchepareDev/paper-trading (`origin`), pushed 2026-12-10. The user asked Claude to run all GitHub commands; push `main` after each feature commit. `gh` is logged in as MateoEtchepareDev (the active account).
 - Test policy: builders run only their feature's e2e; the lead runs the full e2e once at feature close, alone (memory).
 - Then F23 to F29, then the whole-project test.

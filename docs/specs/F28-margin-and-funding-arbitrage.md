@@ -1,6 +1,6 @@
 # F28 Margin and funding arbitrage
 
-Status: in progress (phases A, B and the web C are built; F28 is not done: see the margin valuation gap under Result). Requirements: R17, R22 ([exchange-parity.md](../exchange-parity.md) "Sections" (Margin, phase 3), "Trading bots" (Funding arbitrage, phase 3), "Wallet"). Depends on F05 (account), F15 and F19 (wallets and spot pages), F21 (bots), F25 (futures: funding, mark price, margin), F26 (algo and order rules), F16 (live runs).
+Status: done (2026-12-10). Requirements: R17, R22 (see the Result).
 
 ## Goal
 
@@ -164,7 +164,7 @@ Read on the [Funding Rate Arbitrage Bot FAQ](https://www.binance.com/en/support/
 
 ## Result
 
-Not finished. Phase C (web) is built and its gates are green, but F28 stays open until the margin valuation gap is fixed in the backend (see Progress).
+Done (2026-12-10). The margin valuation gap is fixed: `MarginService` watches the USDT pair of every asset an account holds or owes (`PriceWatch` on `PaperBook.watch`, `unwatch` at a 0 balance, restored at start, synced at each command, tick and placement). Before borrow, repay or transfer, a missing price gets one `wait_for_fresh_book`; still missing, the command is refused with `margin_price_unavailable`. The tick skips unpriced accounts quietly. Tests: `backend/tests/application/test_f28_price_watch.py` (5). The e2e spec now runs transfer, borrow, margin buy, a refused repay-all right after the buy, a margin sell of the BTC, then repay all (9 passed).
 
 **How to test**
 
@@ -183,4 +183,5 @@ Not finished. Phase C (web) is built and its gates are green, but F28 stays open
 - Cross only live; isolated pairs are in backtests and the web shows them, but live isolated margin is not built.
 - No reverse carry: the Funding Arbitrage form and backend start only Positive Carry.
 - No margin-long variant: it is not built, so the form does not offer it.
-- Margin valuation gap (blocks F28 done): after a margin buy, the account holds BTC; `value_price` returns None until a BTCUSDT trade is streamed, so borrow, repay and transfer fail with `No price for BTC`, and the margin tick logs the same error every 5 s. The e2e orders repay before the buy to avoid it. Fix: price a held asset from the market (ticker or last trade) and have the tick skip unpriced accounts (`_priced`).
+- Margin valuation gap (fixed 2026-12-10, see Result): a margin buy of BTC left the account holding BTC with no streamed price, so repay, borrow and transfer failed with `No price for BTC`, and the tick logged it every 5 s. Fixed in the backend, below.
+- 2026-12-10: margin valuation gap fixed (see Result). Gates: ruff clean, F28 and margin 252 passed, application groups 1 to 6 passed, adapters 519 passed (2 skipped), pyright 0 errors, `npx playwright test e2e/f28-margin.spec.ts` 9 passed.

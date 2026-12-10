@@ -171,6 +171,7 @@ class MarginOrders:
             return await live.place_for(self.attach(), req)
         finally:
             await live.unwatch(req.symbol)
+            await self._service.sync_watches()
 
     async def cancel(self, order_id: int) -> Order:
         return await self._live().cancel_for(self.attach(), order_id)

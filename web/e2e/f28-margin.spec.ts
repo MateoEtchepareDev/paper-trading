@@ -64,16 +64,6 @@ test("a borrow shows the margin level equal to the API's", async ({ page, reques
   await expect(page.getByTestId("margin-level")).toContainText(level);
 });
 
-test("repay all clears the borrowed USDT before the buy, so the buy borrows only the shortfall", async ({ page, request }) => {
-  test.setTimeout(120_000);
-  await openMargin(page);
-  const repay = page.getByRole("form", { name: "Repay" });
-  await repay.getByRole("button", { name: "Repay all" }).click();
-  await repay.getByRole("button", { name: "Repay USDT" }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Repay done." })).toBeVisible();
-  await expect.poll(async () => (await marginView(request)).loans?.USDT?.principal ?? "0").toBe("0");
-});
-
 test("a margin market buy auto-borrows the shortfall and the order is in the history", async ({ page, request }) => {
   test.setTimeout(120_000);
   await openMargin(page);
@@ -88,6 +78,40 @@ test("a margin market buy auto-borrows the shortfall and the order is in the his
     .toBe(true);
   const after = (await marginView(request)).loans?.USDT?.principal ?? "0";
   expect(Number(after)).toBeGreaterThan(Number(before));
+});
+
+test("repay all right after the buy is refused: the bought BTC is not USDT", async ({ page }) => {
+  test.setTimeout(120_000);
+  await openMargin(page);
+  const repay = page.getByRole("form", { name: "Repay" });
+  await repay.getByRole("button", { name: "Repay all" }).click();
+  await repay.getByRole("button", { name: "Repay USDT" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Something went wrong." })).toBeVisible();
+  await expect(page.getByRole("alert")).toContainText("transfer the asset into the margin account first");
+});
+
+test("a margin market sell of the bought BTC puts the USDT back in the margin account", async ({ page, request }) => {
+  test.setTimeout(120_000);
+  await openMargin(page);
+  const order = page.getByRole("form", { name: "Margin order" });
+  await order.getByRole("combobox", { name: /side/i }).selectOption("SELL");
+  await order.getByRole("combobox", { name: /type/i }).selectOption("MARKET");
+  await order.getByRole("textbox", { name: /quantity/i }).fill("0.024");
+  await order.getByRole("button", { name: "Place Sell BTCUSDT (margin)" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Margin order placed." })).toBeVisible();
+  await expect
+    .poll(async () => (await marginOrders(request, "history")).some((o) => o.side === "SELL" && o.type === "MARKET"))
+    .toBe(true);
+});
+
+test("repay all after the buy clears the borrowed USDT while the bought BTC is still priced", async ({ page, request }) => {
+  test.setTimeout(120_000);
+  await openMargin(page);
+  const repay = page.getByRole("form", { name: "Repay" });
+  await repay.getByRole("button", { name: "Repay all" }).click();
+  await repay.getByRole("button", { name: "Repay USDT" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Repay done." })).toBeVisible();
+  await expect.poll(async () => (await marginView(request)).loans?.USDT?.principal ?? "0").toBe("0");
 });
 
 test("the funding arbitrage backtest shows the API's numbers", async ({ page, request }) => {

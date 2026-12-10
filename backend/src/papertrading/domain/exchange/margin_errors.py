@@ -12,6 +12,7 @@ class MarginErrorCode(StrEnum):
     COLLATERAL_INSUFFICIENT = "margin_collateral_insufficient"
     NOT_BORROWED = "margin_not_borrowed"
     PRICE_MISSING = "margin_price_missing"
+    PRICE_UNAVAILABLE = "margin_price_unavailable"
     LIVE_UNAVAILABLE = "margin_live_unavailable"
     NOT_CROSS = "margin_not_cross"
 
