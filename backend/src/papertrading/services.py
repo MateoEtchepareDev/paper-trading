@@ -20,6 +20,7 @@ from papertrading.application.get_guide import GetGuide
 from papertrading.application.guard import GuardService
 from papertrading.application.jobs import JobRunner
 from papertrading.application.live_control import LiveControl
+from papertrading.application.margin import MarginService
 from papertrading.application.market_data import MarketDataService
 from papertrading.application.model_settings import ModelSettingsService
 from papertrading.application.paper_book import PaperBook
@@ -84,3 +85,4 @@ class Services:
     brackets: BracketService | None = None
     algos: AlgoService | None = None
     replay: ReplayService | None = None
+    margin: MarginService | None = None

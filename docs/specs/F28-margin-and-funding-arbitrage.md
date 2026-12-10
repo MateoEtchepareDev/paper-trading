@@ -151,3 +151,5 @@ Read on the [Funding Rate Arbitrage Bot FAQ](https://www.binance.com/en/support/
 ## Progress
 
 - Spec written (2026-12-10). Binance rules read from the four pages above; the hourly rate, the isolated margin-call ratios, the early-termination levels and the bot's fee and range values are marked "to confirm".
+- 2026-12-10: phase A live side done: periodic margin tick (5 s) journals hourly interest only when an hour is charged, liquidates and emits a risk_stop feed event on margin call or liquidation; restart test shows no double charge.
+- 2026-12-10: backtest side partly done: candle_step (interest to the candle time, liquidation on the candle low) is tested by hand; margin orders through the candle matcher and engine are not built yet, so phase A is not committed as finished.

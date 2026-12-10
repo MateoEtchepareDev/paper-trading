@@ -15,6 +15,7 @@ from mcp.types import CallToolResult
 from papertrading.adapters.inbound.mcp.agent_tools import AgentTools, BriefingTools
 from papertrading.adapters.inbound.mcp.event_tools import EventTools
 from papertrading.adapters.inbound.mcp.live_tools import LiveTools
+from papertrading.adapters.inbound.mcp.margin_tools import MarginTools
 from papertrading.adapters.inbound.mcp.replay_tools import ReplayTools
 from papertrading.adapters.inbound.mcp.server import build_mcp_server
 from papertrading.adapters.inbound.mcp.tools import BacktestTools, PositionSource
@@ -25,6 +26,7 @@ from papertrading.adapters.outbound.storage.database import Database
 from papertrading.adapters.outbound.storage.event_store import SqliteFeedStore
 from papertrading.adapters.outbound.storage.guard_store import SqliteGuardStore
 from papertrading.adapters.outbound.storage.live_store import SqliteLiveStore
+from papertrading.adapters.outbound.storage.margin_journal import SqliteMarginJournal
 from papertrading.adapters.outbound.storage.run_store import SqliteRunStore
 from papertrading.adapters.outbound.storage.strategy_store import SqliteStrategyStore
 from papertrading.application.agents import AgentService
@@ -35,6 +37,7 @@ from papertrading.application.get_guide import GetGuide
 from papertrading.application.guard import GuardService
 from papertrading.application.jobs import JobRunner
 from papertrading.application.live_control import LiveControl
+from papertrading.application.margin import MarginService
 from papertrading.application.paper_book import PaperBook
 from papertrading.application.replay import ReplayService
 from papertrading.application.run_backtest import RunBacktest
@@ -42,6 +45,7 @@ from papertrading.application.runs import RunRegistry
 from papertrading.application.strategies import StrategyService, ValidateStrategy
 from papertrading.application.trading import PlaceArgs, Trading
 from papertrading.application.wallets import WalletService
+from papertrading.domain.exchange.margin_rules import default_margin_rules
 from papertrading.domain.models import OrderType, Side, TimeInForce
 
 NEW_TOOLS = {
@@ -53,6 +57,18 @@ NEW_TOOLS = {
     "get_wallet",
     "transfer",
 }
+
+
+def margin_service(db: Database, book: PaperBook) -> MarginService:
+    """A margin service on the test book, only for the tool list (no command runs here)."""
+    return MarginService(
+        SqliteMarginJournal(db),
+        book,
+        db.transaction,
+        default_margin_rules,
+        lambda asset: None,
+        lambda: 1000,
+    )
 
 
 def text_of(result: CallToolResult) -> str:
@@ -132,6 +148,7 @@ def paper_server(tmp_path: Path) -> tuple[FastMCP, PaperBook]:
         BriefingTools(BriefingService(core, WalletService(book), clock), agents),
         AgentTools(agents),
         replay=ReplayTools(cast(ReplayService, None)),
+        margin=MarginTools(margin_service(db, book)),
     )
     return server, book
 
@@ -141,8 +158,8 @@ async def test_twenty_nine_tools_and_no_top_up_or_reset(tmp_path: Path) -> None:
     async with create_connected_server_and_client_session(server) as client:
         names = {tool.name for tool in (await client.list_tools()).tools}
     # F24 adds 2; F25 adds 2; F26 A1 adds lists; F26 A2 adds set_position_tpsl; F26 B1 adds 2;
-    # F27 adds 8 replay tools
-    assert len(names) == 42
+    # F27 adds 8 replay tools; F28 adds 4 margin tools
+    assert len(names) == 46
     assert names >= NEW_TOOLS | {"get_briefing", "start_agent", "log_decision"}
     assert {"start_live", "get_live", "stop_live"} <= names
     assert not {n for n in names if "top_up" in n or "reset" in n}

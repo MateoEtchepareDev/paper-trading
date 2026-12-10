@@ -26,6 +26,7 @@ from papertrading.adapters.inbound.rest.routes import (
     futures,
     guide,
     live,
+    margin,
     markets,
     orders,
     replay,
@@ -100,6 +101,7 @@ def install_api(app: FastAPI, services: Services) -> None:
         futures,
         algos,
         replay,
+        margin,
     ):
         app.include_router(module.router, prefix=API_PREFIX)
 

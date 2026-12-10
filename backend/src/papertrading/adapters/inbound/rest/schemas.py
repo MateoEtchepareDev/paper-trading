@@ -634,3 +634,18 @@ class SymbolOut(BaseModel):
 class AddSymbolIn(Body):
     symbol: str
     asset_class: str
+
+
+class MarginIn(Body):
+    """A margin command. mode is CROSS or ISOLATED; symbol is the USDT pair when ISOLATED.
+    leverage is optional: omitted, the account keeps the leverage it was opened with (else 3)."""
+
+    asset: str
+    amount: str
+    mode: str = "CROSS"
+    symbol: str | None = None
+    leverage: int | None = None
+
+
+class MarginTransferIn(MarginIn):
+    to_margin: bool

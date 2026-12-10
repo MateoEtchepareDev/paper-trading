@@ -1,6 +1,8 @@
 """Wiring: builds the services from settings, mounts the REST API and /mcp behind the host and
 origin guard, and logs the admin link at startup."""
 
+import asyncio
+import contextlib
 import logging
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
@@ -17,6 +19,7 @@ from papertrading.adapters.inbound.mcp.agent_tools import AgentTools, BriefingTo
 from papertrading.adapters.inbound.mcp.bot_tools import BotTools
 from papertrading.adapters.inbound.mcp.event_tools import EventTools
 from papertrading.adapters.inbound.mcp.live_tools import LiveTools
+from papertrading.adapters.inbound.mcp.margin_tools import MarginTools
 from papertrading.adapters.inbound.mcp.replay_tools import ReplayTools
 from papertrading.adapters.inbound.mcp.server import build_mcp_server
 from papertrading.adapters.inbound.mcp.sweep_tools import SweepTools
@@ -58,6 +61,8 @@ from papertrading.adapters.outbound.storage.fetched_ranges import SqliteFetchedR
 from papertrading.adapters.outbound.storage.futures_journal import SqliteFuturesJournal
 from papertrading.adapters.outbound.storage.guard_store import SqliteGuardStore
 from papertrading.adapters.outbound.storage.live_store import SqliteLiveStore
+from papertrading.adapters.outbound.storage.margin_journal import SqliteMarginJournal
+from papertrading.adapters.outbound.storage.margin_rules_file import load_margin_rules_file
 from papertrading.adapters.outbound.storage.replay_store import SqliteReplayStore
 from papertrading.adapters.outbound.storage.run_store import SqliteRunStore
 from papertrading.adapters.outbound.storage.secrets_store import SecretsStore
@@ -83,6 +88,7 @@ from papertrading.application.get_guide import GetGuide
 from papertrading.application.guard import GuardService
 from papertrading.application.jobs import JobRunner
 from papertrading.application.live_control import LiveControl
+from papertrading.application.margin import MarginService
 from papertrading.application.market_data import MarketDataService
 from papertrading.application.model_settings import ModelSettings, ModelSettingsService
 from papertrading.application.paper_book import Catalog, PaperBook
@@ -217,6 +223,15 @@ def build_services(settings: Settings) -> Services:
     )
     agents.attach_futures(futures_live)
     live.attach_futures(futures_live)
+    margin = MarginService(
+        SqliteMarginJournal(db),
+        paper,
+        db.transaction,
+        lambda: load_margin_rules_file(settings.data_dir),
+        trading.value_price,
+        clock,
+        feed.record,
+    )
     algos = AlgoService(
         SqliteAlgoStore(db),
         Venues(
@@ -267,7 +282,30 @@ def build_services(settings: Settings) -> Services:
         replay=ReplayService(SqliteReplayStore(db), market, registry, clock),
         futures=futures_live,
         algos=algos,
+        margin=margin,
     )
+
+
+async def _start_margin(margin: MarginService) -> None:
+    """Rebuild the margin accounts from their journal. A failure is logged: the app starts without
+    them, and the margin tools report the error."""
+    try:
+        await margin.start()
+    except Exception:
+        logger.exception("margin accounts did not start")
+
+
+MARGIN_TICK_S = 5.0
+
+
+async def _margin_ticker(margin: MarginService) -> None:
+    """Check the margin accounts every few seconds: hourly interest, liquidation, margin call."""
+    while True:
+        try:
+            await margin.tick()
+        except Exception:
+            logger.exception("margin tick failed")
+        await asyncio.sleep(MARGIN_TICK_S)
 
 
 async def _start_futures(futures: FuturesLive) -> None:
@@ -370,6 +408,12 @@ def build_trading_tools(services: Services) -> TradingTools | None:
     return TradingTools(services.trading, services.wallets, services.futures, services.algos)
 
 
+def build_margin_tools(services: Services) -> MarginTools | None:
+    if services.margin is None:
+        return None
+    return MarginTools(services.margin)
+
+
 def build_live_tools(services: Services) -> LiveTools | None:
     if services.live is None:
         return None
@@ -441,6 +485,7 @@ def create_app(services: Services | None = None, web_dist: Path | None = None) -
         build_bot_tools(deps),
         build_sweep_tools(deps),
         build_replay_tools(deps),
+        build_margin_tools(deps),
     )
     mcp_app = mcp_server.streamable_http_app()
 
@@ -451,6 +496,10 @@ def create_app(services: Services | None = None, web_dist: Path | None = None) -
             await deps.sweeps.recover()
         if deps.paper is not None:
             await deps.paper.resume_if_open()
+        margin_ticker: asyncio.Task[None] | None = None
+        if deps.margin is not None:
+            await _start_margin(deps.margin)
+            margin_ticker = asyncio.create_task(_margin_ticker(deps.margin))
         if deps.futures is not None:
             # Futures first: a futures session reattaches to its futures account, which the
             # futures service replays from its journal.
@@ -476,6 +525,10 @@ def create_app(services: Services | None = None, web_dist: Path | None = None) -
             logger.info("Open the app: %s", deps.open_url)
         async with mcp_server.session_manager.run():
             yield
+        if margin_ticker is not None:
+            margin_ticker.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await margin_ticker
         if deps.briefing is not None:
             await deps.briefing.close()
         for close in deps.exchange_closers:
