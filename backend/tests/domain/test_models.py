@@ -566,6 +566,8 @@ def test_enums_use_binance_values() -> None:
         "STOP_LOSS_LIMIT",
         "TAKE_PROFIT",
         "TAKE_PROFIT_LIMIT",
+        "STOP_MARKET",
+        "TAKE_PROFIT_MARKET",
     ]
     assert OrderStatus.PARTIALLY_FILLED == "PARTIALLY_FILLED"
     assert OrderSource.MANUAL == "manual"

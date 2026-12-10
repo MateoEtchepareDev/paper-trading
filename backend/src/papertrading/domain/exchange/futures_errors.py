@@ -12,6 +12,7 @@ class FuturesErrorCode(StrEnum):
     REDUCE_ONLY_NO_POSITION = "reduce_only_no_position"
     REDUCE_ONLY_GROWS = "reduce_only_grows_position"
     MODE_CHANGE_REFUSED = "mode_change_refused"
+    CLOSE_POSITION = "close_position_invalid"
 
 
 def futures_error(

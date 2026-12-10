@@ -4,6 +4,7 @@ from papertrading.domain.errors import (
     ErrorCode,
     filter_error,
     fmt_decimal,
+    not_required_error,
     order_type_not_allowed_error,
     shape_error,
     symbol_not_trading_error,
@@ -15,7 +16,14 @@ from papertrading.domain.exchange.symbols import (
     PriceFilter,
     SymbolInfo,
 )
-from papertrading.domain.models import LIMIT_TYPES, OrderRequest, OrderType, Side
+from papertrading.domain.models import (
+    FUTURES_ONLY_TYPES,
+    LIMIT_TYPES,
+    OrderRequest,
+    OrderType,
+    Side,
+    TimeInForce,
+)
 
 _ZERO = Decimal("0")
 _HUNDRED = Decimal("100")
@@ -37,6 +45,18 @@ def validate_order(req: OrderRequest, info: SymbolInfo, ref_price: Decimal) -> N
         _check_quantity(req.quantity, info, req.type)
     if info.notional is not None:
         _check_notional(req, info, info.notional, ref_price)
+
+
+def check_spot_request(req: OrderRequest) -> None:
+    """Refuses what Binance spot does not have: GTD, and the futures-only stop-market types."""
+    if req.time_in_force is TimeInForce.GTD:
+        raise shape_error("timeInForce", "spot has no GTD; use GTC, IOC or FOK")
+    if req.type in FUTURES_ONLY_TYPES:
+        raise order_type_not_allowed_error(req.type, req.symbol, "spot order types")
+    if req.attached_take_profit is not None or req.attached_stop_loss is not None:
+        raise not_required_error(
+            "takeProfit", "attached take profit and stop loss are futures only"
+        )
 
 
 def would_take(req: OrderRequest, best_bid: Decimal, best_ask: Decimal) -> bool:

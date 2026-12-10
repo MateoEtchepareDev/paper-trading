@@ -62,9 +62,11 @@ class PaperBook:
         initial_balances: Mapping[str, Decimal],
         settings: BookSettings | None = None,
         on_stream: Callable[[StreamStatus], None] | None = None,
+        bnb_price: Callable[[], Awaitable[Decimal | None]] | None = None,
     ) -> None:
         self._store = store
         self._on_stream = on_stream
+        self._bnb_price = bnb_price
         self._pending_feed: list[FeedDraft] = []
         self._persisted_status: dict[int, OrderStatus] = {}
         self._stream_factory = stream_factory
@@ -213,6 +215,7 @@ class PaperBook:
             self._clock,
             on_change=self.persist,
             on_stream=self._on_stream,
+            bnb_price=self._bnb_price,
         )
         state = self._store.load()
         self._started = True

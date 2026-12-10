@@ -14,13 +14,16 @@ from papertrading.adapters.inbound.rest.schemas import (
     CancelOut,
     FillOut,
     FuturesPositionOut,
+    LegIn,
+    OrderListIn,
     OrderOut,
     PlaceOrderIn,
     PositionOut,
+    PositionStopsIn,
 )
 from papertrading.application import futures_requests as futures
 from papertrading.application.parsing import parse_member, parse_optional
-from papertrading.application.trading import PlaceArgs
+from papertrading.application.trading import LegArgs, ListArgs, PlaceArgs
 from papertrading.domain.errors import fmt_decimal, shape_error
 from papertrading.domain.exchange.futures_account import PositionView
 from papertrading.domain.models import (
@@ -53,8 +56,17 @@ def _args(body: PlaceOrderIn) -> PlaceArgs:
     )
 
 
+def _leg(body: LegIn, name: str) -> LegArgs:
+    return LegArgs(
+        type=parse_member(OrderType, f"{name}.type", body.type),
+        quantity=parse_decimal(f"{name}.quantity", body.quantity),
+        price=parse_decimal(f"{name}.price", body.price),
+        stop=parse_decimal(f"{name}.stop", body.stop),
+    )
+
+
 def _futures_request(body: PlaceOrderIn) -> OrderRequest:
-    refused = (body.quote, body.percent, body.take_profit, body.trailing_bips)
+    refused = (body.quote, body.percent, body.trailing_bips)
     if any(value is not None for value in refused):
         raise shape_error("quote", "futures orders take quantity, price and stop")
     return futures.build_request(
@@ -67,6 +79,11 @@ def _futures_request(body: PlaceOrderIn) -> OrderRequest:
         body.tif,
         body.reduce_only,
         body.position_side,
+        close_position=body.close_position,
+        good_till_date=body.good_till_date,
+        take_profit=parse_decimal("takeProfit", body.take_profit),
+        stop_loss=parse_decimal("stopLoss", body.stop_loss),
+        callback_rate=parse_decimal("callbackRate", body.callback_rate),
     )
 
 
@@ -82,6 +99,40 @@ async def place_order(api: ApiDep, body: PlaceOrderIn) -> list[OrderOut]:
         return [order_out(order, None)]
     trading, _ = paper_trading(api)
     orders = await trading.place(_args(body))
+    return [order_out(o, trading.lock_of(o.order_id)) for o in orders]
+
+
+@router.post(
+    "/positions/stops",
+    response_model=list[OrderOut],
+    summary="Attach a take profit and a stop loss to a live futures position",
+)
+async def position_stops(api: ApiDep, body: PositionStopsIn) -> list[OrderOut]:
+    orders = futures.set_position_stops(
+        _futures(api),
+        body.symbol,
+        body.position_side,
+        parse_decimal("takeProfit", body.take_profit),
+        parse_decimal("stopLoss", body.stop_loss),
+    )
+    return [order_out(o, None) for o in orders]
+
+
+@router.post(
+    "/orders/lists", response_model=list[OrderOut], summary="Place a spot OTO or OTOCO list"
+)
+async def place_list(api: ApiDep, body: OrderListIn) -> list[OrderOut]:
+    trading, _ = paper_trading(api)
+    args = ListArgs(
+        symbol=body.symbol.upper(),
+        side=parse_member(Side, "side", body.side),
+        list_type=body.list_type.upper(),
+        working=_leg(body.working, "working"),
+        pending=tuple(_leg(leg, "pending") for leg in body.pending),
+        tif=parse_optional(TimeInForce, "tif", body.tif),
+        source=OrderSource.MANUAL,
+    )
+    orders = await trading.place_list(args)
     return [order_out(o, trading.lock_of(o.order_id)) for o in orders]
 
 

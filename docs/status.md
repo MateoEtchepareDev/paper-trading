@@ -36,7 +36,7 @@ Updated by the lead at the end of each loop (see [development.md](development.md
 | F23 | Bar magnifier | R3 | **done** | [F23](specs/F23-bar-magnifier.md) | 2026-12-08 |
 | F24 | Traditional markets (yfinance) | R1 | **done** | [F24](specs/F24-traditional-markets.md) | 2026-12-08 |
 | F25 | USDⓈ-M futures | R21 | done | [F25](specs/F25-usdm-futures.md) | |
-| F26 | OTO, OTOCO, take-profit orders, Futures Grid, TWAP, VP | R17, R22 | todo | | |
+| F26 | OTO, OTOCO, take-profit orders, Futures Grid, TWAP, VP | R17, R22 | in progress (phase A done; phase B) | [F26](specs/F26-orders-and-bots-phase2.md) | |
 | F27 | Bar replay | R14 | todo | | |
 | F28 | Margin and funding arbitrage | R17, R22 | todo | | |
 | F29 | Docker packaging, README and clean-install test | R12 | todo | | |
@@ -81,7 +81,7 @@ Each entry: date, how to test it, how it was tested, known limits.
 - **F36 n8n:** blocked until Docker Desktop starts (the user is fixing it).
   - Then check that `docker ps -a --filter name=pt-n8n` and `docker volume ls --filter name=pt-n8n` are empty (remove only those exact names), and run `uv run pytest -m n8n -q -s backend/tests/n8n`.
   - The 405 fix for GET and DELETE `/mcp` is untested end to end. See the F36 Progress section.
-- **Now:** F26 (OTO, OTOCO, take-profit orders, Futures Grid, TWAP, VP): write its spec next. F25 is done.
-- **GitHub:** the user asked to upload to a private repo under MateoEtchepareDev. The deny rules were removed; waiting for the user to `gh auth login` as that account.
+- **Now:** F26, phase A (OTO, OTOCO, futures TP orders, attached TP/SL, GTD). Then B (TWAP, VP, Futures Grid), then C (web).
+- **GitHub:** private repo github.com/MateoEtchepareDev/paper-trading (`origin`), pushed 2026-12-10. The user asked Claude to run all GitHub commands; push `main` after each feature commit. `gh` is logged in as MateoEtchepareDev (the active account).
 - Test policy: builders run only their feature's e2e; the lead runs the full e2e once at feature close, alone (memory).
 - Then F23 to F29, then the whole-project test.

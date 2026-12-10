@@ -6,6 +6,7 @@ import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import replace
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -145,6 +146,7 @@ def build_services(settings: Settings) -> Services:
         clock,
         settings.initial_balances,
         on_stream=_stream_recorder(feed),
+        bnb_price=_bnb_price(ticker),
     )
     fees = FeeSettings(settings_store, paper)
     sender = WebhookSender(HttpxNotifier(), feed, feed_store, clock)
@@ -282,6 +284,15 @@ def _stream_recorder(feed: EventFeed) -> Callable[[StreamStatus], None]:
         feed.record([stream_draft(status.symbol, stale, status.time)])
 
     return record
+
+
+def _bnb_price(ticker: TickerSource) -> Callable[[], Awaitable[Decimal | None]]:
+    """The latest BNBUSDT price from the ticker port, for the BNB fee of USDT-quoted symbols."""
+
+    async def price() -> Decimal | None:
+        return (await ticker.fetch_ticker("BNBUSDT")).last
+
+    return price
 
 
 def _exchange(

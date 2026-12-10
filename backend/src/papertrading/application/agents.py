@@ -689,6 +689,13 @@ class AgentService:
         run = self._live_run(agent_id)
         return await run.place_oco(above, below, self._clock())
 
+    async def place_list(
+        self, agent_id: str, working: OrderRequest, pending: Sequence[OrderRequest]
+    ) -> tuple[Order, ...]:
+        await self._ready()
+        run = self._live_run(agent_id)
+        return await run.place_list(working, pending, self._clock())
+
     async def cancel(self, agent_id: str, order_id: int) -> tuple[Order, dict[str, Decimal]]:
         """Cancel one order. Returns it with the funds it released to the session's wallet."""
         await self._ready()

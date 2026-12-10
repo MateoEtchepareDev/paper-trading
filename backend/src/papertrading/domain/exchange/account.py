@@ -1,8 +1,9 @@
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from decimal import Decimal
 
 from papertrading.domain.errors import (
+    DomainError,
     duplicate_client_order_id_error,
     fmt_decimal,
     locked_insufficient_error,
@@ -13,11 +14,13 @@ from papertrading.domain.errors import (
     too_many_orders_error,
     unknown_symbol_error,
 )
+from papertrading.domain.exchange import order_lists
 from papertrading.domain.exchange.events import Event, EventType
-from papertrading.domain.exchange.fees import BNB, FeeSchedule, commission
+from papertrading.domain.exchange.fees import BNB, BNB_PRICE_QUOTE, FeeSchedule, commission
 from papertrading.domain.exchange.rules import (
     MAX_NUM_ALGO_ORDERS,
     MAX_NUM_ORDERS,
+    check_spot_request,
     qty_for_quote,
     validate_order,
 )
@@ -117,6 +120,15 @@ def _check_oco_pair(above: OrderRequest, below: OrderRequest) -> None:
         raise shape_error("type", f"{hint}; got {above.type} above and {below.type} below")
 
 
+def _pending_need(order: Order, info: SymbolInfo, ref_price: Decimal) -> tuple[str, Decimal]:
+    """The asset and amount a pending order of a list locks when it is placed."""
+    if order.side is Side.SELL:
+        return info.base_asset, order.orig_qty
+    if order.type in LIMIT_TYPES and order.price is not None:
+        return info.quote_asset, order.price * order.orig_qty
+    return info.quote_asset, ref_price * order.orig_qty * _STOP_BUFFER
+
+
 def _market_step(info: SymbolInfo) -> Decimal:
     market = info.market_lot_size
     if market is not None and market.step_size > _ZERO:
@@ -191,11 +203,14 @@ class Account:
             {} if isinstance(fees, FeeSchedule) else dict(fees)
         )
         self._owner_id = owner_id
+        self._bnb_price: Decimal | None = None
         self._orders: dict[int, Order] = {}
         self._open: dict[int, Order] = {}
         self._order_locks: dict[int, tuple[str, Decimal]] = {}
         self._list_locks: dict[int, tuple[str, Decimal]] = {}
         self._leg_allot: dict[int, Decimal] = {}
+        self._waiting: dict[int, Order] = {}
+        self._activated: list[Order] = []
         self._fills: list[Fill] = []
         self._events: list[Event] = []
         self._next_order_id = 1
@@ -231,6 +246,8 @@ class Account:
         self._order_locks = dict(state.order_locks)
         self._list_locks = dict(state.list_locks)
         self._leg_allot = dict(state.leg_allot)
+        self._waiting = {o.order_id: o for o in state.orders if o.status is OrderStatus.PENDING_NEW}
+        self._activated = []
         self._fills = list(state.fills)
         self._events = []
         self._next_order_id = state.next_order_id
@@ -239,7 +256,7 @@ class Account:
         self._version += 1
 
     def _check_open_limits(self, symbol: str, reqs: list[OrderRequest]) -> None:
-        open_here = [o for o in self._open.values() if o.symbol == symbol]
+        open_here = [o for o in self._counted() if o.symbol == symbol]
         if len(open_here) + len(reqs) > MAX_NUM_ORDERS:
             raise too_many_orders_error(symbol, MAX_NUM_ORDERS)
         algo_open = sum(1 for o in open_here if _is_algo(o.type, o.trailing_delta))
@@ -247,7 +264,12 @@ class Account:
         if algo_open + algo_new > MAX_NUM_ALGO_ORDERS:
             raise too_many_algo_orders_error(symbol, MAX_NUM_ALGO_ORDERS)
 
+    def _counted(self) -> list[Order]:
+        """The orders that count toward the limits: open ones and the pending legs of lists."""
+        return [*self._open.values(), *self._waiting.values()]
+
     def place(self, req: OrderRequest, ref_price: Decimal, now: int) -> Order:
+        check_spot_request(req)
         info = self._symbol_info(req.symbol)
         validate_order(req, info, ref_price)
         self._check_open_limits(req.symbol, [req])
@@ -268,6 +290,8 @@ class Account:
     def place_oco(
         self, above: OrderRequest, below: OrderRequest, ref_price: Decimal, now: int
     ) -> tuple[Order, Order]:
+        check_spot_request(above)
+        check_spot_request(below)
         info = self._symbol_info(above.symbol)
         if below.symbol != above.symbol or below.side is not above.side:
             raise shape_error("symbol", "OCO legs need the same symbol and side")
@@ -301,6 +325,116 @@ class Account:
         self._emit_balances({asset}, now)
         return upper, lower
 
+    def place_list(
+        self,
+        working: OrderRequest,
+        pending: Sequence[OrderRequest],
+        ref_price: Decimal,
+        now: int,
+    ) -> tuple[Order, ...]:
+        """An OTO (one pending order) or an OTOCO (a pending OCO pair). Only the working order
+        locks funds now; the pending legs wait until it is fully filled, then they are placed."""
+        check_spot_request(working)
+        for leg in pending:
+            check_spot_request(leg)
+        info = self._symbol_info(working.symbol)
+        order_lists.check_shape(working, pending)
+        if not info.oto_allowed:
+            raise shape_error("type", f"{info.symbol} does not accept OTO orders")
+        if len(pending) == 2 and not info.oco_allowed:
+            raise shape_error("type", f"{info.symbol} does not accept OCO orders")
+        reqs = [working, *pending]
+        for req in reqs:
+            validate_order(req, info, ref_price)
+        self._check_open_limits(working.symbol, reqs)
+        first_id = self._next_order_id
+        cids = [self._client_id(r.client_order_id, first_id + i) for i, r in enumerate(reqs)]
+        self._check_duplicates(cids)
+        asset, need_work = _lock_for(working, info, ref_price)
+        list_id = self._next_list_id
+        head = _new_order(
+            working, first_id, cids[0], _orig_qty(working, info, ref_price), now, list_id
+        )
+        legs = [
+            _new_order(
+                r, first_id + i + 1, cids[i + 1], _orig_qty(r, info, ref_price), now, list_id
+            )
+            for i, r in enumerate(pending)
+        ]
+        for leg in legs:
+            leg.status = OrderStatus.PENDING_NEW
+        needs = [_pending_need(leg, info, ref_price) for leg in legs]
+        order_lists.check_funding(
+            working, needs, info.base_asset, info.quote_asset, self._fee_rate(working.symbol)
+        )
+        self._wallet.lock(asset, need_work)
+        self._next_order_id += len(reqs)
+        self._next_list_id += 1
+        self._store(head)
+        self._leg_allot[head.order_id] = need_work
+        self._list_locks[list_id] = (asset, need_work)
+        for leg in legs:
+            self._orders[leg.order_id] = leg
+            self._waiting[leg.order_id] = leg
+        self._emit(EventType.ORDER_NEW, head, now)
+        self._emit_balances({asset}, now)
+        return (head, *legs)
+
+    def take_activated(self) -> list[Order]:
+        """The pending legs placed since the last call, so that a matcher can start them."""
+        activated, self._activated = self._activated, []
+        return activated
+
+    def _fee_rate(self, symbol: str) -> Decimal:
+        fees = self._fees_by_symbol.get(symbol, self._default_fees)
+        return max(fees.maker, fees.taker)
+
+    def _activate(self, list_id: int, ref_price: Decimal, now: int, touched: set[str]) -> None:
+        """Place the pending legs of a list whose working order was just filled. If their funds
+        are not free, they expire at once."""
+        waiting = sorted(
+            (o for o in self._waiting.values() if o.order_list_id == list_id),
+            key=lambda o: o.order_id,
+        )
+        if not waiting:
+            return
+        info = self._symbols[waiting[0].symbol]
+        needs = [_pending_need(o, info, ref_price) for o in waiting]
+        asset = needs[0][0]
+        amount = max(need for _, need in needs)
+        for order in waiting:
+            del self._waiting[order.order_id]
+        touched.add(asset)
+        try:
+            self._wallet.lock(asset, amount)
+        except DomainError:
+            for order in waiting:
+                order.status = OrderStatus.EXPIRED
+                order.update_time = now
+                self._emit(EventType.ORDER_EXPIRED, order, now)
+            return
+        self._list_locks[list_id] = (asset, amount)
+        for order, (_, need) in zip(waiting, needs, strict=True):
+            order.status = OrderStatus.NEW
+            order.update_time = now
+            self._open[order.order_id] = order
+            self._leg_allot[order.order_id] = need
+            self._activated.append(order)
+            self._emit(EventType.ORDER_NEW, order, now)
+
+    def _drop_waiting(self, list_id: int, status: OrderStatus, now: int) -> None:
+        """Close the pending legs of a list that was never placed, as its working order is gone."""
+        if list_id == -1:
+            return
+        for order in sorted(
+            (o for o in self._waiting.values() if o.order_list_id == list_id),
+            key=lambda o: o.order_id,
+        ):
+            del self._waiting[order.order_id]
+            order.status = status
+            order.update_time = now
+            self._emit(_CLOSE_EVENTS[status], order, now)
+
     def cancel(self, order_id: int, now: int) -> Order:
         order = self._require_open(order_id)
         touched: set[str] = set()
@@ -316,6 +450,11 @@ class Account:
                 canceled.extend(self._cancel_group(self._open[open_id], now, touched))
         self._emit_balances(touched, now)
         return canceled
+
+    def set_bnb_price(self, price: Decimal | None) -> None:
+        """The latest BNBUSDT price, used for BNB fees of USDT-quoted symbols (F26). None when it
+        is not known: the fee is then paid in the received asset."""
+        self._bnb_price = price
 
     def apply_fill(
         self,
@@ -385,6 +524,8 @@ class Account:
         if done:
             self._detach(order, OrderStatus.FILLED, now, touched)
             self._emit(EventType.ORDER_FILLED, order, now)
+            if order.order_list_id != -1:
+                self._activate(order.order_list_id, price, now, touched)
         else:
             order.status = OrderStatus.PARTIALLY_FILLED
             self._emit(EventType.ORDER_PARTIALLY_FILLED, order, now)
@@ -397,6 +538,7 @@ class Account:
         order = self._require_open(order_id)
         touched: set[str] = set()
         self._finish(order, OrderStatus.EXPIRED, now, touched)
+        self._drop_waiting(order.order_list_id, OrderStatus.EXPIRED, now)
         self._emit_balances(touched, now)
         return order
 
@@ -462,7 +604,7 @@ class Account:
         return client_order_id if client_order_id is not None else f"pt-{order_id}"
 
     def _check_duplicates(self, client_ids: list[str]) -> None:
-        taken = {o.client_order_id for o in self._open.values()}
+        taken = {o.client_order_id for o in self._counted()}
         seen: set[str] = set()
         for cid in client_ids:
             if cid in taken or cid in seen:
@@ -498,6 +640,7 @@ class Account:
         legs = self._legs(order)
         for leg in legs:
             self._finish(leg, OrderStatus.CANCELED, now, touched)
+        self._drop_waiting(order.order_list_id, OrderStatus.CANCELED, now)
         return legs
 
     def _finish(self, order: Order, status: OrderStatus, now: int, touched: set[str]) -> None:
@@ -565,6 +708,8 @@ class Account:
     ) -> tuple[Decimal, str, bool]:
         fees = self._fees_by_symbol.get(order.symbol, self._default_fees)
         bnb_free = self._wallet.balance(BNB).free
+        if bnb_quote_price is None and info.quote_asset == BNB_PRICE_QUOTE:
+            bnb_quote_price = self._bnb_price
         fee, asset = commission(
             order.side, price, qty, is_maker, info, fees, bnb_free, bnb_quote_price
         )

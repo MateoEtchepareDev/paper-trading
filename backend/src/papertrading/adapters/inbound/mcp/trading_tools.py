@@ -22,7 +22,14 @@ from papertrading.adapters.inbound.mcp.tools import (
 from papertrading.application.futures_matching import FuturesLive
 from papertrading.application.parsing import parse_member, parse_optional
 from papertrading.application.ports import LedgerRow, Ticker
-from papertrading.application.trading import QUOTE_ASSETS, PlaceArgs, PositionRow, Trading
+from papertrading.application.trading import (
+    QUOTE_ASSETS,
+    LegArgs,
+    ListArgs,
+    PlaceArgs,
+    PositionRow,
+    Trading,
+)
 from papertrading.application.wallets import WalletService
 from papertrading.domain.errors import fmt_decimal, shape_error
 from papertrading.domain.exchange.wallet import WalletKind
@@ -234,6 +241,27 @@ class TradingTools:
             "it places the order, so a cold start can take a few seconds.",
         )
         server.add_tool(
+            self.set_position_tpsl,
+            name="set_position_tpsl",
+            description="Futures only: attach a take profit and a stop loss to an open live "
+            "position (take_profit and stop_loss are trigger prices; either or both). Each is a "
+            "closePosition order that closes the whole leg; when one triggers the other is "
+            "cancelled. A new call replaces the earlier pair on that leg. position_side BOTH in "
+            "one-way mode, LONG or SHORT in hedge.",
+        )
+        server.add_tool(
+            self.place_order_list,
+            name="place_order_list",
+            description="Spot OTO or OTOCO. The working order (LIMIT or LIMIT_MAKER) is placed "
+            "now; "
+            "its pending orders are placed only when it is fully filled. OTO: one pending order "
+            "(pending_type). OTOCO: a pending OCO pair (pending_above_* and pending_below_*: "
+            "above LIMIT_MAKER, TAKE_PROFIT(_LIMIT) or STOP_LOSS(_LIMIT); below STOP_LOSS(_LIMIT) "
+            "or TAKE_PROFIT(_LIMIT)). Both pending legs share pending_quantity and are on the "
+            "opposite side. Cancelling the working order cancels the list. For a plain OCO use "
+            "place_order with take_profit.",
+        )
+        server.add_tool(
             self.cancel_order,
             name="cancel_order",
             description="Cancel one order by order_id (its OCO partner too), or all=true with "
@@ -329,10 +357,14 @@ class TradingTools:
         market: str = "spot",
         reduce_only: bool = False,
         position_side: str = "BOTH",
+        stop_loss: str | None = None,
+        callback_rate: str | None = None,
+        close_position: bool = False,
+        good_till_date: int | None = None,
     ) -> CallToolResult:
         with tool_errors():
             if futures.check_market(market) == "futures":
-                if quote is not None or percent is not None or take_profit is not None:
+                if quote is not None or percent is not None or trailing_bips is not None:
                     raise shape_error("quote", "futures orders take quantity, price and stop")
                 futures.refuse_agent(agent_id)
                 request = futures.build_request(
@@ -345,9 +377,20 @@ class TradingTools:
                     tif,
                     reduce_only,
                     position_side,
+                    close_position=close_position,
+                    good_till_date=good_till_date,
+                    take_profit=_dec("take_profit", take_profit),
+                    stop_loss=_dec("stop_loss", stop_loss),
+                    callback_rate=_dec("callback_rate", callback_rate),
                 )
                 order = await futures.place_manual(futures.service(self._futures), request)
                 return _text(futures.order_text(order), order_dict(order, None))
+            if stop_loss is not None or callback_rate is not None or close_position:
+                raise shape_error(
+                    "market", "stop_loss, callback_rate and close_position are futures only"
+                )
+            if good_till_date is not None:
+                raise shape_error("good_till_date", "good_till_date is futures only")
             if reduce_only or position_side != "BOTH":
                 raise shape_error("reduce_only", "reduce_only and position_side are futures only")
             args = PlaceArgs(
@@ -366,6 +409,90 @@ class TradingTools:
                 agent_id=agent_id,
             )
             orders = await self._trading.place(args)
+        return self._order_result(orders)
+
+    @reports_failures
+    async def set_position_tpsl(
+        self,
+        symbol: str,
+        position_side: str = "BOTH",
+        take_profit: str | None = None,
+        stop_loss: str | None = None,
+    ) -> CallToolResult:
+        """Attach a take profit and a stop loss to the open live futures position (closePosition
+        orders, each cancelling the other when it triggers). Replaces the pair set before."""
+        with tool_errors():
+            orders = futures.set_position_stops(
+                futures.service(self._futures),
+                symbol,
+                position_side,
+                _dec("take_profit", take_profit),
+                _dec("stop_loss", stop_loss),
+            )
+        rows = [order_dict(o, None) for o in orders]
+        lines = [futures.order_text(o) for o in orders]
+        text = "\n".join(lines) or "no stops placed"
+        return _text(text, {"orders": rows})
+
+    @reports_failures
+    async def place_order_list(
+        self,
+        symbol: str,
+        side: str,
+        list_type: str,
+        working_quantity: str | None = None,
+        working_price: str | None = None,
+        working_type: str = "LIMIT",
+        tif: str | None = None,
+        pending_quantity: str | None = None,
+        pending_type: str | None = None,
+        pending_price: str | None = None,
+        pending_stop: str | None = None,
+        pending_above_type: str | None = None,
+        pending_above_price: str | None = None,
+        pending_above_stop: str | None = None,
+        pending_below_type: str | None = None,
+        pending_below_price: str | None = None,
+        pending_below_stop: str | None = None,
+        agent_id: str | None = None,
+    ) -> CallToolResult:
+        with tool_errors():
+            kind = list_type.upper()
+            qty = _dec("pending_quantity", pending_quantity)
+            if kind == "OTO":
+                pending = (_pending_leg("pending", pending_type, pending_price, pending_stop, qty),)
+            elif kind == "OTOCO":
+                above = _pending_leg(
+                    "pending_above",
+                    pending_above_type,
+                    pending_above_price,
+                    pending_above_stop,
+                    qty,
+                )
+                below = _pending_leg(
+                    "pending_below",
+                    pending_below_type,
+                    pending_below_price,
+                    pending_below_stop,
+                    qty,
+                )
+                pending = (above, below)
+            else:
+                raise shape_error("list_type", f"list_type is OTO or OTOCO; got {list_type!r}")
+            args = ListArgs(
+                symbol=symbol.upper(),
+                side=parse_member(Side, "side", side),
+                list_type=kind,
+                working=LegArgs(
+                    type=parse_member(OrderType, "working_type", working_type),
+                    quantity=_dec("working_quantity", working_quantity),
+                    price=_dec("working_price", working_price),
+                ),
+                pending=pending,
+                tif=parse_optional(TimeInForce, "tif", tif),
+                agent_id=agent_id,
+            )
+            orders = await self._trading.place_list(args)
         return self._order_result(orders)
 
     @reports_failures
@@ -522,6 +649,23 @@ class TradingTools:
                     " (rounded down to the step) or percent=100"
                 )
         return _text("\n".join(lines), {"orders": rows})
+
+
+def _pending_leg(
+    name: str,
+    kind: str | None,
+    price: str | None,
+    stop: str | None,
+    quantity: Decimal | None,
+) -> LegArgs:
+    if kind is None:
+        raise shape_error(f"{name}_type", f"{name} needs a type")
+    return LegArgs(
+        type=parse_member(OrderType, f"{name}_type", kind),
+        quantity=quantity,
+        price=_dec(f"{name}_price", price),
+        stop=_dec(f"{name}_stop", stop),
+    )
 
 
 def _asset_free(balances: list[Any], asset: str) -> str:

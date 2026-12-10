@@ -15,6 +15,7 @@ from papertrading.domain.errors import (
 )
 from papertrading.domain.exchange.account import Account
 from papertrading.domain.exchange.candle_matcher import CandleMatcher
+from papertrading.domain.exchange.futures import check_activation
 from papertrading.domain.exchange.futures_account import FuturesAccount, Liquidation, PositionView
 from papertrading.domain.exchange.rules import validate_order, would_take
 from papertrading.domain.exchange.symbols import SymbolInfo
@@ -45,6 +46,10 @@ _FIELDS = frozenset(
         "client_order_id",
         "reduce_only",
         "position_side",
+        "close_position",
+        "good_till_date",
+        "attached_take_profit",
+        "attached_stop_loss",
     }
 )
 _BOTH = "BOTH"
@@ -166,7 +171,26 @@ def to_request(intent: Mapping[str, object], symbol: str) -> OrderRequest:
         client_order_id=_text(intent, "client_order_id"),
         reduce_only=_flag(intent, "reduce_only"),
         position_side=_text(intent, "position_side") or _BOTH,
+        close_position=_flag(intent, "close_position"),
+        good_till_date=_int(intent, "good_till_date"),
+        attached_take_profit=_decimal(intent, "attached_take_profit"),
+        attached_stop_loss=_decimal(intent, "attached_stop_loss"),
     )
+
+
+def list_legs(
+    kind: str, body: object, symbol: str
+) -> tuple[OrderRequest, tuple[OrderRequest, ...]]:
+    """The working order and the pending legs of an OTO (`{"working", "pending"}`) or an OTOCO
+    (`{"working", "above", "below"}`) intent."""
+    legs = _mapping(body, kind)
+    names = ("pending",) if kind == "oto" else ("above", "below")
+    for name in ("working", *names):
+        if name not in legs:
+            raise shape_error(kind, f"{kind} needs a '{name}' intent")
+    working = to_request(_mapping(legs["working"], "working"), symbol)
+    pending = tuple(to_request(_mapping(legs[name], name), symbol) for name in names)
+    return working, pending
 
 
 def _flag(intent: Mapping[str, object], key: str) -> bool:
@@ -225,6 +249,8 @@ class Engine:
             small_candles,
             resolve_pair if small_candles is not None else None,
         )
+        self._bnb_closes = settings.bnb_closes or None
+        self._bnb_last: Decimal | None = None
         self.equity_curve: list[EquityPoint] = []
         self.rejected: list[ErrorInfo] = []
         self.rejected_count = 0
@@ -235,9 +261,18 @@ class Engine:
         self.max_leverage_used = _ZERO
         self.mark_missing = 0
 
+    def _set_bnb_price(self, t: int) -> None:
+        """The BNBUSDT close at candle `t`, or the last one seen, for BNB fees (F26). Before the
+        first BNBUSDT candle the price is unknown, so the fee goes in the received asset."""
+        if self._bnb_closes is None or not isinstance(self.account, Account):
+            return
+        self._bnb_last = self._bnb_closes.get(t, self._bnb_last)
+        self.account.set_bnb_price(self._bnb_last)
+
     def process(self, candle: Candle) -> PortfolioView:
         if self.futures_account is not None and self._settings.futures is not None:
             return self._process_futures(candle, self.futures_account, self._settings.futures)
+        self._set_bnb_price(candle.t)
         fills = self.matcher.on_candle(candle)
         for info in self.matcher.drain_errors():
             self._reject(info)
@@ -344,7 +379,22 @@ class Engine:
             return []
         if "oco" in intent:
             return list(self._place_oco(intent["oco"], candle))
+        for kind in ("oto", "otoco"):
+            if kind in intent:
+                return list(self._place_list(kind, intent[kind], candle))
         return [self._place(to_request(intent, self._settings.symbol), candle)]
+
+    def _place_list(self, kind: str, body: object, candle: Candle) -> tuple[Order, ...]:
+        working, pending = list_legs(kind, body, self._settings.symbol)
+        if working.symbol != self._settings.symbol or any(
+            p.symbol != self._settings.symbol for p in pending
+        ):
+            raise unknown_symbol_error(working.symbol)
+        ref = _d(candle.c)
+        if working.type is OrderType.LIMIT_MAKER:
+            validate_order(working, self._info, ref)
+            self._check_would_take(working, ref)
+        return self.account.place_list(working, pending, ref, candle.t)
 
     def _place(self, req: OrderRequest, candle: Candle) -> Order:
         if req.symbol != self._settings.symbol:
@@ -357,6 +407,12 @@ class Engine:
         if req.type is OrderType.LIMIT_MAKER:
             validate_order(req, self._info, ref)
             self._check_would_take(req, ref)
+        if (
+            self.futures_account is not None
+            and req.trailing_delta is not None
+            and req.stop_price is not None
+        ):
+            check_activation(req.side, req.stop_price, ref)
         return self.account.place(req, ref, candle.t)
 
     def _place_oco(self, legs: object, candle: Candle) -> tuple[Order, Order]:

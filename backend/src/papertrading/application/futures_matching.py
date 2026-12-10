@@ -6,7 +6,7 @@ quote cash from the futures wallet and gives the free part back when it is relea
 import asyncio
 import contextlib
 import logging
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Protocol
@@ -28,7 +28,12 @@ from papertrading.domain.exchange.brackets import BracketBook
 from papertrading.domain.exchange.events import Event
 from papertrading.domain.exchange.fees import FeeSchedule
 from papertrading.domain.exchange.funding_clock import funding_times_between
-from papertrading.domain.exchange.futures import MarginMode, PositionMode
+from papertrading.domain.exchange.futures import (
+    MarginMode,
+    PositionMode,
+    PositionSide,
+    check_activation,
+)
 from papertrading.domain.exchange.futures_account import FuturesAccount, PositionView
 from papertrading.domain.exchange.symbols import SymbolInfo
 from papertrading.domain.exchange.wallet import Wallet, Wallets
@@ -95,6 +100,14 @@ class OwnerAccount:
     ) -> tuple[Order, Order]:
         raise shape_error("type", "OCO orders are not available for futures yet (F26)")
 
+    def place_list(
+        self, working: OrderRequest, pending: Sequence[OrderRequest], ref_price: Decimal, now: int
+    ) -> tuple[Order, ...]:
+        raise shape_error("type", "OTO and OTOCO lists are not available for futures")
+
+    def take_activated(self) -> list[Order]:
+        return []
+
     def cancel(self, order_id: int, now: int) -> Order:
         return self._futures.cancel(self._owner, order_id, now)
 
@@ -123,6 +136,9 @@ class OwnerAccount:
 
     def drain_events(self) -> list[Event]:
         return []
+
+    def set_bnb_price(self, price: Decimal | None) -> None:
+        """Futures fees are never paid in BNB, so the price is not kept."""
 
 
 class FuturesMatching:
@@ -221,6 +237,20 @@ class FuturesMatching:
         """Subscribe to the symbol's book, so that market orders have a reference price."""
         await self._matching.watch(symbol)
 
+    def set_position_stops(
+        self,
+        owner: str,
+        symbol: str,
+        position_side: PositionSide,
+        take_profit: Decimal | None,
+        stop_loss: Decimal | None,
+    ) -> list[Order]:
+        """A position's take profit and stop loss (F26): closePosition orders placed now."""
+        self.attach(owner)
+        return self._futures.set_position_stops(
+            owner, symbol, position_side, take_profit, stop_loss, self._clock()
+        )
+
     async def place(self, owner: str, req: OrderRequest) -> Order:
         """Place on the book stream. Without a book or a last price yet, the symbol is watched
         and its first book awaited first (as the spot place does), so a market order is not
@@ -235,9 +265,24 @@ class FuturesMatching:
         try:
             if cold or self._matching.latest_book(req.symbol) is None:
                 await self._matching.wait_for_fresh_book(req.symbol, self._clock())
+            self._check_activation(owner, req)
             return await self._matching.place_for(key, req)
         finally:
             await self._matching.unwatch(req.symbol)
+
+    def _check_activation(self, owner: str, req: OrderRequest) -> None:
+        """A trailing stop's activation must not be crossed by the latest price (-2021): the mark
+        for a MARK stop, else the last trade."""
+        if req.trailing_delta is None or req.stop_price is None:
+            return
+        trigger = self._futures.account(owner).trigger_price_type(req.symbol)
+        latest = (
+            self._futures.mark(req.symbol)
+            if trigger == "MARK"
+            else self._matching.last_price(req.symbol)
+        )
+        if latest is not None:
+            check_activation(req.side, req.stop_price, latest)
 
     async def cancel(self, owner: str, order_id: int) -> Order:
         return await self._matching.cancel_for(self.attach(owner), order_id)

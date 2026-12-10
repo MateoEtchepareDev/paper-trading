@@ -69,11 +69,22 @@ def limit_fires(order: Order, candle: Candle) -> bool:
     return Decimal(str(candle.h)) > price
 
 
-def resolve_pair(limit: Order, smalls: Sequence[Candle], stop_price: StopPrice) -> Resolution:
+def resolve_pair(
+    limit: Order,
+    smalls: Sequence[Candle],
+    stop_price: StopPrice,
+    limit_trigger: StopPrice | None = None,
+) -> Resolution:
     """Walk the smaller candles in time order. The first one where either leg triggers decides.
-    Both in the same smaller candle is still ambiguous: the caller keeps the worse outcome."""
+    Both in the same smaller candle is still ambiguous: the caller keeps the worse outcome.
+    A leg that is a stop (an attached take profit, F26) fires on `limit_trigger`, its trigger walk;
+    a resting limit fires on its price."""
     for candle in smalls:
-        fires = limit_fires(limit, candle)
+        fires = (
+            limit_fires(limit, candle)
+            if limit_trigger is None
+            else (limit_trigger(candle) is not None)
+        )
         stop = stop_price(candle)
         if stop is not None:
             if fires:

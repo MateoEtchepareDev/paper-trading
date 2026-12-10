@@ -13,7 +13,7 @@ import contextlib
 import logging
 import time
 from collections import deque
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 
@@ -39,6 +39,7 @@ from papertrading.domain.models import Fill, Order, OrderRequest
 _TICK_S = 0.25
 _BOOK_WAIT_S = 8.0
 _BOOK_POLL_S = 0.1
+BNB_REFRESH_MS = 30_000
 logger = logging.getLogger("papertrading.live")
 
 
@@ -63,9 +64,13 @@ class LiveMatchingService:
         clock: Callable[[], int] = _wall_clock_ms,
         on_change: Callable[[], None] | None = None,
         on_stream: Callable[[StreamStatus], None] | None = None,
+        bnb_price: Callable[[], Awaitable[Decimal | None]] | None = None,
     ) -> None:
         self._stream = stream
         self._account = account
+        self._bnb_source = bnb_price
+        self._bnb_value: Decimal | None = None
+        self._bnb_at: int | None = None
         self._settings = settings or BookSettings()
         self._symbols: dict[str, SymbolInfo] = dict(symbols)
         self._matcher = BookMatcher(account, self._settings, self._symbols)
@@ -99,6 +104,7 @@ class LiveMatchingService:
         if key in self._runs:
             raise RuntimeError(f"account {key} is already attached")
         matcher = BookMatcher(account, self._settings, self._symbols)
+        account.set_bnb_price(self._bnb_value)
         self._runs[key] = _Attached(account, matcher, on_change)
 
     def detach(self, key: str) -> None:
@@ -152,6 +158,29 @@ class LiveMatchingService:
             return legs
         finally:
             await self._release_if_idle(above.symbol)
+
+    async def place_list(
+        self, working: OrderRequest, pending: Sequence[OrderRequest]
+    ) -> tuple[Order, ...]:
+        await self._ensure(working.symbol)
+        try:
+            legs = self._matcher.place_list(working, pending, self._clock())
+            self._changed()
+            return legs
+        finally:
+            await self._release_if_idle(working.symbol)
+
+    async def place_list_for(
+        self, key: str, working: OrderRequest, pending: Sequence[OrderRequest]
+    ) -> tuple[Order, ...]:
+        attached = self._runs[key]
+        await self._ensure(working.symbol)
+        try:
+            legs = attached.matcher.place_list(working, pending, self._clock())
+            self._changed()
+            return legs
+        finally:
+            await self._release_if_idle(working.symbol)
 
     async def cancel(self, order_id: int) -> Order:
         order = self._matcher.cancel(order_id, self._clock())
@@ -260,6 +289,24 @@ class LiveMatchingService:
             self._watchers.pop(symbol, None)
         await self._release_if_idle(symbol)
 
+    def set_bnb_price(self, price: Decimal | None) -> None:
+        """The BNBUSDT price the accounts use for BNB fees (F26). None: fees go in the asset."""
+        self._bnb_value = price
+        self._account.set_bnb_price(price)
+        for attached in self._runs.values():
+            attached.account.set_bnb_price(price)
+
+    async def refresh_bnb_price(self) -> None:
+        """Read BNBUSDT from the ticker port now. A failed read clears the price, so no fee is
+        taken in BNB on a stale or unknown price."""
+        try:
+            price = None if self._bnb_source is None else await self._bnb_source()
+        except Exception:
+            logger.exception("the BNBUSDT price could not be read; fees go in the received asset")
+            price = None
+        self._bnb_at = self._clock()
+        self.set_bnb_price(price)
+
     def on_mark(self, update: MarkUpdate, now: int) -> None:
         """A futures mark price (F25): every matcher sees it, and the MARK stops fire on it. The
         change callbacks run only when a stop filled, so a quiet mark stream saves nothing."""
@@ -331,6 +378,10 @@ class LiveMatchingService:
         while True:
             await asyncio.sleep(_TICK_S)
             await self.tick()
+            if self._bnb_source is not None and (
+                self._bnb_at is None or self._clock() - self._bnb_at >= BNB_REFRESH_MS
+            ):
+                await self.refresh_bnb_price()
 
     async def _ensure(self, symbol: str) -> None:
         if symbol not in self._subscribed:

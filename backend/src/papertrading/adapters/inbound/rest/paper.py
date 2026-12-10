@@ -82,6 +82,8 @@ def order_out(order: Order, lock: tuple[str, Decimal] | None) -> OrderOut:
         time=order.time,
         update_time=order.update_time,
         locked=None if lock is None else LockOut(asset=lock[0], amount=fmt_decimal(lock[1])),
+        close_position=order.close_position,
+        good_till_date=order.good_till_date,
     )
 
 

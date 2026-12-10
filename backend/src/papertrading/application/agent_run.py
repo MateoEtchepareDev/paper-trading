@@ -623,6 +623,23 @@ class AgentRun:
             finally:
                 self._busy = False
 
+    async def place_list(
+        self, working: OrderRequest, pending: Sequence[OrderRequest], now: int
+    ) -> tuple[Order, ...]:
+        if self._futures is not None:
+            raise shape_error("type", "OTO and OTOCO lists are not available for futures")
+        async with self._lock:
+            up = replace(working, source=OrderSource.AGENT, source_id=self.agent_id)
+            downs = [replace(p, source=OrderSource.AGENT, source_id=self.agent_id) for p in pending]
+            self._busy = True
+            try:
+                self._gate([up, *downs], now)
+                legs = await self._env.live.place_list_for(self.key, up, tuple(downs))
+                self._save("order")
+                return legs
+            finally:
+                self._busy = False
+
     async def cancel(self, order_id: int) -> Order:
         """Cancels are free: they do not count towards the order limits."""
         async with self._lock:

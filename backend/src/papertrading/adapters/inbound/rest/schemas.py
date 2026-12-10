@@ -402,6 +402,37 @@ class PlaceOrderIn(Body):
     market: str = "spot"  # F25: spot or futures (live USDⓈ-M)
     reduce_only: bool = False  # futures only
     position_side: str = "BOTH"  # futures only: BOTH, LONG or SHORT
+    close_position: bool = False  # F26 futures: STOP_MARKET or TAKE_PROFIT_MARKET only
+    good_till_date: int | None = None  # F26 futures: with tif GTD, ms since epoch
+    stop_loss: str | None = None  # F26 futures: an attached stop loss (take_profit is the TP)
+    callback_rate: str | None = None  # F26 futures: TRAILING_STOP_MARKET, 0.1 to 20 percent
+
+
+class PositionStopsIn(Body):
+    """F26 futures: a live position's take profit and stop loss, placed now (closePosition)."""
+
+    symbol: str
+    position_side: str = "BOTH"
+    take_profit: str | None = None
+    stop_loss: str | None = None
+
+
+class LegIn(Body):
+    type: str
+    quantity: str | None = None
+    price: str | None = None
+    stop: str | None = None
+
+
+class OrderListIn(Body):
+    """An OTO (one pending leg) or OTOCO (two: above and below) spot list (F26 A1)."""
+
+    symbol: str
+    side: str
+    list_type: str
+    working: LegIn
+    pending: list[LegIn]
+    tif: str | None = None
 
 
 class LockOut(BaseModel):
@@ -430,6 +461,8 @@ class OrderOut(BaseModel):
     time: int
     update_time: int
     locked: LockOut | None = None
+    close_position: bool = False  # F26 futures
+    good_till_date: int | None = None  # F26 futures: GTD expiry in ms
 
 
 class CancelOut(BaseModel):

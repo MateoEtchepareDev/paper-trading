@@ -7,10 +7,22 @@ from typing import Any
 
 from papertrading.application.futures_matching import FuturesLive, FuturesMatching
 from papertrading.application.parsing import parse_member, parse_optional
-from papertrading.domain.errors import DomainError, ErrorInfo, fmt_decimal, shape_error
+from papertrading.domain.errors import (
+    DomainError,
+    ErrorInfo,
+    fmt_decimal,
+    not_required_error,
+    shape_error,
+)
 from papertrading.domain.exchange.funding_clock import FUNDING_EVERY_MS
-from papertrading.domain.exchange.futures import FuturesPosition, MarginMode, PositionMode
+from papertrading.domain.exchange.futures import (
+    FuturesPosition,
+    MarginMode,
+    PositionMode,
+    PositionSide,
+)
 from papertrading.domain.models import (
+    STOP_TYPES,
     Order,
     OrderRequest,
     OrderSource,
@@ -24,7 +36,6 @@ MARKETS = ("spot", "futures")
 TRIGGERS = ("LAST", "MARK")
 _LIMIT_TYPES = frozenset({OrderType.LIMIT, OrderType.LIMIT_MAKER, OrderType.STOP_LOSS_LIMIT})
 _TIF_TYPES = frozenset({OrderType.LIMIT, OrderType.STOP_LOSS_LIMIT})
-_STOP_TYPES = frozenset({OrderType.STOP_LOSS, OrderType.STOP_LOSS_LIMIT, OrderType.TAKE_PROFIT})
 
 
 def check_market(market: str) -> str:
@@ -51,6 +62,21 @@ def _default_type(price: Decimal | None, stop: Decimal | None) -> OrderType:
     return OrderType.LIMIT if price is not None else OrderType.MARKET
 
 
+TRAILING = "TRAILING_STOP_MARKET"
+
+
+def _callback_bps(callback_rate: Decimal | None) -> int:
+    """callbackRate in percent (0.1 to 20, 0.01 steps) as the trailing delta in basis points."""
+    if callback_rate is None:
+        raise shape_error("callbackRate", "TRAILING_STOP_MARKET needs callbackRate")
+    if not Decimal("0.1") <= callback_rate <= Decimal(20):
+        raise shape_error("callbackRate", "callbackRate must be between 0.1 and 20")
+    bps = callback_rate * 100
+    if bps != bps.to_integral_value():
+        raise shape_error("callbackRate", "callbackRate has at most two decimals")
+    return int(bps)
+
+
 def build_request(
     symbol: str,
     side: str,
@@ -61,10 +87,25 @@ def build_request(
     tif: str | None,
     reduce_only: bool,
     position_side: str,
+    *,
+    close_position: bool = False,
+    good_till_date: int | None = None,
+    take_profit: Decimal | None = None,
+    stop_loss: Decimal | None = None,
+    callback_rate: Decimal | None = None,
 ) -> OrderRequest:
-    if quantity is None:
-        raise shape_error("quantity", "futures orders take a quantity")
-    order_type = parse_optional(OrderType, "type", kind) or _default_type(price, stop)
+    """The futures order of a call. TRAILING_STOP_MARKET is a STOP_MARKET with callbackRate (the
+    trailing delta) and an optional activation price (`stop`). take_profit and stop_loss attach a
+    TP and an SL to the order (F26)."""
+    trailing = kind is not None and kind.upper() == TRAILING
+    if callback_rate is not None and not trailing:
+        raise not_required_error("callbackRate", "callbackRate needs type TRAILING_STOP_MARKET")
+    if quantity is None and not close_position:
+        raise shape_error("quantity", "futures orders take a quantity, or closePosition=true")
+    if trailing:
+        order_type = OrderType.STOP_MARKET
+    else:
+        order_type = parse_optional(OrderType, "type", kind) or _default_type(price, stop)
     time_in_force = parse_optional(TimeInForce, "tif", tif)
     if time_in_force is None and order_type in _TIF_TYPES:
         time_in_force = TimeInForce.GTC
@@ -74,12 +115,29 @@ def build_request(
         type=order_type,
         quantity=quantity,
         price=price if order_type in _LIMIT_TYPES or price is not None else None,
-        stop_price=stop if order_type in _STOP_TYPES else None,
+        stop_price=stop if order_type in STOP_TYPES else None,
+        trailing_delta=_callback_bps(callback_rate) if trailing else None,
         time_in_force=time_in_force,
         source=OrderSource.LLM,
         reduce_only=reduce_only,
         position_side=position_side.upper(),
+        close_position=close_position,
+        good_till_date=good_till_date,
+        attached_take_profit=take_profit,
+        attached_stop_loss=stop_loss,
     )
+
+
+def set_position_stops(
+    futures: FuturesMatching,
+    symbol: str,
+    position_side: str,
+    take_profit: Decimal | None,
+    stop_loss: Decimal | None,
+) -> list[Order]:
+    """A live futures position's take profit and stop loss (F26), as closePosition orders."""
+    side = parse_member(PositionSide, "position_side", position_side.upper())
+    return futures.set_position_stops(FUTURES_OWNER, symbol.upper(), side, take_profit, stop_loss)
 
 
 def closing_request(

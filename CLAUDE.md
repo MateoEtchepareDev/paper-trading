@@ -2,7 +2,7 @@
 
 - Development follows the loop in `docs/development.md`. Start every session by reading `docs/status.md`, then the spec in progress in `docs/specs/`.
 - Design docs: `docs/requirements.md`, `docs/architecture.md`, `docs/design.md`, `docs/exchange-parity.md`, `docs/agent-mode.md`.
-- Local git only, branch `main`, never push. One commit per finished feature.
+- Git: branch `main`, one commit per finished feature (or phase checkpoint), then push `main` to `origin` (the private repo github.com/MateoEtchepareDev/paper-trading). Claude commits and pushes without asking (user decision, 2026-12-10).
 
 ## graphify
 

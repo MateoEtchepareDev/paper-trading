@@ -6,7 +6,7 @@ size is signed. In one-way mode a fill that crosses zero is two steps: close, th
 mode a leg cannot flip: a LONG leg is closed by SELL orders and a SHORT leg by BUY orders.
 """
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from decimal import ROUND_DOWN, Decimal
 
@@ -14,6 +14,7 @@ from papertrading.domain.errors import (
     DomainError,
     fmt_decimal,
     insufficient_balance_error,
+    not_required_error,
     order_not_found_error,
     order_not_open_error,
     shape_error,
@@ -31,6 +32,7 @@ from papertrading.domain.exchange.futures import (
     change_position_mode,
     check_leverage,
     funding_cash_flow,
+    good_till_date_ms,
     initial_margin,
     liquidation_price,
     maintenance_margin,
@@ -50,7 +52,9 @@ from papertrading.domain.models import (
     Fill,
     Order,
     OrderRequest,
+    OrderSource,
     OrderStatus,
+    OrderType,
     Side,
 )
 
@@ -193,6 +197,7 @@ class FuturesAccount:
         self._open: dict[int, Order] = {}
         self._locks: dict[int, Decimal] = {}
         self._fired: set[int] = set()
+        self._attached: dict[int, tuple[Decimal | None, Decimal | None]] = {}
         self._fills: list[Fill] = []
         self._ledger: list[LedgerRow] = []
         self._liquidations: list[Liquidation] = []
@@ -448,11 +453,16 @@ class FuturesAccount:
         validate_order(req, info, ref_price)
         side = self._leg_side(req.symbol, req.position_side)
         leg = self._leg(req.symbol, side)
-        quantity = req.quantity if req.quantity is not None else _ZERO
-        if req.reduce_only:
-            reduce_only_quantity(leg.size, req.side, quantity)
+        if req.close_position:
+            quantity = self._check_close_position(req, leg)
         else:
-            self._check_leg_direction(req.symbol, side, req.side, leg.size, quantity)
+            quantity = req.quantity if req.quantity is not None else _ZERO
+            if req.reduce_only:
+                reduce_only_quantity(leg.size, req.side, quantity)
+            else:
+                self._check_leg_direction(req.symbol, side, req.side, leg.size, quantity)
+        self._check_attached(req)
+        expiry = None if req.good_till_date is None else good_till_date_ms(req.good_till_date, now)
         reducing = _reducing_part(leg.size, req.side, quantity)
         opening = quantity - reducing
         price = _margin_price(req, ref_price)
@@ -466,7 +476,47 @@ class FuturesAccount:
             lock = initial_margin(opening * price, self.leverage(req.symbol))
         if lock > _ZERO:
             self._wallet.lock(self._quote, lock)
+        order = self._store(req, quantity, lock, now, expiry)
+        if req.attached_take_profit is not None or req.attached_stop_loss is not None:
+            self._attached[order.order_id] = (req.attached_take_profit, req.attached_stop_loss)
+        return order
+
+    def _check_close_position(self, req: OrderRequest, leg: _Leg) -> Decimal:
+        """closePosition: the side must close the leg (hedge: SELL on LONG, BUY on SHORT), and
+        the leg must be open. The quantity is the whole leg, now and again at the trigger."""
+        if self._position_mode is PositionMode.HEDGE and (
+            (req.side is Side.BUY and leg.side is PositionSide.LONG)
+            or (req.side is Side.SELL and leg.side is PositionSide.SHORT)
+        ):
+            raise futures_error(
+                FuturesErrorCode.CLOSE_POSITION,
+                "closePosition in hedge mode: a BUY closes a SHORT and a SELL closes a LONG.",
+                f"send {req.side} with positionSide "
+                f"{PositionSide.SHORT if req.side is Side.BUY else PositionSide.LONG}",
+                "positionSide",
+            )
+        if leg.size == _ZERO or not reduce_only_survives(leg.size, req.side):
+            raise futures_error(
+                FuturesErrorCode.CLOSE_POSITION,
+                f"closePosition needs an open {leg.side} position that a {req.side} closes.",
+                "open a position first, or send the side that reduces it",
+                "closePosition",
+            )
+        return abs(leg.size)
+
+    def _check_attached(self, req: OrderRequest) -> None:
+        if req.attached_take_profit is None and req.attached_stop_loss is None:
+            return
+        if req.reduce_only or req.close_position:
+            raise not_required_error(
+                "takeProfit", "an attached take profit or stop loss needs an opening order"
+            )
+
+    def _store(
+        self, req: OrderRequest, quantity: Decimal, lock: Decimal, now: int, expiry: int | None
+    ) -> Order:
         order_id = self._next_order_id
+        side = PositionSide(req.position_side)
         order = Order(
             order_id=order_id,
             client_order_id=req.client_order_id or f"f{order_id}",
@@ -489,6 +539,8 @@ class FuturesAccount:
             reduce_only=req.reduce_only,
             position_side=side.value,
             trigger_price_type=self.trigger_price_type(req.symbol),
+            close_position=req.close_position,
+            good_till_date=expiry,
         )
         self._next_order_id += 1
         self._orders[order_id] = order
@@ -543,6 +595,99 @@ class FuturesAccount:
     ) -> tuple[Order, Order]:
         raise shape_error("type", "OCO orders are not available for futures yet (F26)")
 
+    def place_list(
+        self, working: OrderRequest, pending: Sequence[OrderRequest], ref_price: Decimal, now: int
+    ) -> tuple[Order, ...]:
+        raise shape_error("type", "OTO and OTOCO lists are not available for futures")
+
+    def set_position_stops(
+        self,
+        symbol: str,
+        position_side: PositionSide,
+        take_profit: Decimal | None,
+        stop_loss: Decimal | None,
+        now: int,
+    ) -> list[Order]:
+        """A position's take profit and stop loss, placed now as closePosition orders. They replace
+        every closing order open on this leg (an attached pair or an earlier position pair)."""
+        self._info(symbol)
+        if take_profit is None and stop_loss is None:
+            raise shape_error("takeProfit", "give takeProfit or stopLoss, or both")
+        leg = self._leg(symbol, position_side)
+        if leg.size == _ZERO:
+            raise futures_error(
+                FuturesErrorCode.CLOSE_POSITION,
+                f"No open {position_side} position on {symbol} to attach stops to.",
+                "open the position first",
+                "positionSide",
+            )
+        for old in self.open_orders(symbol):
+            if old.close_position and old.position_side == position_side.value:
+                self._finish(old, OrderStatus.CANCELED, now)
+        close_side = Side.SELL if leg.size > _ZERO else Side.BUY
+        return self._make_pair(
+            symbol, close_side, position_side.value, take_profit, stop_loss, now, OrderSource.MANUAL
+        )
+
+    def _place_attached(self, parent: Order, now: int) -> None:
+        """The take profit and stop loss of a filled order: closePosition orders on its leg."""
+        take_profit, stop_loss = self._attached.pop(parent.order_id)
+        leg = self._leg(parent.symbol, PositionSide(parent.position_side))
+        if leg.size == _ZERO:
+            return
+        close_side = Side.SELL if parent.side is Side.BUY else Side.BUY
+        self._make_pair(
+            parent.symbol,
+            close_side,
+            parent.position_side,
+            take_profit,
+            stop_loss,
+            now,
+            parent.source,
+            parent.source_id,
+        )
+
+    def _make_pair(
+        self,
+        symbol: str,
+        close_side: Side,
+        position_side: str,
+        take_profit: Decimal | None,
+        stop_loss: Decimal | None,
+        now: int,
+        source: OrderSource,
+        source_id: str | None = None,
+    ) -> list[Order]:
+        """A take profit (TAKE_PROFIT_MARKET) and a stop loss (STOP_MARKET) that close the whole
+        leg; each is linked to the other, so the first to trigger cancels the second."""
+        size = abs(self._leg(symbol, PositionSide(position_side)).size)
+        orders: list[Order] = []
+        for order_type, price in (
+            (OrderType.TAKE_PROFIT_MARKET, take_profit),
+            (OrderType.STOP_MARKET, stop_loss),
+        ):
+            if price is None:
+                continue
+            req = OrderRequest(
+                symbol=symbol,
+                side=close_side,
+                type=order_type,
+                stop_price=price,
+                close_position=True,
+                position_side=position_side,
+                source=source,
+                source_id=source_id,
+            )
+            orders.append(self._store(req, size, _ZERO, now, None))
+        if len(orders) == 2:
+            first, second = orders
+            first.link_id = second.order_id
+            second.link_id = first.order_id
+        return orders
+
+    def take_activated(self) -> list[Order]:
+        return []
+
     def cancel(self, order_id: int, now: int) -> Order:
         order = self._require_open(order_id)
         self._finish(order, OrderStatus.CANCELED, now)
@@ -554,8 +699,23 @@ class FuturesAccount:
         return order
 
     def mark_triggered(self, order_id: int, now: int) -> None:
-        self._require_open(order_id)
+        """A stop fired. A closePosition order takes the whole leg now (cancelled when the leg is
+        gone), and its linked take profit or stop loss is cancelled."""
+        order = self._require_open(order_id)
         self._fired.add(order_id)
+        if order.close_position:
+            self._size_close_position(order, now)
+        if order.link_id is not None and order.order_id in self._open:
+            sibling = self._open.get(order.link_id)
+            if sibling is not None:
+                self._finish(sibling, OrderStatus.CANCELED, now)
+
+    def _size_close_position(self, order: Order, now: int) -> None:
+        leg = self._leg(order.symbol, PositionSide(order.position_side))
+        if not reduce_only_survives(leg.size, order.side):
+            self._finish(order, OrderStatus.CANCELED, now)
+            return
+        order.orig_qty = abs(leg.size)
 
     def triggered_ids(self) -> frozenset[int]:
         """The open stop orders that already fired; the matcher must not fire them again."""
@@ -711,6 +871,8 @@ class FuturesAccount:
         self._fills.append(fill)
         if order.executed_qty == order.orig_qty:
             self._finish(order, OrderStatus.FILLED, now)
+            if order.order_id in self._attached:
+                self._place_attached(order, now)
         else:
             order.status = OrderStatus.PARTIALLY_FILLED
         self._prune_reduce_only(order.symbol, now)
@@ -727,7 +889,7 @@ class FuturesAccount:
     def _prune_reduce_only(self, symbol: str, now: int) -> None:
         """A resting reduce-only order is cancelled when its position is gone (or turned)."""
         for order in list(self._open.values()):
-            if order.symbol != symbol or not order.reduce_only:
+            if order.symbol != symbol or not (order.reduce_only or order.close_position):
                 continue
             leg = self._leg(symbol, PositionSide(order.position_side))
             if not reduce_only_survives(leg.size, order.side):

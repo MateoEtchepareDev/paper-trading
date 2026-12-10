@@ -9,6 +9,7 @@ class ErrorCode(StrEnum):
     UNKNOWN_SYMBOL = "unknown_symbol"
     SYMBOL_NOT_TRADING = "symbol_not_trading"
     ORDER_TYPE_NOT_ALLOWED = "order_type_not_allowed"
+    ORDER_WOULD_TRIGGER = "order_would_trigger"
     FILTER_PRICE = "filter_price"
     FILTER_LOT_SIZE = "filter_lot_size"
     FILTER_MARKET_LOT_SIZE = "filter_market_lot_size"
@@ -50,6 +51,7 @@ BINANCE_FILTER = -1013
 BINANCE_UNKNOWN_SYMBOL = -1121
 BINANCE_TYPE_NOT_ALLOWED = -1014
 BINANCE_WOULD_MATCH = -2010
+BINANCE_WOULD_TRIGGER = -2021
 BINANCE_DUPLICATE = -2010
 BINANCE_UNKNOWN_ORDER = -2011
 BINANCE_NO_SUCH_ORDER = -2013
@@ -69,6 +71,18 @@ def shape_error(name: str, hint: str) -> DomainError:
             hint=hint,
             location=name,
             binance_code=BINANCE_MALFORMED,
+        )
+    )
+
+
+def would_trigger_error(hint: str) -> DomainError:
+    return DomainError(
+        ErrorInfo(
+            code=ErrorCode.ORDER_WOULD_TRIGGER,
+            message="Order would immediately trigger.",
+            hint=hint,
+            location="activationPrice",
+            binance_code=BINANCE_WOULD_TRIGGER,
         )
     )
 

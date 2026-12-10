@@ -15,7 +15,7 @@ from typing import Any, Protocol
 
 from papertrading.domain.exchange.book_matcher import TrailState
 from papertrading.domain.exchange.funding_clock import funding_times_between
-from papertrading.domain.exchange.futures import MarginMode, PositionMode
+from papertrading.domain.exchange.futures import MarginMode, PositionMode, PositionSide
 from papertrading.domain.exchange.futures_account import FuturesAccount, Liquidation
 from papertrading.domain.exchange.journal_codec import decode, encode
 from papertrading.domain.live.events import SYSTEM_SOURCE, EventKind, FeedDraft, draft
@@ -153,6 +153,25 @@ class LiveFutures:
 
     def trigger(self, owner: str, order_id: int, now: int) -> None:
         self._execute(owner, _Entry("trigger", {"order_id": order_id, "now": now}))
+
+    def set_position_stops(
+        self,
+        owner: str,
+        symbol: str,
+        position_side: PositionSide,
+        take_profit: Decimal | None,
+        stop_loss: Decimal | None,
+        now: int,
+    ) -> list[Order]:
+        args = {
+            "symbol": symbol,
+            "side": position_side,
+            "take_profit": take_profit,
+            "stop_loss": stop_loss,
+            "now": now,
+        }
+        result: list[Order] = self._execute(owner, _Entry("position_stops", args))
+        return result
 
     def set_trigger_price_type(self, owner: str, symbol: str, trigger: str, now: int) -> None:
         args = {"symbol": symbol, "trigger": trigger, "now": now}
@@ -400,6 +419,14 @@ def _apply(state: _State, kind: str, args: Mapping[str, Any]) -> Any:
     if kind == "trails":
         state.trails = _decode_trails(args["trails"])
         return None
+    if kind == "position_stops":
+        return account.set_position_stops(
+            str(args["symbol"]),
+            PositionSide(args["side"]),
+            args["take_profit"],
+            args["stop_loss"],
+            int(args["now"]),
+        )
     if kind == "set_position_mode":
         account.set_position_mode(args["mode"])
         return None

@@ -1,5 +1,5 @@
 from collections import deque
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 from typing import Protocol
@@ -24,6 +24,8 @@ from papertrading.domain.exchange.rules import round_qty, would_take
 from papertrading.domain.exchange.symbols import LotSizeFilter, SymbolInfo
 from papertrading.domain.models import (
     LIMIT_TYPES,
+    MARKET_STOP_TYPES,
+    STOP_LOSS_SIDE_TYPES,
     STOP_TYPES,
     Fill,
     Order,
@@ -38,9 +40,9 @@ _ZERO = Decimal("0")
 _MARK = "MARK"
 _BPS = Decimal("10000")
 _OPEN = frozenset({OrderStatus.NEW, OrderStatus.PARTIALLY_FILLED})
-_STOP_LOSS_TYPES = frozenset({OrderType.STOP_LOSS, OrderType.STOP_LOSS_LIMIT})
-_MARKET_STOPS = frozenset({OrderType.STOP_LOSS, OrderType.TAKE_PROFIT})
-_MARKET_LIKE = frozenset({OrderType.MARKET, OrderType.STOP_LOSS, OrderType.TAKE_PROFIT})
+_STOP_LOSS_TYPES = STOP_LOSS_SIDE_TYPES
+_MARKET_STOPS = MARKET_STOP_TYPES
+_MARKET_LIKE = frozenset({OrderType.MARKET}) | MARKET_STOP_TYPES
 TRADE_ID_MEMORY = 10_000
 
 
@@ -78,6 +80,14 @@ class MatchingAccount(Protocol):
     def place_oco(
         self, above: OrderRequest, below: OrderRequest, ref_price: Decimal, now: int
     ) -> tuple[Order, Order]: ...
+
+    def place_list(
+        self, working: OrderRequest, pending: Sequence[OrderRequest], ref_price: Decimal, now: int
+    ) -> tuple[Order, ...]: ...
+
+    def take_activated(self) -> list[Order]: ...
+
+    def set_bnb_price(self, price: Decimal | None) -> None: ...
 
     def cancel(self, order_id: int, now: int) -> Order: ...
 
@@ -150,6 +160,7 @@ class BookMatcher:
         self._pending = {}
         self._seen_ids = {}
         self._seen_order = {}
+        self._expire_due(now)
         for order in self._account.open_orders():
             if order.executed_qty > _ZERO:
                 continue
@@ -184,12 +195,37 @@ class BookMatcher:
         ref = self._reference_price(above)
         return self._account.place_oco(above, below, ref, now)
 
+    def place_list(
+        self, working: OrderRequest, pending: Sequence[OrderRequest], now: int
+    ) -> tuple[Order, ...]:
+        """An OTO or OTOCO (F26 A1). A LIMIT working order may fill at once; its pending legs
+        are then started like any new order."""
+        if working.type is OrderType.LIMIT_MAKER and working.price is not None:
+            self._check_would_take(working, now)
+        ref = self._reference_price(working)
+        legs = self._account.place_list(working, pending, ref, now)
+        if working.type is OrderType.LIMIT:
+            self._taker_limit(legs[0], now)
+        self._start_activated(now)
+        return legs
+
     def cancel(self, order_id: int, now: int) -> Order:
         self._pending.pop(order_id, None)
         self._crossed.pop(order_id, None)
         return self._account.cancel(order_id, now)
 
+    def _expire_due(self, now: int) -> list[Order]:
+        """Expire every open order whose goodTillDate has passed at `now` (F26 A2). It runs before
+        any market event is applied, so a GTD order cannot fill after its expiry."""
+        expired: list[Order] = []
+        for order in list(self._account.open_orders()):
+            if order.good_till_date is not None and order.good_till_date <= now:
+                self._account.expire(order.order_id, now)
+                expired.append(order)
+        return expired
+
     def on_book(self, book: OrderBook) -> list[Fill]:
+        self._expire_due(book.time)
         self._books[book.symbol] = book
         fills: list[Fill] = []
         for order_id in list(self._pending):
@@ -212,6 +248,7 @@ class BookMatcher:
 
         Trades without an id are never deduplicated; the caller must not replay them.
         """
+        self._expire_due(trade.time)
         if self._is_duplicate(trade):
             return []
         self._last[trade.symbol] = trade.price
@@ -229,6 +266,7 @@ class BookMatcher:
     def on_mark(self, symbol: str, mark: Decimal, now: int) -> list[Fill]:
         """A mark price update (F25): the stops whose trigger is MARK see it. Stops on LAST
         ignore it, and the trade stream decides them."""
+        self._expire_due(now)
         self._marks[symbol] = mark
         fills: list[Fill] = []
         for order in self._account.open_orders(symbol):
@@ -241,7 +279,7 @@ class BookMatcher:
         return fills
 
     def on_tick(self, now: int) -> list[Order]:
-        expired: list[Order] = []
+        expired = self._expire_due(now)
         timeout = self._settings.pending_timeout_ms
         for order_id, since in list(self._pending.items()):
             if now - since < timeout:
@@ -328,6 +366,8 @@ class BookMatcher:
             return []
         self._triggered.add(order.order_id)
         self._account.mark_triggered(order.order_id, now)
+        if not _is_open(order):
+            return []
         if order.type in _MARKET_STOPS:
             return self._start_market(order, now)
         return self._taker_limit(order, now)
@@ -530,7 +570,20 @@ class BookMatcher:
             )
             self._expire(order, now)
             return []
-        return [fill]
+        return [fill, *self._start_activated(now)]
+
+    def _start_activated(self, now: int) -> list[Fill]:
+        """Start the pending legs that a filled working order of a list has just placed."""
+        fills: list[Fill] = []
+        for order in self._account.take_activated():
+            seen = self._stop_price_of(order)
+            if order.trailing_delta is not None and seen is not None:
+                self._trail[order.order_id] = _new_trail(order, seen)
+            if order.type is OrderType.MARKET:
+                fills += self._start_market(order, now)
+            elif order.type is OrderType.LIMIT:
+                fills += self._taker_limit(order, now)
+        return fills
 
     def _expire(self, order: Order, now: int) -> None:
         if _is_open(order):

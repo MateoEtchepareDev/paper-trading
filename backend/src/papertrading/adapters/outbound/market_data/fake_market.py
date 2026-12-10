@@ -28,7 +28,7 @@ from papertrading.domain.exchange.symbols import (
     PriceFilter,
     SymbolInfo,
 )
-from papertrading.domain.models import Candle, OrderType, Side
+from papertrading.domain.models import FUTURES_ONLY_TYPES, Candle, OrderType, Side
 
 _D = Decimal
 PERIOD_MS = 30_000
@@ -62,7 +62,7 @@ def _info(symbol: str) -> SymbolInfo:
         status="TRADING",
         base_precision=8,
         quote_precision=8,
-        order_types=frozenset(OrderType),
+        order_types=frozenset(OrderType) - FUTURES_ONLY_TYPES,
         oco_allowed=True,
         oto_allowed=True,
         price_filter=PriceFilter(tick, _D("1000000"), tick),

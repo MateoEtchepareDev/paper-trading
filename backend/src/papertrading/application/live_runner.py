@@ -30,7 +30,13 @@ from papertrading.application.ports import (
 )
 from papertrading.application.recovery import plan_candles
 from papertrading.application.run_backtest import WARMUP_CANDLES
-from papertrading.domain.engine.step import EquityPoint, FuturesView, PortfolioView, to_request
+from papertrading.domain.engine.step import (
+    EquityPoint,
+    FuturesView,
+    PortfolioView,
+    list_legs,
+    to_request,
+)
 from papertrading.domain.errors import (
     DomainError,
     ErrorInfo,
@@ -409,9 +415,23 @@ class LiveRun:
             self._check_symbol(below)
             await live.place_oco_for(self.run_id, above, below)
             return
+        for kind in ("oto", "otoco"):
+            if kind in intent:
+                await self._place_list(kind, intent[kind], symbol)
+                return
         req = self._tag(to_request(intent, symbol))
         self._check_symbol(req)
         await self._place(req)
+
+    async def _place_list(self, kind: str, body: object, symbol: str) -> None:
+        if self._futures is not None:
+            raise shape_error(kind, "OTO and OTOCO lists are not available for futures")
+        working, pending = list_legs(kind, body, symbol)
+        working = self._tag(working)
+        legs = tuple(self._tag(p) for p in pending)
+        for req in (working, *legs):
+            self._check_symbol(req)
+        await self._env.live.place_list_for(self.run_id, working, legs)
 
     async def _place(self, req: OrderRequest) -> None:
         if self._futures is not None:

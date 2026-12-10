@@ -13,6 +13,7 @@ from papertrading.application.futures_requests import (
     open_or_closed,
     place_manual,
     service,
+    set_position_stops,
 )
 from papertrading.domain.errors import fmt_decimal, shape_error
 from papertrading.domain.models import Order
@@ -26,6 +27,7 @@ __all__ = [
     "open_or_closed",
     "place_manual",
     "service",
+    "set_position_stops",
 ]
 
 

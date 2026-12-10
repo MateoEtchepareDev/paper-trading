@@ -67,6 +67,31 @@ class PlaceArgs:
 
 
 @dataclass(frozen=True, slots=True)
+class LegArgs:
+    """One order of a list: its type, price, stop and quantity (F26 A1)."""
+
+    type: OrderType
+    quantity: Decimal | None = None
+    price: Decimal | None = None
+    stop: Decimal | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ListArgs:
+    """An OTO (`list_type` "OTO": one pending leg) or OTOCO ("OTOCO": a pending OCO pair)."""
+
+    symbol: str
+    side: Side
+    list_type: str
+    working: LegArgs
+    pending: tuple[LegArgs, ...]
+    tif: TimeInForce | None = None
+    source: OrderSource = OrderSource.LLM
+    source_id: str | None = None
+    agent_id: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class PositionRow:
     asset: str
     quantity: Decimal
@@ -150,6 +175,7 @@ class Trading:
 
     async def place(self, args: PlaceArgs) -> list[Order]:
         await self._book.ensure_started()
+        _no_spot_gtd(args.tif)
         info = self._info(args.symbol)
         if args.agent_id is not None:
             return await self._place_for_agent(args, info)
@@ -167,6 +193,26 @@ class Trading:
         finally:
             if watching:
                 await live.unwatch(args.symbol)
+
+    async def place_list(self, args: ListArgs) -> list[Order]:
+        """Place an OTO or OTOCO: the working order now, the pending legs when it fills."""
+        await self._book.ensure_started()
+        _no_spot_gtd(args.tif)
+        info = self._info(args.symbol)
+        working, pending = self._list_requests(args, info)
+        if args.agent_id is not None:
+            agents = self._agent_service()
+            return list(await agents.place_list(args.agent_id, working, pending))
+        live = self._book.live
+        watching = live.latest_book(info.symbol) is None and live.last_price(info.symbol) is None
+        if watching:
+            await live.watch(info.symbol)
+            await _wait_for_book(lambda: live.latest_book(info.symbol))
+        try:
+            return list(await live.place_list(working, pending))
+        finally:
+            if watching:
+                await live.unwatch(info.symbol)
 
     async def cancel(self, order_id: int, agent_id: str | None = None) -> Cancelled:
         await self._book.ensure_started()
@@ -435,6 +481,41 @@ class Trading:
             )
         return self._agents
 
+    def _list_requests(
+        self, args: ListArgs, info: SymbolInfo
+    ) -> tuple[OrderRequest, tuple[OrderRequest, ...]]:
+        expected = {"OTO": 1, "OTOCO": 2}.get(args.list_type)
+        if expected is None:
+            raise shape_error("list_type", f"list_type is OTO or OTOCO; got {args.list_type}")
+        if len(args.pending) != expected:
+            raise shape_error("pending", f"an {args.list_type} takes {expected} pending order(s)")
+        opposite = Side.SELL if args.side is Side.BUY else Side.BUY
+        working = self._list_leg(args, info, args.side, args.working, args.tif)
+        pending = tuple(self._list_leg(args, info, opposite, leg, None) for leg in args.pending)
+        return working, pending
+
+    def _list_leg(
+        self,
+        args: ListArgs,
+        info: SymbolInfo,
+        side: Side,
+        leg: LegArgs,
+        tif: TimeInForce | None,
+    ) -> OrderRequest:
+        if tif is None and _needs_tif(leg.type):
+            tif = TimeInForce.GTC
+        return OrderRequest(
+            symbol=info.symbol,
+            side=side,
+            type=leg.type,
+            quantity=leg.quantity,
+            price=leg.price,
+            stop_price=leg.stop,
+            time_in_force=tif,
+            source=args.source,
+            source_id=args.source_id,
+        )
+
     def _stop_type(self, args: PlaceArgs) -> OrderType:
         return OrderType.STOP_LOSS_LIMIT if args.price is not None else OrderType.STOP_LOSS
 
@@ -547,3 +628,9 @@ class Trading:
 
 def _match(order: Order, symbol: str | None) -> bool:
     return symbol is None or order.symbol == symbol
+
+
+def _no_spot_gtd(tif: TimeInForce | None) -> None:
+    """Binance spot has no GTD: it is refused before any order is built (F26 A2)."""
+    if tif is TimeInForce.GTD:
+        raise shape_error("timeInForce", "spot has no GTD; use GTC, IOC or FOK")

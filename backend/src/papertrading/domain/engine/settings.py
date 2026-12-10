@@ -42,3 +42,6 @@ class BacktestSettings:
     half_spread_bps: Decimal = Decimal("0")
     max_volume_pct: Decimal | None = None
     futures: FuturesRun | None = None
+    # F26: the BNBUSDT close at each candle time, for BNB fees. None (or empty) when the run has
+    # no BNBUSDT candles: the fee is then paid in the received asset.
+    bnb_closes: Mapping[int, Decimal] | None = None

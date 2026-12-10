@@ -10,6 +10,8 @@ from papertrading.domain.exchange.rules import round_qty
 from papertrading.domain.exchange.symbols import SymbolInfo
 from papertrading.domain.models import (
     LIMIT_TYPES,
+    MARKET_STOP_TYPES,
+    STOP_LOSS_SIDE_TYPES,
     STOP_TYPES,
     Candle,
     Fill,
@@ -26,17 +28,17 @@ if TYPE_CHECKING:
     from papertrading.domain.engine.magnifier import Resolution, StopPrice
     from papertrading.domain.engine.settings import BacktestSettings
 
-    Resolver = Callable[[Order, Sequence[Candle], StopPrice], Resolution]
+    Resolver = Callable[[Order, Sequence[Candle], StopPrice, StopPrice | None], Resolution]
 
 _ZERO = Decimal("0")
 _BPS = Decimal("10000")
 _HUNDRED = Decimal("100")
 _EIGHT_DP = Decimal("0.00000001")
 _OPEN = frozenset({OrderStatus.NEW, OrderStatus.PARTIALLY_FILLED})
-_MARKET_STOPS = frozenset({OrderType.STOP_LOSS, OrderType.TAKE_PROFIT})
-_MARKET_LIKE = frozenset({OrderType.MARKET, OrderType.STOP_LOSS, OrderType.TAKE_PROFIT})
+_MARKET_STOPS = MARKET_STOP_TYPES
+_MARKET_LIKE = frozenset({OrderType.MARKET}) | MARKET_STOP_TYPES
 _STOP_LIMITS = frozenset({OrderType.STOP_LOSS_LIMIT, OrderType.TAKE_PROFIT_LIMIT})
-_STOP_LOSS_TYPES = frozenset({OrderType.STOP_LOSS, OrderType.STOP_LOSS_LIMIT})
+_STOP_LOSS_TYPES = STOP_LOSS_SIDE_TYPES
 
 
 def _d(value: float) -> Decimal:
@@ -55,6 +57,8 @@ class MatchingLedger(Protocol):
     def expire(self, order_id: int, now: int) -> Order: ...
 
     def mark_triggered(self, order_id: int, now: int) -> None: ...
+
+    def take_activated(self) -> list[Order]: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -185,6 +189,9 @@ class CandleMatcher:
             mark_bar = _Bar(bar.t, _d(mark.o), _d(mark.h), _d(mark.l), _d(mark.c), bar.v)
         self._used = {}
         orders = self._account.open_orders(self._settings.symbol)
+        for order in orders:
+            if order.good_till_date is not None and order.good_till_date <= bar.t:
+                self._expire(order, bar.t)
         self._adopt(orders, bar)
         fills = self._at_open(orders, bar)
         fills += self._triggers_and_resting(orders, bar, mark_bar)
@@ -217,7 +224,7 @@ class CandleMatcher:
     def _triggers_and_resting(
         self, orders: Iterable[Order], bar: _Bar, mark_bar: _Bar | None
     ) -> list[Fill]:
-        suppressed = self._oco_ambiguity(orders, bar)
+        suppressed = self._oco_ambiguity(orders, bar, mark_bar)
         fills: list[Fill] = []
         for order in orders:
             if not _is_open(order) or order.order_id in suppressed:
@@ -231,8 +238,19 @@ class CandleMatcher:
                 fills += self._rest(order, bar)
         return fills
 
-    def _oco_ambiguity(self, orders: Iterable[Order], bar: _Bar) -> set[int]:
+    def _oco_ambiguity(self, orders: Iterable[Order], bar: _Bar, mark_bar: _Bar | None) -> set[int]:
         open_orders = [o for o in orders if _is_open(o)]
+        pairs = self._oco_pairs(open_orders, bar)
+        pairs += self._linked_stop_pairs(open_orders, bar, mark_bar)
+        if pairs:
+            self.ambiguous_candles += 1
+            self.ambiguous_times.append(bar.t)
+        suppressed: set[int] = set()
+        for limit, stop in pairs:
+            suppressed |= self._decide(limit, stop, bar)
+        return suppressed
+
+    def _oco_pairs(self, open_orders: list[Order], bar: _Bar) -> list[tuple[Order, Order]]:
         pairs: list[tuple[Order, Order]] = []
         for order in open_orders:
             if order.type is not OrderType.LIMIT_MAKER or order.order_list_id == -1:
@@ -249,13 +267,33 @@ class CandleMatcher:
                 continue
             if _resting_fires(order, bar) and self._stop_fires(sibling, bar):
                 pairs.append((order, sibling))
-        if pairs:
-            self.ambiguous_candles += 1
-            self.ambiguous_times.append(bar.t)
-        suppressed: set[int] = set()
-        for limit, stop in pairs:
-            suppressed |= self._decide(limit, stop, bar)
-        return suppressed
+        return pairs
+
+    def _linked_stop_pairs(
+        self, open_orders: list[Order], bar: _Bar, mark_bar: _Bar | None
+    ) -> list[tuple[Order, Order]]:
+        """An attached take profit and stop loss (F26 A2) are two stops of one leg, linked to each
+        other. When both trigger in one candle the pair is ambiguous, as an OCO is: the take profit
+        is the limit leg and the stop loss the stop leg."""
+        by_id = {o.order_id: o for o in open_orders}
+        pairs: list[tuple[Order, Order]] = []
+        for order in open_orders:
+            if order.type is not OrderType.TAKE_PROFIT_MARKET or order.link_id is None:
+                continue
+            sibling = by_id.get(order.link_id)
+            if sibling is None or sibling.type is not OrderType.STOP_MARKET:
+                continue
+            if self._stop_fires(order, self._trigger_bar(order, bar, mark_bar)) and (
+                self._stop_fires(sibling, self._trigger_bar(sibling, bar, mark_bar))
+            ):
+                pairs.append((order, sibling))
+        return pairs
+
+    @staticmethod
+    def _trigger_bar(order: Order, bar: _Bar, mark_bar: _Bar | None) -> _Bar:
+        if order.trigger_price_type == "MARK" and mark_bar is not None:
+            return mark_bar
+        return bar
 
     def _decide(self, limit: Order, stop: Order, bar: _Bar) -> set[int]:
         """Which leg of an ambiguous pair is held back. Without the magnifier, or when it cannot
@@ -266,7 +304,8 @@ class CandleMatcher:
         if smalls is None:
             self.magnifier_missing += 1
             return {limit.order_id}
-        answer = self._resolve(limit, smalls, self._stop_walker(stop))
+        limit_trigger = self._stop_walker(limit) if limit.type in STOP_TYPES else None
+        answer = self._resolve(limit, smalls, self._stop_walker(stop), limit_trigger)
         if answer.winner == "limit":
             self.magnifier_resolved += 1
             return {stop.order_id}
@@ -325,6 +364,8 @@ class CandleMatcher:
             return []
         self._triggered.add(order.order_id)
         self._account.mark_triggered(order.order_id, bar.t)
+        if not _is_open(order):
+            return []
         if order.type in _MARKET_STOPS:
             return self._fill(order, self._slip(price, order.side), False, bar)
         return self._taker_limit(order, price, bar)
@@ -368,6 +409,8 @@ class CandleMatcher:
             self._errors.append(exc.info)
             self._expire(order, bar.t)
             return []
+        # The pending legs of a list start on the next candle, as the candle snapshot is taken.
+        self._account.take_activated()
         self._used[order.order_id] = self._used.get(order.order_id, _ZERO) + qty
         if _rests_expire(order):
             self._expire(order, bar.t)

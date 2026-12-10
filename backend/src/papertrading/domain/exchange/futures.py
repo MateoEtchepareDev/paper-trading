@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
 
-from papertrading.domain.errors import DomainError, fmt_decimal, shape_error
+from papertrading.domain.errors import DomainError, fmt_decimal, shape_error, would_trigger_error
 from papertrading.domain.exchange.brackets import Bracket, BracketTable
 from papertrading.domain.exchange.futures_errors import FuturesErrorCode, futures_error
 from papertrading.domain.models import Side
@@ -274,3 +274,32 @@ def settle_liquidation(
         fee = maintenance_margin(table, notional(position.size, close_price))
         return LiquidationSettlement(close_price, realised, fee, balance + realised - fee)
     return LiquidationSettlement(close_price, realised, _ZERO, balance + realised)
+
+
+GTD_MIN_LEAD_MS = 600_000  # F26: goodTillDate must be more than 600 s ahead of now
+GTD_MAX_MS = 253_402_300_799_000  # the last instant Binance accepts (9999-12-31 23:59:59 UTC)
+
+
+def good_till_date_ms(raw: int, now: int) -> int:
+    """The expiry of a GTD order: the milliseconds are dropped, and it must be more than 600 s
+    after `now` and before the last accepted instant."""
+    expiry = raw // 1000 * 1000
+    if expiry <= now + GTD_MIN_LEAD_MS:
+        raise shape_error(
+            "goodTillDate", "goodTillDate must be more than 600 seconds after the current time"
+        )
+    if expiry >= GTD_MAX_MS:
+        raise shape_error("goodTillDate", "goodTillDate must be before 253402300799000")
+    return expiry
+
+
+def check_activation(side: Side, activation: Decimal, latest: Decimal) -> None:
+    """A trailing stop's activation price must not be crossed: a SELL needs it above the latest
+    price, a BUY below it (-2021)."""
+    crossed = activation <= latest if side is Side.SELL else activation >= latest
+    if crossed:
+        want = "above" if side is Side.SELL else "below"
+        raise would_trigger_error(
+            f"activationPrice {fmt_decimal(activation)} is already crossed by the latest price "
+            f"{fmt_decimal(latest)}; a {side} trailing stop needs it {want} the latest price"
+        )

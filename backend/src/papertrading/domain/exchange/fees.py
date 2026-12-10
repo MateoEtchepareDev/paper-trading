@@ -8,6 +8,8 @@ _EIGHT_DP = Decimal("0.00000001")
 _ONE = Decimal("1")
 _ZERO = Decimal("0")
 BNB = "BNB"
+# The BNB fee discount is priced with BNBUSDT, so it applies to symbols quoted in USDT.
+BNB_PRICE_QUOTE = "USDT"
 
 
 @dataclass(frozen=True, slots=True)

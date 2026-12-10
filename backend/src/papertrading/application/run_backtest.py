@@ -29,7 +29,7 @@ from papertrading.domain.engine.settings import BacktestSettings
 from papertrading.domain.engine.step import Engine
 from papertrading.domain.errors import DomainError, ErrorInfo
 from papertrading.domain.exchange.brackets import BracketBook, default_bracket_book
-from papertrading.domain.exchange.fees import FeeSchedule
+from papertrading.domain.exchange.fees import BNB_PRICE_QUOTE, FeeSchedule
 from papertrading.domain.exchange.symbols import SymbolInfo
 from papertrading.domain.guard.warnings import Notice, run_notices
 from papertrading.domain.market.calendar import days_per_year as asset_days_per_year
@@ -255,6 +255,15 @@ class RunBacktest:
                         {"count": futures.mark_gaps},
                     )
                 )
+        bnb_closes = self._bnb_closes(req, info.quote_asset, fees, warm_start)
+        if _bnb_wanted(req, info.quote_asset, fees) and not bnb_closes:
+            record.notices.append(
+                Notice(
+                    "bnb_unavailable",
+                    "BNB fees: no BNBUSDT candles are stored for this run, so the fees were "
+                    "paid in the received asset",
+                )
+            )
         settings = BacktestSettings(
             symbol=req.symbol,
             initial_balances=balances,
@@ -262,6 +271,7 @@ class RunBacktest:
             slippage_bps=req.slippage_bps,
             max_volume_pct=req.max_volume_pct,
             futures=None if futures is None else futures.run,
+            bnb_closes=bnb_closes or None,
         )
         if req.bar_magnifier and smaller_timeframe(req.timeframe) is None:
             record.notices.append(
@@ -271,6 +281,16 @@ class RunBacktest:
                 )
             )
         await self._simulate(record, req, info, symbols, settings, bars, history)
+
+    def _bnb_closes(
+        self, req: BacktestRequest, quote: str, fees: FeeSchedule, warm_start: int
+    ) -> dict[int, Decimal]:
+        """The BNBUSDT closes of the stored candles, when the run pays fees in BNB (F26). Only
+        stored candles are read: a run downloads nothing for BNB."""
+        if not _bnb_wanted(req, quote, fees):
+            return {}
+        loaded = self._market.load("BNBUSDT", req.timeframe, warm_start, req.end)
+        return {c.t: Decimal(str(c.c)) for c in loaded.candles}
 
     async def _simulate(
         self,
@@ -426,6 +446,11 @@ def _magnifier_counts(engine: Engine) -> dict[str, int]:
         "magnifier_missing": matcher.magnifier_missing,
         "magnifier_still_ambiguous": matcher.magnifier_still_ambiguous,
     }
+
+
+def _bnb_wanted(req: BacktestRequest, quote: str, fees: FeeSchedule) -> bool:
+    """A spot run with BNB fees on, on a symbol priced with BNBUSDT."""
+    return fees.use_bnb and quote == BNB_PRICE_QUOTE and req.market != "futures"
 
 
 def _operational(engine: Engine, position_open: bool, magnifier_on: bool) -> list[Notice]:
