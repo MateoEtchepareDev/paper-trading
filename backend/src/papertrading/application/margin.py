@@ -13,6 +13,7 @@ from dataclasses import asdict, dataclass
 from decimal import Decimal
 from typing import Any, Protocol
 
+from papertrading.application.runs import finite_decimal
 from papertrading.domain.errors import fmt_decimal, shape_error
 from papertrading.domain.exchange.futures import MarginMode
 from papertrading.domain.exchange.journal_codec import decode, encode
@@ -184,7 +185,7 @@ class MarginService:
         after = outcome.account.status(prices)
         charged = outcome.account.interest_charged != acc.interest_charged
         if not charged and outcome.liquidation is None:
-            self._notify(owner, before, after, False, now)
+            self._notify(owner, before, after, None, now)
             return
         seq = book.seq + 1
         rows: list[JournalRow] = [(seq, KIND_COMMAND, _encode_json(asdict(cmd)))]
@@ -192,16 +193,24 @@ class MarginService:
         ledger = LEDGER_LIQUIDATION if outcome.liquidation is not None else LEDGER_TRANSFER
         self._persist(owner, rows, delta, ledger)
         self._books[owner] = _Book(outcome.account, seq)
-        self._notify(owner, before, after, outcome.liquidation is not None, now)
+        self._notify(owner, before, after, outcome.liquidation, now)
 
     def _notify(
-        self, owner: str, before: MarginStatus, after: MarginStatus, liquidated: bool, now: int
+        self,
+        owner: str,
+        before: MarginStatus,
+        after: MarginStatus,
+        liquidation: Liquidation | None,
+        now: int,
     ) -> None:
-        """A feed event on a liquidation, or on a change into the margin call."""
+        """A feed event on a liquidation (with its bad debt, if any), or on a change into the
+        margin call."""
         if self._emit is None:
             return
-        if liquidated:
+        if liquidation is not None:
             message = f"Margin account {owner} was liquidated."
+            if liquidation.shortfall > 0:
+                message += f" Bad debt: {fmt_decimal(liquidation.shortfall)} USDT."
         elif before is after or after is MarginStatus.OK:
             return
         else:
@@ -238,6 +247,7 @@ class MarginService:
         self, spec: MarginSpec, kind: str, asset: str, amount: Decimal
     ) -> dict[str, Any]:
         await self._spot.ensure_started()
+        amount = finite_decimal("amount", amount)
         if amount <= Decimal("0"):
             raise shape_error("amount", "amount must be greater than 0")
         owner = spec.owner()
@@ -314,6 +324,7 @@ class MarginService:
         priced = _priced(acc, prices)
         level = acc.level(prices) if priced else None
         status = acc.status(prices) if priced else MarginStatus.OK
+        borrowable = self._max_borrowable(acc, prices) if priced else {}
         triggers: dict[str, dict[str, str | None]] = {}
         for held in sorted(acc.collateral):
             call = acc.trigger_price(held, acc.terms.margin_call, prices)
@@ -340,5 +351,24 @@ class MarginService:
             "interest_charged": fmt_decimal(acc.interest_charged),
             "min_level": _fmt_opt(acc.min_level),
             "liquidations": acc.liquidations,
+            "bad_debt": fmt_decimal(acc.bad_debt),
+            "max_borrowable": borrowable,
             "trigger_prices": triggers,
         }
+
+    def _max_borrowable(
+        self, acc: MarginAccount, prices: dict[str, Decimal]
+    ) -> dict[str, str | None]:
+        """Per asset: the most that can be borrowed now. The assets are the pair of an isolated
+        account, else the assets held or owed, and USDT. None where the asset has no price."""
+        assets = acc.terms.assets or tuple(sorted({*acc.collateral, *acc.loans, QUOTE}))
+        out: dict[str, str | None] = {}
+        for asset in assets:
+            known = dict(prices)
+            if asset not in known and asset != QUOTE:
+                price = self._price(asset)
+                if price is not None:
+                    known[asset] = price
+            value = acc.max_borrow(asset, known)
+            out[asset] = None if value is None else fmt_decimal(value)
+        return out

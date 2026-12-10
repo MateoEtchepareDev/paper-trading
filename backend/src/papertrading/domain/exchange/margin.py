@@ -16,7 +16,7 @@ path run the same code.
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
-from decimal import Decimal
+from decimal import ROUND_DOWN, Decimal
 from enum import StrEnum
 
 from papertrading.domain.errors import shape_error
@@ -34,6 +34,7 @@ KIND_TICK = "tick"
 COMMAND_KINDS = frozenset({KIND_IN, KIND_OUT, KIND_BORROW, KIND_REPAY, KIND_TICK})
 _ZERO = Decimal("0")
 _ONE = Decimal("1")
+_DUST = Decimal("0.00000001")
 
 
 class MarginStatus(StrEnum):
@@ -109,6 +110,7 @@ class MarginAccount:
     interest_charged: Decimal = _ZERO
     min_level: Decimal | None = None  # the lowest level seen at a command or a tick
     liquidations: int = 0
+    bad_debt: Decimal = _ZERO  # the shortfall of every liquidation so far, in USDT
 
     def assets_value(self, prices: Mapping[str, Decimal]) -> Decimal:
         return sum((_usd(a, q, prices) for a, q in self.collateral.items()), _ZERO)
@@ -226,8 +228,26 @@ class MarginAccount:
         fee = debt * self.terms.liquidation_fee
         net = proceeds - debt - fee
         record = Liquidation(proceeds, debt, fee, max(net, _ZERO), max(-net, _ZERO))
-        new = replace(self, collateral={}, loans={}, liquidations=self.liquidations + 1)
+        bad = self.bad_debt + record.shortfall
+        new = replace(
+            self, collateral={}, loans={}, liquidations=self.liquidations + 1, bad_debt=bad
+        )
         return new, record
+
+    def max_borrow(self, asset: str, prices: Mapping[str, Decimal]) -> Decimal | None:
+        """The most of `asset` that can be borrowed now and keep the level above the margin call.
+        A borrow adds the same value to the collateral and to the debt, so the bound in USDT is
+        (collateral - call x debt) / (call - 1). The bound is exclusive: borrowing exactly it is
+        refused. None when the asset has no price; 0 when the account does not allow the asset."""
+        if not self.terms.allows(asset):
+            return _ZERO
+        price = _ONE if asset == QUOTE else prices.get(asset)
+        if price is None:
+            return None
+        call = self.terms.margin_call
+        room = self.assets_value(prices) - call * self.debt_value(prices)
+        value = max(room / (call - _ONE), _ZERO)
+        return (value / price).quantize(_DUST, rounding=ROUND_DOWN)
 
     def trigger_price(
         self, asset: str, ratio: Decimal, prices: Mapping[str, Decimal]

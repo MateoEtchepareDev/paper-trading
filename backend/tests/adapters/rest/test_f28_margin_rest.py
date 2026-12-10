@@ -57,3 +57,55 @@ def test_margin_routes_move_borrow_and_refuse(rig: TestClient) -> None:
     nothing = rig.post("/api/margin/repay", json={"asset": "USDT", "amount": "1"})
     assert nothing.status_code >= 400
     assert nothing.json()["error"]["code"] == "margin_not_borrowed"
+
+
+def test_margin_view_has_bad_debt_and_max_borrowable(rig: TestClient) -> None:
+    # 1 USDT in, no debt, no price for any asset: the bound in USDT is 1 / 0.3 = 3.33333333...,
+    # rounded down to 8 places. Bad debt is 0 before any liquidation.
+    rig.post("/api/margin/transfer", json={"asset": "USDT", "amount": "1", "to_margin": True})
+    view = rig.get("/api/margin").json()
+    assert view["bad_debt"] == "0"
+    assert view["max_borrowable"] == {"USDT": "3.33333333"}
+
+
+def test_isolated_margin_routes_take_mode_and_symbol(rig: TestClient) -> None:
+    # 100 USDT in the BTCUSDT account: the bound in USDT is 100 / (1.2 - 1) = 500. No BTC price
+    # in this rig, so BTC has no bound (null). The cross account stays closed.
+    moved = rig.post(
+        "/api/margin/transfer",
+        json={
+            "asset": "USDT",
+            "amount": "100",
+            "to_margin": True,
+            "mode": "ISOLATED",
+            "symbol": "btcusdt",
+        },
+    )
+    assert moved.status_code == 200, moved.text
+    view = rig.get("/api/margin", params={"mode": "ISOLATED", "symbol": "BTCUSDT"}).json()
+    assert view["owner"] == "isolated:BTCUSDT"
+    assert view["collateral"] == {"USDT": "100"}
+    assert view["max_borrowable"] == {"BTC": None, "USDT": "500"}
+    assert rig.get("/api/margin").json() == {"owner": "cross", "open": False, "mode": "CROSS"}
+
+
+def test_margin_refuses_nan_and_infinity_amounts(rig: TestClient) -> None:
+    for amount in ("NaN", "Infinity", "-Infinity", "0", "-1", "ten"):
+        refused = rig.post(
+            "/api/margin/transfer", json={"asset": "USDT", "amount": amount, "to_margin": True}
+        )
+        assert refused.status_code == 400, amount
+        assert "'amount'" in refused.json()["error"]["message"], amount
+    assert rig.get("/api/margin").json()["owner"] == "cross"
+
+
+def test_repay_over_rest_clears_the_loan(rig: TestClient) -> None:
+    # 1 USDT in; borrow 1: collateral 2, debt 1, level 2. Repay 1: debt 0, collateral 1.
+    rig.post("/api/margin/transfer", json={"asset": "USDT", "amount": "1", "to_margin": True})
+    borrowed = rig.post("/api/margin/borrow", json={"asset": "USDT", "amount": "1"})
+    assert borrowed.status_code == 200, borrowed.text
+    assert borrowed.json()["level"] == "2"
+    repaid = rig.post("/api/margin/repay", json={"asset": "USDT", "amount": "1"})
+    assert repaid.status_code == 200, repaid.text
+    assert repaid.json()["loans"] == {}
+    assert repaid.json()["collateral"] == {"USDT": "1"}
