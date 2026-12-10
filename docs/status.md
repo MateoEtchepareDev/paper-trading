@@ -37,7 +37,7 @@ Updated by the lead at the end of each loop (see [development.md](development.md
 | F24 | Traditional markets (yfinance) | R1 | **done** | [F24](specs/F24-traditional-markets.md) | 2026-12-08 |
 | F25 | USDⓈ-M futures | R21 | done | [F25](specs/F25-usdm-futures.md) | |
 | F26 | OTO, OTOCO, take-profit orders, Futures Grid, TWAP, VP | R17, R22 | **done** | [F26](specs/F26-orders-and-bots-phase2.md) | 2026-12-10 |
-| F27 | Bar replay | R14 | todo | | |
+| F27 | Bar replay | R14 | in progress (phase A) | [F27](specs/F27-bar-replay.md) | |
 | F28 | Margin and funding arbitrage | R17, R22 | todo | | |
 | F29 | Docker packaging, README and clean-install test | R12 | todo | | |
 
