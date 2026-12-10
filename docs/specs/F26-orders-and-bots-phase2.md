@@ -1,6 +1,6 @@
 # F26 OTO, OTOCO, take-profit orders, Futures Grid, TWAP and VP
 
-Status: in progress (phase A). Requirements: R17, R22 ([exchange-parity.md](../exchange-parity.md) "Order types" and "Trading bots"). Depends on F14 (order book matcher), F15 (manual trading), F21 (bots), F25 (futures).
+Status: done. Requirements: R17, R22 ([exchange-parity.md](../exchange-parity.md) "Order types" and "Trading bots"). Depends on F14 (order book matcher), F15 (manual trading), F21 (bots), F25 (futures).
 
 ## Goal
 
@@ -227,4 +227,28 @@ Pages were read through a summariser. Re-check values in the Binance UI when the
 
 ## Result
 
-_Not finished._
+Finished 2026-12-10.
+
+**How to test it:**
+
+- Backend: `uv run pytest -q backend/tests/application -k "f26 or f21"` and `uv run pytest -q backend/tests`.
+- Web: `cd web; npm run build; npx playwright test e2e/f26-orders.spec.ts`. The Bots page is at `/bots`; the order forms are on the Spot and Futures pages.
+- Gates: `uv run ruff check .`, `uv run pyright`.
+
+**How it was tested:**
+
+- Phase A (orders), by hand: 19 tests, 17 passing and 2 strict xfail. Covers OTO and OTOCO money, cancel cascades, attached TP/SL on fill, GTD at the 600 s boundary, trailing -2021, and live versus backtest equality.
+- Phase B (algo orders and Futures Grid), by hand: 20 tester tests, all passing. Covers TWAP and VP boundaries, money, restart, grid modes, liquidation and stops. Backtest equals live on scripted prices.
+- Web: 6 F26 e2e tests on the offline market (OTOCO from the form, attached TP/SL, TWAP with progress, Futures Grid preview and backtest then create, Spanish with no English labels, keyboard tabs, axe in both themes).
+- Reserved names: `bot.futures_grid` is refused for a person's save and accepted for the bot service and for the web backtest and start.
+- Gates at close: ruff clean; pytest 871 application tests and 522 other tests (2 skipped); pyright 0 errors; full e2e 16 files in 4 batches, all passing (batch 4 failed once on `trading.spec.ts` "a market buy fills", passed alone and on rerun).
+
+**Known limits:**
+
+- TWAP and VP backtests are exact only on 1m candles.
+- VP participation rates (5%, 10%, 20% of the last minute's volume) are our choice; Binance does not publish them.
+- Missed TWAP slices carry over to the next slice.
+- Spot VP open limit is 20.
+- GTD in backtests is candle-granular.
+- Futures TWAP and VP, long-mode and stop-price grid runs, and a futures live restart are not covered live (only in the tester and backtests).
+- Binance rules were read through a summariser on 2026-12-10; re-check the values in the Binance UI.

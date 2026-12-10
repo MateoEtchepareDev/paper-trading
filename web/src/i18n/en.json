@@ -333,7 +333,9 @@
     "MARKET": "Market",
     "STOP_LIMIT": "Stop-Limit",
     "TRAILING": "Trailing Stop",
-    "OCO": "OCO"
+    "OCO": "OCO",
+    "OTO": "OTO",
+    "OTOCO": "OTOCO"
   },
   "orderType": {
     "MARKET": "Market",
@@ -1160,13 +1162,19 @@
       "page": "Preset Binance bots with Binance's settings. Preview the levels, backtest the settings, then create the bot. Each bot reserves its funds from the spot wallet and returns them when it stops.",
       "grid": "A grid buys below and sells above the price, one level at a time, inside the range you set.",
       "dca": "Each round buys a base order, adds buys as the price falls, and sells at the take-profit target.",
-      "rebalance": "The bot keeps each coin at its target share of the portfolio, and rebalances when a share drifts."
+      "rebalance": "The bot keeps each coin at its target share of the portfolio, and rebalances when a share drifts.",
+      "futures_grid": "A futures grid buys and sells inside a range, with leverage, long, short or both ways. Preview the levels, backtest the settings, then create the bot.",
+      "twap": "TWAP splits the order into equal slices, one a minute, over the duration you set.",
+      "vp": "VP trades a share of the public volume, faster at a higher urgency, and stops at its time limit."
     },
     "tabs": "Bot types",
     "kind": {
       "grid": "Spot Grid",
       "dca": "Spot DCA",
-      "rebalance": "Rebalancing"
+      "rebalance": "Rebalancing",
+      "futures_grid": "Futures Grid",
+      "twap": "TWAP",
+      "vp": "VP"
     },
     "group": {
       "market": "Market",
@@ -1584,7 +1592,9 @@
       "POST_ONLY": "Post only",
       "MARKET": "Market",
       "STOP_LIMIT": "Stop-Limit",
-      "STOP_MARKET": "Stop-Market"
+      "STOP_MARKET": "Stop-Market",
+      "TAKE_PROFIT": "Take-profit",
+      "TAKE_PROFIT_MARKET": "Take-profit market"
     },
     "liquidationLine": "Liquidation ({{side}})",
     "tables": "Positions and orders",
@@ -1651,6 +1661,168 @@
     "removeTierButton": "Remove",
     "addTier": "Add tier",
     "saveBrackets": "Save brackets",
-    "bracketsSaved": "Brackets saved."
+    "bracketsSaved": "Brackets saved.",
+    "tifOption": {
+      "GTC": "Good till cancel",
+      "IOC": "Immediate or cancel",
+      "FOK": "Fill or kill",
+      "GTD": "Good till date"
+    },
+    "timeInForce": "Time in force",
+    "closePosition": "Close the whole position",
+    "closePositionHint": "Closes the whole position when the price triggers. No quantity is sent.",
+    "goodTillDate": "Expires at",
+    "goodTillRequired": "Enter the date and time the order expires.",
+    "attach": "Take profit and stop loss",
+    "attachCheck": "Attach a take profit and a stop loss",
+    "attachHint": "They are placed when this order fills. Leave one price empty to attach only the other.",
+    "takeProfitPrice": "Take-profit price",
+    "stopLossPrice": "Stop-loss price"
+  },
+  "algo": {
+    "list": {
+      "title": "Algo orders",
+      "empty": "No algo orders yet.",
+      "caption": "Algo orders and their progress"
+    },
+    "col": {
+      "id": "ID",
+      "pair": "Pair",
+      "side": "Side",
+      "kind": "Type",
+      "status": "Status",
+      "progress": "Progress",
+      "average": "Average price",
+      "subOrders": "Sub-orders",
+      "action": "Action"
+    },
+    "status": {
+      "WORKING": "Working",
+      "FINISHED": "Finished",
+      "CANCELLED": "Cancelled",
+      "EXPIRED": "Expired"
+    },
+    "action": {
+      "place": "Place {{kind}}",
+      "cancel": "Cancel",
+      "cancelAria": "Cancel algo order {{id}}",
+      "subOrders": "Sub-orders ({{count}})"
+    },
+    "progressOf": "Progress of algo order {{id}}: {{percent}}%",
+    "sub": {
+      "title": "Sub-orders of algo order {{id}}",
+      "empty": "No sub-orders yet."
+    },
+    "label": {
+      "market": "Market",
+      "side": "Side",
+      "quantityTwap": "Quantity (base)",
+      "quantityVp": "Quantity (base)",
+      "duration": "Duration (s)",
+      "timeLimit": "Time limit (s)",
+      "limitPrice": "Limit price (optional)",
+      "urgency": "Urgency"
+    },
+    "help": {
+      "quantity": "The total base quantity to buy or sell over the run.",
+      "duration": "TWAP: the length of the run, 300 to 86,400 seconds. VP: the time limit, 300 to 86,400 seconds.",
+      "limitPrice": "Empty: market slices. With a limit, slices that would trade past it wait.",
+      "urgency": "How fast VP trades against the public volume: low, medium or high."
+    },
+    "durationInvalid": "Enter the duration as a whole number of seconds.",
+    "durationRange": "The duration must be from 300 to 86,400 seconds.",
+    "market": {
+      "spot": "Spot",
+      "futures": "Futures"
+    },
+    "urgency": {
+      "LOW": "Low",
+      "MEDIUM": "Medium",
+      "HIGH": "High"
+    },
+    "placed": "Algo order placed."
+  },
+  "orderList": {
+    "working": "Working order",
+    "pending": "Pending order",
+    "above": "Pending order above the price",
+    "below": "Pending order below the price",
+    "type": "Type",
+    "formLabel": "{{side}} {{kind}} order list",
+    "submit": "Place {{kind}} order",
+    "hint": "The pending order is placed only when the working order fills completely. It takes the working quantity.",
+    "ocoHint": "The pending pair works as an OCO: when one fills, the other is cancelled.",
+    "placed": "Order list placed.",
+    "pendingQuantity": "The pending orders take {{quantity}} {{asset}}: a buy's fee is taken in {{asset}}, so they take the fill after the fee."
+  },
+  "futuresGrid": {
+    "option": {
+      "direction": {
+        "neutral": "Neutral",
+        "long": "Long",
+        "short": "Short"
+      },
+      "mode": {
+        "arithmetic": "Arithmetic",
+        "geometric": "Geometric"
+      },
+      "onStop": {
+        "keep": "Keep the position",
+        "close": "Close the position"
+      }
+    },
+    "label": {
+      "direction": "Direction",
+      "investment": "Investment (initial margin, USDT)",
+      "leverage": "Leverage",
+      "lowerPrice": "Lower price",
+      "upperPrice": "Upper price",
+      "grids": "Number of grids",
+      "mode": "Grid spacing",
+      "triggerPrice": "Trigger price (optional)",
+      "upperStop": "Upper stop price (optional)",
+      "lowerStop": "Lower stop price (optional)",
+      "onStop": "On stop"
+    },
+    "help": {
+      "direction": "Neutral starts flat; long starts long; short starts short.",
+      "investment": "The initial margin the grid reserves from the futures wallet.",
+      "leverage": "A whole number, up to the bracket's maximum for the position size.",
+      "grids": "From 2 to 169 levels.",
+      "mode": "Arithmetic: equal price steps. Geometric: equal ratios between levels.",
+      "triggerPrice": "Optional: the grid starts when the price reaches this level.",
+      "stops": "Optional: the bot stops when the price reaches this level.",
+      "onStop": "Close: the bot closes its position when it stops. Keep: the position stays open."
+    },
+    "gridsInvalid": "Enter the number of grids as a whole number.",
+    "leverageInvalid": "Enter the leverage as a whole number.",
+    "backtest": {
+      "title": "Backtest",
+      "bars": "{{count}} candles of {{symbol}}"
+    },
+    "live": {
+      "title": "Running grid on {{symbol}}",
+      "started": "The bot started. Its numbers refresh below.",
+      "waiting": "Waiting for the first numbers."
+    },
+    "num": {
+      "gridProfit": "Grid profit",
+      "floatingPnl": "Floating P&L",
+      "totalPnl": "Total P&L",
+      "apr": "APR",
+      "runtime": "Runtime",
+      "matched": "Matched trades",
+      "position": "Position",
+      "liquidation": "Liquidation price"
+    },
+    "preview": {
+      "title": "Preview",
+      "levels": "Levels",
+      "leverage": "Leverage",
+      "notional": "Notional per level",
+      "margin": "Margin per level",
+      "profitNet": "Net profit per grid",
+      "initialMargin": "Initial margin"
+    }
   }
 }

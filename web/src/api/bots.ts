@@ -56,7 +56,26 @@ export interface RebalancePreview {
   warnings: string[];
 }
 
-export type BotPreview = GridPreview | DcaPreview | RebalancePreview;
+/* F26 B2: the Futures Grid preview, with the leverage and the margin of each level. */
+export interface FuturesGridPreview {
+  bot: "futures_grid";
+  symbol: string;
+  reference_price: string;
+  levels: string[];
+  leverage: number;
+  notional_per_level: string;
+  margin_per_level: string;
+  profit_per_grid_gross: string;
+  profit_per_grid_net: string;
+  initial_position: string;
+  initial_margin: string;
+  warnings: string[];
+}
+
+export type BotPreview = GridPreview | DcaPreview | RebalancePreview | FuturesGridPreview;
+
+/* The bots the preset routes take: the three spot bots and the Futures Grid (F26). */
+export type BotName = BotKind | "futures_grid";
 
 export type BotNumbers = Record<string, string | number | null>;
 
@@ -104,14 +123,14 @@ export interface RebalanceLiveNumbers {
 }
 
 export interface PreviewBody {
-  bot: BotKind;
+  bot: BotName;
   params: Record<string, unknown>;
   symbol?: string;
   reference_price?: string;
 }
 
 export interface BacktestBody {
-  bot: BotKind;
+  bot: BotName;
   params: Record<string, unknown>;
   symbol: string;
   timeframe: string;
@@ -121,7 +140,7 @@ export interface BacktestBody {
 }
 
 export interface StartBody {
-  bot: BotKind;
+  bot: BotName;
   params: Record<string, unknown>;
   symbol?: string;
   timeframe?: string;

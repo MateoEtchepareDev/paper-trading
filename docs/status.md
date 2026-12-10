@@ -36,7 +36,7 @@ Updated by the lead at the end of each loop (see [development.md](development.md
 | F23 | Bar magnifier | R3 | **done** | [F23](specs/F23-bar-magnifier.md) | 2026-12-08 |
 | F24 | Traditional markets (yfinance) | R1 | **done** | [F24](specs/F24-traditional-markets.md) | 2026-12-08 |
 | F25 | USDⓈ-M futures | R21 | done | [F25](specs/F25-usdm-futures.md) | |
-| F26 | OTO, OTOCO, take-profit orders, Futures Grid, TWAP, VP | R17, R22 | in progress (phase A done; phase B) | [F26](specs/F26-orders-and-bots-phase2.md) | |
+| F26 | OTO, OTOCO, take-profit orders, Futures Grid, TWAP, VP | R17, R22 | **done** | [F26](specs/F26-orders-and-bots-phase2.md) | 2026-12-10 |
 | F27 | Bar replay | R14 | todo | | |
 | F28 | Margin and funding arbitrage | R17, R22 | todo | | |
 | F29 | Docker packaging, README and clean-install test | R12 | todo | | |
@@ -74,6 +74,7 @@ Each entry: date, how to test it, how it was tested, known limits.
 - **F22 Parameter sweeps** (2026-12-08): `uv run pytest -q backend/tests -k f22`. Sweep a strategy over up to 200 combinations, each counted as an attempt first, with a ranked table, a heatmap and an isolated-peak warning; MCP, REST and the web Sweep page. [Details](specs/F22-parameter-sweeps.md#result).
 - **F23 Bar magnifier** (2026-12-08): `uv run pytest -q backend/tests -k f23`. An optional backtest setting that resolves candles where both OCO exits trigger from smaller candles (fetched only for those), with counts on the run. [Details](specs/F23-bar-magnifier.md#result).
 - **F24 Traditional markets** (2026-12-08): `uv run pytest -q backend/tests -k f24`. Stocks, ETFs and indexes from Yahoo (yfinance), stored, charted and backtested with sessions, half days, 252-day annualisation and stock rules. Backtest only: live trading is refused. [Details](specs/F24-traditional-markets.md#result).
+- **F26 OTO, OTOCO, TP orders, Futures Grid, TWAP, VP** (2026-12-10): `cd web; npm run build; npx playwright test e2e/f26-orders.spec.ts` and `uv run pytest -q backend/tests`. Spot OTO and OTOCO, futures take-profit, attached TP/SL, GTD, TWAP and VP algo orders, and `bot.futures_grid`, with web forms in en and es. Tested by 39 tester tests, 6 e2e tests and the full e2e (4 batches). Known limits in the [spec](specs/F26-orders-and-bots-phase2.md#result).
 
 ## Resume here (2026-12-08, paused for a PC restart)
 
@@ -81,7 +82,7 @@ Each entry: date, how to test it, how it was tested, known limits.
 - **F36 n8n:** blocked until Docker Desktop starts (the user is fixing it).
   - Then check that `docker ps -a --filter name=pt-n8n` and `docker volume ls --filter name=pt-n8n` are empty (remove only those exact names), and run `uv run pytest -m n8n -q -s backend/tests/n8n`.
   - The 405 fix for GET and DELETE `/mcp` is untested end to end. See the F36 Progress section.
-- **Now:** F26, phase A (OTO, OTOCO, futures TP orders, attached TP/SL, GTD). Then B (TWAP, VP, Futures Grid), then C (web).
+- **Now:** F27 bar replay.
 - **GitHub:** private repo github.com/MateoEtchepareDev/paper-trading (`origin`), pushed 2026-12-10. The user asked Claude to run all GitHub commands; push `main` after each feature commit. `gh` is logged in as MateoEtchepareDev (the active account).
 - Test policy: builders run only their feature's e2e; the lead runs the full e2e once at feature close, alone (memory).
 - Then F23 to F29, then the whole-project test.

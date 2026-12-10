@@ -381,6 +381,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/algo-orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Algo orders, newest first */
+        get: operations["list_algo_orders_api_algo_orders_get"];
+        put?: never;
+        /** Place a TWAP or VP algo order */
+        post: operations["place_algo_order_api_algo_orders_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/algo-orders/{algo_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One algo order */
+        get: operations["get_algo_order_api_algo_orders__algo_id__get"];
+        put?: never;
+        post?: never;
+        /** Cancel a working algo order */
+        delete: operations["cancel_algo_order_api_algo_orders__algo_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/algo-orders/{algo_id}/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The sub-orders of an algo order */
+        get: operations["algo_sub_orders_api_algo_orders__algo_id__orders_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/bots": {
         parameters: {
             query?: never;
@@ -969,6 +1022,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/orders/lists": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Place a spot OTO or OTOCO list */
+        post: operations["place_list_api_orders_lists_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/orders/{order_id}": {
         parameters: {
             query?: never;
@@ -998,6 +1068,23 @@ export interface paths {
         get: operations["list_positions_api_positions_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/positions/stops": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Attach a take profit and a stop loss to a live futures position */
+        post: operations["position_stops_api_positions_stops_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1753,6 +1840,38 @@ export interface components {
             /** Webhook Host */
             webhook_host: string | null;
         };
+        /** AlgoOrderIn */
+        AlgoOrderIn: {
+            /** Duration S */
+            duration_s: number;
+            /** Kind */
+            kind: string;
+            /** Limit Price */
+            limit_price?: string | null;
+            /**
+             * Market
+             * @default spot
+             */
+            market: string;
+            /**
+             * Position Side
+             * @default BOTH
+             */
+            position_side: string;
+            /** Quantity */
+            quantity: string;
+            /**
+             * Reduce Only
+             * @default false
+             */
+            reduce_only: boolean;
+            /** Side */
+            side: string;
+            /** Symbol */
+            symbol: string;
+            /** Urgency */
+            urgency?: string | null;
+        };
         /** AllowIn */
         AllowIn: {
             /** Ranges */
@@ -2284,6 +2403,17 @@ export interface components {
             /** Wallet */
             wallet: string;
         };
+        /** LegIn */
+        LegIn: {
+            /** Price */
+            price?: string | null;
+            /** Quantity */
+            quantity?: string | null;
+            /** Stop */
+            stop?: string | null;
+            /** Type */
+            type: string;
+        };
         /** LimitsIn */
         LimitsIn: {
             /** Limits */
@@ -2655,10 +2785,19 @@ export interface components {
         Order: {
             /** Client Order Id */
             client_order_id: string;
+            /**
+             * Close Position
+             * @default false
+             */
+            close_position: boolean;
             /** Cummulative Quote Qty */
             cummulative_quote_qty: string;
             /** Executed Qty */
             executed_qty: string;
+            /** Good Till Date */
+            good_till_date?: number | null;
+            /** Link Id */
+            link_id?: number | null;
             /** Order Id */
             order_id: number;
             /**
@@ -2706,20 +2845,37 @@ export interface components {
             update_time: number;
         };
         /**
+         * OrderListIn
+         * @description An OTO (one pending leg) or OTOCO (two: above and below) spot list (F26 A1).
+         */
+        OrderListIn: {
+            /** List Type */
+            list_type: string;
+            /** Pending */
+            pending: components["schemas"]["LegIn"][];
+            /** Side */
+            side: string;
+            /** Symbol */
+            symbol: string;
+            /** Tif */
+            tif?: string | null;
+            working: components["schemas"]["LegIn"];
+        };
+        /**
          * OrderSource
          * @enum {string}
          */
-        OrderSource: "manual" | "llm" | "strategy" | "bot" | "agent";
+        OrderSource: "manual" | "llm" | "strategy" | "bot" | "agent" | "algo";
         /**
          * OrderStatus
          * @enum {string}
          */
-        OrderStatus: "NEW" | "PARTIALLY_FILLED" | "FILLED" | "CANCELED" | "REJECTED" | "EXPIRED";
+        OrderStatus: "NEW" | "PENDING_NEW" | "PARTIALLY_FILLED" | "FILLED" | "CANCELED" | "REJECTED" | "EXPIRED";
         /**
          * OrderType
          * @enum {string}
          */
-        OrderType: "MARKET" | "LIMIT" | "LIMIT_MAKER" | "STOP_LOSS" | "STOP_LOSS_LIMIT" | "TAKE_PROFIT" | "TAKE_PROFIT_LIMIT";
+        OrderType: "MARKET" | "LIMIT" | "LIMIT_MAKER" | "STOP_LOSS" | "STOP_LOSS_LIMIT" | "TAKE_PROFIT" | "TAKE_PROFIT_LIMIT" | "STOP_MARKET" | "TAKE_PROFIT_MARKET";
         /** OrdersPage */
         OrdersPage: {
             /** Items */
@@ -2742,8 +2898,17 @@ export interface components {
         };
         /** PlaceOrderIn */
         PlaceOrderIn: {
+            /** Callback Rate */
+            callback_rate?: string | null;
             /** Client Order Id */
             client_order_id?: string | null;
+            /**
+             * Close Position
+             * @default false
+             */
+            close_position: boolean;
+            /** Good Till Date */
+            good_till_date?: number | null;
             /**
              * Market
              * @default spot
@@ -2771,6 +2936,8 @@ export interface components {
             side: string;
             /** Stop */
             stop?: string | null;
+            /** Stop Loss */
+            stop_loss?: string | null;
             /** Symbol */
             symbol: string;
             /** Take Profit */
@@ -2798,6 +2965,23 @@ export interface components {
             unrealized_usdt: string | null;
             /** Value Usdt */
             value_usdt: string | null;
+        };
+        /**
+         * PositionStopsIn
+         * @description F26 futures: a live position's take profit and stop loss, placed now (closePosition).
+         */
+        PositionStopsIn: {
+            /**
+             * Position Side
+             * @default BOTH
+             */
+            position_side: string;
+            /** Stop Loss */
+            stop_loss?: string | null;
+            /** Symbol */
+            symbol: string;
+            /** Take Profit */
+            take_profit?: string | null;
         };
         /** PreviewIn */
         PreviewIn: {
@@ -3468,7 +3652,7 @@ export interface components {
          * TimeInForce
          * @enum {string}
          */
-        TimeInForce: "GTC" | "IOC" | "FOK";
+        TimeInForce: "GTC" | "IOC" | "FOK" | "GTD";
         /** TokenOut */
         TokenOut: {
             /** Agent Id */
@@ -3764,10 +3948,17 @@ export interface components {
         papertrading__adapters__inbound__rest__schemas__OrderOut: {
             /** Client Order Id */
             client_order_id: string;
+            /**
+             * Close Position
+             * @default false
+             */
+            close_position: boolean;
             /** Cummulative Quote Qty */
             cummulative_quote_qty: string;
             /** Executed Qty */
             executed_qty: string;
+            /** Good Till Date */
+            good_till_date?: number | null;
             locked?: components["schemas"]["LockOut"] | null;
             /** Order Id */
             order_id: number;
@@ -4587,6 +4778,173 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AlertsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_algo_orders_api_algo_orders_get: {
+        parameters: {
+            query?: {
+                status?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    }[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    place_algo_order_api_algo_orders_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlgoOrderIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_algo_order_api_algo_orders__algo_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                algo_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_algo_order_api_algo_orders__algo_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                algo_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    algo_sub_orders_api_algo_orders__algo_id__orders_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                algo_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    }[];
                 };
             };
             /** @description Validation Error */
@@ -5851,6 +6209,39 @@ export interface operations {
             };
         };
     };
+    place_list_api_orders_lists_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderListIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["papertrading__adapters__inbound__rest__schemas__OrderOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_order_api_orders__order_id__get: {
         parameters: {
             query?: {
@@ -5936,6 +6327,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PositionOut"][] | components["schemas"]["FuturesPositionOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    position_stops_api_positions_stops_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PositionStopsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["papertrading__adapters__inbound__rest__schemas__OrderOut"][];
                 };
             };
             /** @description Validation Error */

@@ -386,6 +386,77 @@
         "title": "AlertsOut",
         "type": "object"
       },
+      "AlgoOrderIn": {
+        "additionalProperties": false,
+        "properties": {
+          "duration_s": {
+            "title": "Duration S",
+            "type": "integer"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "limit_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit Price"
+          },
+          "market": {
+            "default": "spot",
+            "title": "Market",
+            "type": "string"
+          },
+          "position_side": {
+            "default": "BOTH",
+            "title": "Position Side",
+            "type": "string"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "string"
+          },
+          "reduce_only": {
+            "default": false,
+            "title": "Reduce Only",
+            "type": "boolean"
+          },
+          "side": {
+            "title": "Side",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "urgency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Urgency"
+          }
+        },
+        "required": [
+          "symbol",
+          "side",
+          "kind",
+          "quantity",
+          "duration_s"
+        ],
+        "title": "AlgoOrderIn",
+        "type": "object"
+      },
       "AllowIn": {
         "additionalProperties": false,
         "properties": {
@@ -2004,6 +2075,53 @@
         "title": "LedgerOut",
         "type": "object"
       },
+      "LegIn": {
+        "additionalProperties": false,
+        "properties": {
+          "price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity"
+          },
+          "stop": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stop"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "title": "LegIn",
+        "type": "object"
+      },
       "LimitsIn": {
         "additionalProperties": false,
         "properties": {
@@ -3325,6 +3443,11 @@
             "title": "Client Order Id",
             "type": "string"
           },
+          "close_position": {
+            "default": false,
+            "title": "Close Position",
+            "type": "boolean"
+          },
           "cummulative_quote_qty": {
             "title": "Cummulative Quote Qty",
             "type": "string"
@@ -3332,6 +3455,28 @@
           "executed_qty": {
             "title": "Executed Qty",
             "type": "string"
+          },
+          "good_till_date": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Good Till Date"
+          },
+          "link_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link Id"
           },
           "order_id": {
             "title": "Order Id",
@@ -3474,13 +3619,62 @@
         "title": "Order",
         "type": "object"
       },
+      "OrderListIn": {
+        "additionalProperties": false,
+        "description": "An OTO (one pending leg) or OTOCO (two: above and below) spot list (F26 A1).",
+        "properties": {
+          "list_type": {
+            "title": "List Type",
+            "type": "string"
+          },
+          "pending": {
+            "items": {
+              "$ref": "#/components/schemas/LegIn"
+            },
+            "title": "Pending",
+            "type": "array"
+          },
+          "side": {
+            "title": "Side",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "tif": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tif"
+          },
+          "working": {
+            "$ref": "#/components/schemas/LegIn"
+          }
+        },
+        "required": [
+          "symbol",
+          "side",
+          "list_type",
+          "working",
+          "pending"
+        ],
+        "title": "OrderListIn",
+        "type": "object"
+      },
       "OrderSource": {
         "enum": [
           "manual",
           "llm",
           "strategy",
           "bot",
-          "agent"
+          "agent",
+          "algo"
         ],
         "title": "OrderSource",
         "type": "string"
@@ -3488,6 +3682,7 @@
       "OrderStatus": {
         "enum": [
           "NEW",
+          "PENDING_NEW",
           "PARTIALLY_FILLED",
           "FILLED",
           "CANCELED",
@@ -3505,7 +3700,9 @@
           "STOP_LOSS",
           "STOP_LOSS_LIMIT",
           "TAKE_PROFIT",
-          "TAKE_PROFIT_LIMIT"
+          "TAKE_PROFIT_LIMIT",
+          "STOP_MARKET",
+          "TAKE_PROFIT_MARKET"
         ],
         "title": "OrderType",
         "type": "string"
@@ -3570,6 +3767,17 @@
       "PlaceOrderIn": {
         "additionalProperties": false,
         "properties": {
+          "callback_rate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Callback Rate"
+          },
           "client_order_id": {
             "anyOf": [
               {
@@ -3580,6 +3788,22 @@
               }
             ],
             "title": "Client Order Id"
+          },
+          "close_position": {
+            "default": false,
+            "title": "Close Position",
+            "type": "boolean"
+          },
+          "good_till_date": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Good Till Date"
           },
           "market": {
             "default": "spot",
@@ -3654,6 +3878,17 @@
               }
             ],
             "title": "Stop"
+          },
+          "stop_loss": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stop Loss"
           },
           "symbol": {
             "title": "Symbol",
@@ -3780,6 +4015,48 @@
           "realized_usdt"
         ],
         "title": "PositionOut",
+        "type": "object"
+      },
+      "PositionStopsIn": {
+        "additionalProperties": false,
+        "description": "F26 futures: a live position's take profit and stop loss, placed now (closePosition).",
+        "properties": {
+          "position_side": {
+            "default": "BOTH",
+            "title": "Position Side",
+            "type": "string"
+          },
+          "stop_loss": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stop Loss"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "take_profit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Take Profit"
+          }
+        },
+        "required": [
+          "symbol"
+        ],
+        "title": "PositionStopsIn",
         "type": "object"
       },
       "PreviewIn": {
@@ -5762,7 +6039,8 @@
         "enum": [
           "GTC",
           "IOC",
-          "FOK"
+          "FOK",
+          "GTD"
         ],
         "title": "TimeInForce",
         "type": "string"
@@ -6648,6 +6926,11 @@
             "title": "Client Order Id",
             "type": "string"
           },
+          "close_position": {
+            "default": false,
+            "title": "Close Position",
+            "type": "boolean"
+          },
           "cummulative_quote_qty": {
             "title": "Cummulative Quote Qty",
             "type": "string"
@@ -6655,6 +6938,17 @@
           "executed_qty": {
             "title": "Executed Qty",
             "type": "string"
+          },
+          "good_till_date": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Good Till Date"
           },
           "locked": {
             "anyOf": [
@@ -7903,6 +8197,219 @@
           }
         },
         "summary": "Remove an alert"
+      }
+    },
+    "/api/algo-orders": {
+      "get": {
+        "operationId": "list_algo_orders_api_algo_orders_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response List Algo Orders Api Algo Orders Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Algo orders, newest first"
+      },
+      "post": {
+        "operationId": "place_algo_order_api_algo_orders_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlgoOrderIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Place Algo Order Api Algo Orders Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Place a TWAP or VP algo order"
+      }
+    },
+    "/api/algo-orders/{algo_id}": {
+      "delete": {
+        "operationId": "cancel_algo_order_api_algo_orders__algo_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "algo_id",
+            "required": true,
+            "schema": {
+              "title": "Algo Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Cancel Algo Order Api Algo Orders  Algo Id  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel a working algo order"
+      },
+      "get": {
+        "operationId": "get_algo_order_api_algo_orders__algo_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "algo_id",
+            "required": true,
+            "schema": {
+              "title": "Algo Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Algo Order Api Algo Orders  Algo Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "One algo order"
+      }
+    },
+    "/api/algo-orders/{algo_id}/orders": {
+      "get": {
+        "operationId": "algo_sub_orders_api_algo_orders__algo_id__orders_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "algo_id",
+            "required": true,
+            "schema": {
+              "title": "Algo Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Algo Sub Orders Api Algo Orders  Algo Id  Orders Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "The sub-orders of an algo order"
       }
     },
     "/api/bots": {
@@ -9781,6 +10288,48 @@
         "summary": "Place a paper order"
       }
     },
+    "/api/orders/lists": {
+      "post": {
+        "operationId": "place_list_api_orders_lists_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderListIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/papertrading__adapters__inbound__rest__schemas__OrderOut"
+                  },
+                  "title": "Response Place List Api Orders Lists Post",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Place a spot OTO or OTOCO list"
+      }
+    },
     "/api/orders/{order_id}": {
       "delete": {
         "operationId": "cancel_order_api_orders__order_id__delete",
@@ -9945,6 +10494,48 @@
           }
         },
         "summary": "Spot positions, or live futures positions with market=futures"
+      }
+    },
+    "/api/positions/stops": {
+      "post": {
+        "operationId": "position_stops_api_positions_stops_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PositionStopsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/papertrading__adapters__inbound__rest__schemas__OrderOut"
+                  },
+                  "title": "Response Position Stops Api Positions Stops Post",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Attach a take profit and a stop loss to a live futures position"
       }
     },
     "/api/runs": {

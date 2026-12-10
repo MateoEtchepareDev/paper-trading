@@ -17,6 +17,7 @@ from papertrading.application.ports import (
 )
 from papertrading.application.run_backtest import drive
 from papertrading.application.runs import code_hash, invalid_request
+from papertrading.bots.params import BOT_TYPES
 from papertrading.domain.engine.settings import BacktestSettings
 from papertrading.domain.engine.step import Engine
 from papertrading.domain.errors import DomainError, ErrorInfo
@@ -116,7 +117,7 @@ class ValidateStrategy:
 
 
 STRATEGY_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
-BOT_NAME = re.compile(r"bot\.(grid|dca|rebalance)")
+BOT_NAME = re.compile(r"bot\.(" + "|".join(BOT_TYPES) + r")")
 RESERVED_PREFIX = "bot."
 
 

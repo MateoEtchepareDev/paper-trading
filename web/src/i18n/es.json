@@ -333,7 +333,9 @@
     "MARKET": "Mercado",
     "STOP_LIMIT": "Stop-límite",
     "TRAILING": "Stop dinámico",
-    "OCO": "OCO"
+    "OCO": "OCO",
+    "OTO": "OTO",
+    "OTOCO": "OTOCO"
   },
   "orderType": {
     "MARKET": "Mercado",
@@ -1159,13 +1161,19 @@
       "page": "Bots predefinidos con la configuración de Binance. Vista previa de los niveles, backtest de la configuración y luego crea el bot. Cada bot reserva sus fondos de la cartera spot y los devuelve al parar.",
       "grid": "Una cuadrícula compra por debajo del precio y vende por encima, nivel a nivel, dentro del rango que defines.",
       "dca": "Cada ronda compra una orden base, añade compras a medida que baja el precio y vende en el objetivo de toma de ganancias.",
-      "rebalance": "El bot mantiene cada moneda en su porcentaje objetivo de la cartera y reequilibra cuando un porcentaje se desvía."
+      "rebalance": "El bot mantiene cada moneda en su porcentaje objetivo de la cartera y reequilibra cuando un porcentaje se desvía.",
+      "futures_grid": "Una cuadrícula de futuros compra y vende dentro de un rango, con apalancamiento, en largo, en corto o en ambos sentidos. Previsualiza los niveles, haz un backtest de los ajustes y luego crea el bot.",
+      "twap": "TWAP divide la orden en porciones iguales, una por minuto, durante la duración que indiques.",
+      "vp": "VP opera una parte del volumen público, más rápido con mayor urgencia, y se detiene al llegar a su límite de tiempo."
     },
     "tabs": "Tipos de bot",
     "kind": {
       "grid": "Cuadrícula spot",
       "dca": "DCA spot",
-      "rebalance": "Rebalanceo"
+      "rebalance": "Rebalanceo",
+      "futures_grid": "Cuadrícula de futuros",
+      "twap": "TWAP",
+      "vp": "VP"
     },
     "group": {
       "market": "Mercado",
@@ -1583,7 +1591,9 @@
       "POST_ONLY": "Solo maker",
       "MARKET": "Mercado",
       "STOP_LIMIT": "Stop límite",
-      "STOP_MARKET": "Stop mercado"
+      "STOP_MARKET": "Stop mercado",
+      "TAKE_PROFIT": "Take-profit",
+      "TAKE_PROFIT_MARKET": "Take-profit a mercado"
     },
     "liquidationLine": "Liquidación ({{side}})",
     "tables": "Posiciones y órdenes",
@@ -1650,6 +1660,168 @@
     "removeTierButton": "Quitar",
     "addTier": "Añadir escalón",
     "saveBrackets": "Guardar escalones",
-    "bracketsSaved": "Escalones guardados."
+    "bracketsSaved": "Escalones guardados.",
+    "tifOption": {
+      "GTC": "Válida hasta cancelar",
+      "IOC": "Inmediata o cancelar",
+      "FOK": "Completa o cancelar",
+      "GTD": "Válida hasta la fecha"
+    },
+    "timeInForce": "Vigencia",
+    "closePosition": "Cerrar toda la posición",
+    "closePositionHint": "Cierra toda la posición cuando el precio activa la orden. No se envía cantidad.",
+    "goodTillDate": "Vence el",
+    "goodTillRequired": "Indica la fecha y la hora en que vence la orden.",
+    "attach": "Take-profit y stop-loss",
+    "attachCheck": "Adjuntar un take-profit y un stop-loss",
+    "attachHint": "Se colocan cuando esta orden se llena. Deja un precio vacío para adjuntar solo el otro.",
+    "takeProfitPrice": "Precio de take-profit",
+    "stopLossPrice": "Precio de stop-loss"
+  },
+  "algo": {
+    "list": {
+      "title": "Órdenes algorítmicas",
+      "empty": "Todavía no hay órdenes algorítmicas.",
+      "caption": "Órdenes algorítmicas y su avance"
+    },
+    "col": {
+      "id": "ID",
+      "pair": "Par",
+      "side": "Lado",
+      "kind": "Tipo",
+      "status": "Estado",
+      "progress": "Avance",
+      "average": "Precio medio",
+      "subOrders": "Sub-órdenes",
+      "action": "Acción"
+    },
+    "status": {
+      "WORKING": "En curso",
+      "FINISHED": "Terminada",
+      "CANCELLED": "Cancelada",
+      "EXPIRED": "Expirada"
+    },
+    "action": {
+      "place": "Colocar {{kind}}",
+      "cancel": "Cancelar",
+      "cancelAria": "Cancelar la orden algorítmica {{id}}",
+      "subOrders": "Sub-órdenes ({{count}})"
+    },
+    "progressOf": "Avance de la orden algorítmica {{id}}: {{percent}} %",
+    "sub": {
+      "title": "Sub-órdenes de la orden algorítmica {{id}}",
+      "empty": "Todavía no hay sub-órdenes."
+    },
+    "label": {
+      "market": "Mercado",
+      "side": "Lado",
+      "quantityTwap": "Cantidad (base)",
+      "quantityVp": "Cantidad (base)",
+      "duration": "Duración (s)",
+      "timeLimit": "Límite de tiempo (s)",
+      "limitPrice": "Precio límite (opcional)",
+      "urgency": "Urgencia"
+    },
+    "help": {
+      "quantity": "La cantidad total del activo base que se compra o vende durante la ejecución.",
+      "duration": "TWAP: la duración de la ejecución, de 300 a 86.400 segundos. VP: el límite de tiempo, de 300 a 86.400 segundos.",
+      "limitPrice": "Vacío: porciones a mercado. Con un límite, las porciones que pasarían de él esperan.",
+      "urgency": "La velocidad con la que VP opera frente al volumen público: baja, media o alta."
+    },
+    "durationInvalid": "Indica la duración como un número entero de segundos.",
+    "durationRange": "La duración debe estar entre 300 y 86.400 segundos.",
+    "market": {
+      "spot": "Spot",
+      "futures": "Futuros"
+    },
+    "urgency": {
+      "LOW": "Baja",
+      "MEDIUM": "Media",
+      "HIGH": "Alta"
+    },
+    "placed": "Orden algorítmica colocada."
+  },
+  "orderList": {
+    "working": "Orden de trabajo",
+    "pending": "Orden pendiente",
+    "above": "Orden pendiente por encima del precio",
+    "below": "Orden pendiente por debajo del precio",
+    "type": "Tipo",
+    "formLabel": "Lista de órdenes {{kind}} de {{side}}",
+    "submit": "Colocar orden {{kind}}",
+    "hint": "La orden pendiente solo se coloca cuando la orden de trabajo se llena por completo. Usa la cantidad de la orden de trabajo.",
+    "ocoHint": "El par pendiente funciona como un OCO: al llenarse una, se cancela la otra.",
+    "placed": "Lista de órdenes colocada.",
+    "pendingQuantity": "Las órdenes pendientes usan {{quantity}} {{asset}}: la comisión de una compra se cobra en {{asset}}, así que usan lo recibido tras la comisión."
+  },
+  "futuresGrid": {
+    "option": {
+      "direction": {
+        "neutral": "Neutral",
+        "long": "Largo",
+        "short": "Corto"
+      },
+      "mode": {
+        "arithmetic": "Aritmética",
+        "geometric": "Geométrica"
+      },
+      "onStop": {
+        "keep": "Mantener la posición",
+        "close": "Cerrar la posición"
+      }
+    },
+    "label": {
+      "direction": "Dirección",
+      "investment": "Inversión (margen inicial, USDT)",
+      "leverage": "Apalancamiento",
+      "lowerPrice": "Precio inferior",
+      "upperPrice": "Precio superior",
+      "grids": "Número de cuadrículas",
+      "mode": "Espaciado de la cuadrícula",
+      "triggerPrice": "Precio de activación (opcional)",
+      "upperStop": "Precio de stop superior (opcional)",
+      "lowerStop": "Precio de stop inferior (opcional)",
+      "onStop": "Al detenerse"
+    },
+    "help": {
+      "direction": "Neutral empieza sin posición; largo empieza en largo; corto empieza en corto.",
+      "investment": "El margen inicial que la cuadrícula reserva de la billetera de futuros.",
+      "leverage": "Un número entero, hasta el máximo del tramo para el tamaño de la posición.",
+      "grids": "De 2 a 169 niveles.",
+      "mode": "Aritmética: pasos de precio iguales. Geométrica: razones iguales entre niveles.",
+      "triggerPrice": "Opcional: la cuadrícula empieza cuando el precio llega a este nivel.",
+      "stops": "Opcional: el bot se detiene cuando el precio llega a este nivel.",
+      "onStop": "Cerrar: el bot cierra su posición al detenerse. Mantener: la posición sigue abierta."
+    },
+    "gridsInvalid": "Indica el número de cuadrículas como un número entero.",
+    "leverageInvalid": "Indica el apalancamiento como un número entero.",
+    "backtest": {
+      "title": "Backtest",
+      "bars": "{{count}} velas de {{symbol}}"
+    },
+    "live": {
+      "title": "Cuadrícula en marcha en {{symbol}}",
+      "started": "El bot se ha iniciado. Sus números se actualizan abajo.",
+      "waiting": "Esperando los primeros números."
+    },
+    "num": {
+      "gridProfit": "Beneficio de la cuadrícula",
+      "floatingPnl": "P&L flotante",
+      "totalPnl": "P&L total",
+      "apr": "APR",
+      "runtime": "Tiempo en marcha",
+      "matched": "Operaciones casadas",
+      "position": "Posición",
+      "liquidation": "Precio de liquidación"
+    },
+    "preview": {
+      "title": "Previsualización",
+      "levels": "Niveles",
+      "leverage": "Apalancamiento",
+      "notional": "Nocional por nivel",
+      "margin": "Margen por nivel",
+      "profitNet": "Beneficio neto por cuadrícula",
+      "initialMargin": "Margen inicial"
+    }
   }
 }

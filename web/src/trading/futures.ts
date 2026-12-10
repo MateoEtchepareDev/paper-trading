@@ -9,32 +9,60 @@ import { checkOrder, type MarketRules, type OrderDraft } from "./rules";
 export const LEVERAGE_MIN = 1;
 export const LEVERAGE_MAX = 125;
 
-export type FuturesKind = "LIMIT" | "POST_ONLY" | "MARKET" | "STOP_LIMIT" | "STOP_MARKET";
+export type FuturesKind =
+  | "LIMIT"
+  | "POST_ONLY"
+  | "MARKET"
+  | "STOP_LIMIT"
+  | "STOP_MARKET"
+  | "TAKE_PROFIT"
+  | "TAKE_PROFIT_MARKET";
 export type FuturesSide = "BUY" | "SELL";
 export type PositionSide = "BOTH" | "LONG" | "SHORT";
-export type FuturesField = "price" | "quantity" | "stop";
+export type FuturesField = "price" | "quantity" | "stop" | "takeProfit" | "stopLoss";
+export type FuturesTif = "GTC" | "IOC" | "FOK" | "GTD";
 
 export interface FuturesValues {
   price: string;
   quantity: string;
   stop: string;
+  /* F26: the attached take profit and stop loss (placed when the order fills). */
+  takeProfit?: string;
+  stopLoss?: string;
 }
 
 export const EMPTY_FUTURES_VALUES: FuturesValues = { price: "", quantity: "", stop: "" };
-export const FUTURES_KINDS: readonly FuturesKind[] = ["LIMIT", "POST_ONLY", "MARKET", "STOP_LIMIT", "STOP_MARKET"];
+export const FUTURES_KINDS: readonly FuturesKind[] = [
+  "LIMIT",
+  "POST_ONLY",
+  "MARKET",
+  "STOP_LIMIT",
+  "STOP_MARKET",
+  "TAKE_PROFIT",
+  "TAKE_PROFIT_MARKET",
+];
+/* The kinds with a time in force (post only and market orders have none). */
+export const TIF_KINDS: readonly FuturesKind[] = ["LIMIT", "STOP_LIMIT", "TAKE_PROFIT"];
+/* The kinds that can close the whole position with closePosition. */
+export const CLOSE_POSITION_KINDS: readonly FuturesKind[] = ["STOP_MARKET", "TAKE_PROFIT_MARKET"];
+/* The kinds an attached take profit and stop loss can go on (not the take-profit kinds). */
+export const ATTACH_KINDS: readonly FuturesKind[] = ["LIMIT", "POST_ONLY", "MARKET", "STOP_LIMIT", "STOP_MARKET"];
 
 export interface FieldProblem {
   key: string;
   details: Record<string, string>;
 }
 
-export function fieldsOf(kind: FuturesKind): FuturesField[] {
+/* The fields a kind needs. closePosition takes no quantity: the whole position closes. */
+export function fieldsOf(kind: FuturesKind, closePosition = false): FuturesField[] {
   switch (kind) {
     case "MARKET":
       return ["quantity"];
     case "STOP_MARKET":
-      return ["stop", "quantity"];
+    case "TAKE_PROFIT_MARKET":
+      return closePosition ? ["stop"] : ["stop", "quantity"];
     case "STOP_LIMIT":
+    case "TAKE_PROFIT":
       return ["stop", "price", "quantity"];
     case "LIMIT":
     case "POST_ONLY":
@@ -50,6 +78,10 @@ function draftOf(kind: FuturesKind, values: FuturesValues): OrderDraft {
       return { kind: "STOP_LOSS", stop: values.stop, quantity: values.quantity };
     case "STOP_LIMIT":
       return { kind: "STOP_LOSS_LIMIT", stop: values.stop, price: values.price, quantity: values.quantity };
+    case "TAKE_PROFIT":
+      return { kind: "STOP_LOSS_LIMIT", stop: values.stop, price: values.price, quantity: values.quantity };
+    case "TAKE_PROFIT_MARKET":
+      return { kind: "STOP_LOSS", stop: values.stop, quantity: values.quantity };
     case "LIMIT":
     case "POST_ONLY":
       return { kind: "LIMIT", price: values.price, quantity: values.quantity };
@@ -61,10 +93,11 @@ export function checkFuturesOrder(
   kind: FuturesKind,
   values: FuturesValues,
   rules: MarketRules,
+  closePosition = false,
 ): Map<FuturesField, FieldProblem> {
   const found = new Map<FuturesField, FieldProblem>();
-  for (const field of fieldsOf(kind)) {
-    const value = values[field];
+  for (const field of fieldsOf(kind, closePosition)) {
+    const value = values[field] ?? "";
     if (value === "") {
       found.set(field, { key: "order.required", details: {} });
     } else if (!isDecimal(value)) {
@@ -74,7 +107,8 @@ export function checkFuturesOrder(
   if (found.size > 0) {
     return found;
   }
-  for (const problem of checkOrder(draftOf(kind, values), rules)) {
+  const draft = draftOf(kind, values);
+  for (const problem of checkOrder(closePosition ? { ...draft, quantity: undefined } : draft, rules)) {
     if (problem.field === "takeProfit") {
       continue;
     }
@@ -86,6 +120,41 @@ export function checkFuturesOrder(
 export interface OrderOptions {
   reduceOnly: boolean;
   positionSide: PositionSide;
+  /* F26: closePosition (STOP_MARKET and TAKE_PROFIT_MARKET), a time in force, and the attached
+     take profit and stop loss in price text; a blank attached price is not sent. */
+  closePosition?: boolean;
+  tif?: FuturesTif;
+  goodTillDate?: number;
+  takeProfit?: string;
+  stopLoss?: string;
+}
+
+/* The date and time of a datetime-local value as milliseconds, or undefined when it is not a date. */
+export function expiryMs(value: string): number | undefined {
+  const ms = new Date(value).getTime();
+  return value === "" || Number.isNaN(ms) ? undefined : ms;
+}
+
+/* The attached take profit and stop loss of a request, from the form's text (blank ones are left out). */
+function attachedOf(options: OrderOptions): Partial<PlaceOrderBody> {
+  const extra: Partial<PlaceOrderBody> = {};
+  if (options.takeProfit !== undefined && options.takeProfit !== "") {
+    extra.take_profit = options.takeProfit;
+  }
+  if (options.stopLoss !== undefined && options.stopLoss !== "") {
+    extra.stop_loss = options.stopLoss;
+  }
+  return extra;
+}
+
+/* The time in force sent with a kind: the form's choice, else GTC (the default of the limit kinds). */
+function tifOf(options: OrderOptions): Partial<PlaceOrderBody> {
+  if (options.tif === undefined) {
+    return {};
+  }
+  return options.tif === "GTD"
+    ? { tif: "GTD", good_till_date: options.goodTillDate }
+    : { tif: options.tif };
 }
 
 export function futuresBody(
@@ -102,24 +171,45 @@ export function futuresBody(
     reduce_only: options.reduceOnly,
     position_side: options.positionSide,
   };
+  /* closePosition replaces the quantity and cannot carry reduce-only (Binance's refusal). */
+  const closing = options.closePosition === true && CLOSE_POSITION_KINDS.includes(kind);
+  const sized = closing ? { ...base, reduce_only: false, close_position: true } : base;
+  const attached = ATTACH_KINDS.includes(kind) && !closing ? attachedOf(options) : {};
+  const tif = TIF_KINDS.includes(kind) ? tifOf({ ...options, tif: options.tif ?? "GTC" }) : {};
   switch (kind) {
     case "LIMIT":
-      return { ...base, type: "LIMIT", price: values.price, quantity: values.quantity, tif: "GTC" };
+      return { ...sized, ...attached, type: "LIMIT", price: values.price, quantity: values.quantity, ...tif };
     case "POST_ONLY":
-      return { ...base, type: "LIMIT_MAKER", price: values.price, quantity: values.quantity };
+      return { ...sized, ...attached, type: "LIMIT_MAKER", price: values.price, quantity: values.quantity };
     case "MARKET":
-      return { ...base, type: "MARKET", quantity: values.quantity };
+      return { ...sized, ...attached, type: "MARKET", quantity: values.quantity };
     case "STOP_LIMIT":
       return {
-        ...base,
+        ...sized,
+        ...attached,
         type: "STOP_LOSS_LIMIT",
         stop: values.stop,
         price: values.price,
         quantity: values.quantity,
-        tif: "GTC",
+        ...tif,
       };
     case "STOP_MARKET":
-      return { ...base, type: "STOP_LOSS", stop: values.stop, quantity: values.quantity };
+      return closing
+        ? { ...sized, type: "STOP_LOSS", stop: values.stop }
+        : { ...sized, ...attached, type: "STOP_LOSS", stop: values.stop, quantity: values.quantity };
+    case "TAKE_PROFIT":
+      return {
+        ...sized,
+        type: "TAKE_PROFIT",
+        stop: values.stop,
+        price: values.price,
+        quantity: values.quantity,
+        ...tif,
+      };
+    case "TAKE_PROFIT_MARKET":
+      return closing
+        ? { ...sized, type: "TAKE_PROFIT_MARKET", stop: values.stop }
+        : { ...sized, type: "TAKE_PROFIT_MARKET", stop: values.stop, quantity: values.quantity };
   }
 }
 

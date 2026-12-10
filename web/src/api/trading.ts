@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { deleteJson, getJson, postJson, putJson } from "./client";
 import type {
+  OrderListBody,
   Balance,
   CancelResult,
   Candle,
@@ -167,6 +168,15 @@ export function usePlaceOrder() {
   const refresh = useTradingRefresh();
   return useMutation({
     mutationFn: (body: PlaceOrderBody) => postJson<Order[]>("/api/orders", body),
+    onSuccess: refresh,
+  });
+}
+
+/* F26: a spot OTO or OTOCO list, placed as one request. */
+export function usePlaceOrderList() {
+  const refresh = useTradingRefresh();
+  return useMutation({
+    mutationFn: (body: OrderListBody) => postJson<Order[]>("/api/orders/lists", body),
     onSuccess: refresh,
   });
 }

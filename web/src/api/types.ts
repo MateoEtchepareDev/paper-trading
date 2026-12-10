@@ -19,4 +19,7 @@ export type CancelResult = Schemas["CancelOut"];
 export type FeedEvent = Schemas["papertrading__adapters__inbound__rest__routes__events__EventOut"];
 export type Alert = Schemas["AlertOut"];
 export type AlertsState = Schemas["AlertsOut"];
-export type PlaceOrderBody = Schemas["PlaceOrderIn"];
+/* close_position defaults to false on the backend; the spot and futures bodies may leave it out. */
+export type PlaceOrderBody = Omit<Schemas["PlaceOrderIn"], "close_position"> & { close_position?: boolean };
+export type OrderListBody = Schemas["OrderListIn"];
+export type AlgoOrderBody = Schemas["AlgoOrderIn"];

@@ -1,6 +1,7 @@
-/* The spot order form: Buy or Sell, five order types, an amount slider over the free balance, a
-   total and the estimated fee. Local checks match the backend's filters; the backend's error is
-   shown at the field it names. The confirmation dialog appears only when the person turned it on. */
+/* The spot order form: Buy or Sell, five order types and the OTO and OTOCO lists (F26), an amount
+   slider over the free balance, a total and the estimated fee. Local checks match the backend's
+   filters; the backend's error is shown at the field it names. The confirmation dialog appears only
+   when the person turned it on. */
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -23,13 +24,21 @@ import { baseOf, confirmOrdersOn, quoteOf } from "../trading/prefs";
 import { checkOrder, type OrderDraft } from "../trading/rules";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { ErrorNotice } from "./ErrorNotice";
+import { OrderListForm } from "./OrderListForm";
 import { Tabs } from "./Tabs";
+import { LIST_KINDS, type ListKind } from "../trading/lists";
 
 type Side = "BUY" | "SELL";
 type FormKind = "LIMIT" | "MARKET" | "STOP_LIMIT" | "TRAILING" | "OCO";
+type TabKind = FormKind | ListKind;
 type FieldKey = "price" | "quantity" | "quote" | "stop" | "takeProfit" | "trailing";
 
 const KINDS: readonly FormKind[] = ["LIMIT", "MARKET", "STOP_LIMIT", "TRAILING", "OCO"];
+const TAB_KINDS: readonly TabKind[] = [...KINDS, ...LIST_KINDS];
+
+function isListKind(kind: TabKind): kind is ListKind {
+  return kind === "OTO" || kind === "OTOCO";
+}
 const PERCENTS = [25, 50, 75, 100] as const;
 const BNB_DISCOUNT = "0.75";
 
@@ -221,12 +230,65 @@ function problemsOf(kind: FormKind, side: Side, values: Values, market: Market) 
 
 export function OrderForm({ symbol, market, balances, fees, picked }: OrderFormProps) {
   const { t } = useTranslation();
+  const [side, setSide] = useState<Side>("BUY");
+  const [kind, setKind] = useState<TabKind>("LIMIT");
+  const sideLabel = side === "BUY" ? t("side.BUY") : t("side.SELL");
+  const typeLabel = t(`orderForm.${kind}`);
+  return (
+    <section className="order-form" aria-labelledby="order-title">
+      <h2 id="order-title" className="panel-title">
+        {t("order.title")}
+      </h2>
+      <div className="side-switch" role="group" aria-label={t("order.side")}>
+        {(["BUY", "SELL"] as const).map((option) => (
+          <button
+            key={option}
+            type="button"
+            aria-pressed={side === option}
+            className={`side ${option.toLowerCase()}${side === option ? " is-selected" : ""}`}
+            onClick={() => setSide(option)}
+          >
+            {t(`side.${option}`)}
+          </button>
+        ))}
+      </div>
+      <Tabs
+        label={t("order.type")}
+        items={TAB_KINDS.map((id) => ({ id, label: t(`orderForm.${id}`) }))}
+        value={kind}
+        onChange={setKind}
+      />
+      {isListKind(kind) ? (
+        <OrderListForm key={kind} side={side} kind={kind} symbol={symbol} market={market} />
+      ) : (
+        <SingleOrderForm
+          side={side}
+          kind={kind}
+          symbol={symbol}
+          market={market}
+          balances={balances}
+          fees={fees}
+          picked={picked}
+          label={{ side: sideLabel, type: typeLabel }}
+        />
+      )}
+    </section>
+  );
+}
+
+interface SingleProps extends OrderFormProps {
+  side: Side;
+  kind: FormKind;
+  label: { side: string; type: string };
+}
+
+function SingleOrderForm({ symbol, market, balances, fees, picked, side, kind, label }: SingleProps) {
+  const { t } = useTranslation();
   const { locale } = useLanguage();
   const place = usePlaceOrder();
-  const [side, setSide] = useState<Side>("BUY");
-  const [kind, setKind] = useState<FormKind>("LIMIT");
   const [values, setValues] = useState<Values>(EMPTY);
   const [percent, setPercent] = useState(0);
+  const [percentSide, setPercentSide] = useState<Side>(side);
   const [confirming, setConfirming] = useState(false);
   const [serverError, setServerError] = useState<ApiError | null>(null);
   const [appliedPick, setAppliedPick] = useState(0);
@@ -236,6 +298,12 @@ export function OrderForm({ symbol, market, balances, fees, picked }: OrderFormP
 
   const base = baseOf(symbol);
   const quote = quoteOf(symbol);
+
+  /* The slider starts again at 0 when the side changes. */
+  if (percentSide !== side) {
+    setPercentSide(side);
+    setPercent(0);
+  }
 
   /* A price picked in the book is applied once: the sequence number says which pick is new. */
   if (picked !== null && picked.seq !== appliedPick) {
@@ -351,8 +419,8 @@ export function OrderForm({ symbol, market, balances, fees, picked }: OrderFormP
     return null;
   }
 
-  const sideLabel = side === "BUY" ? t("side.BUY") : t("side.SELL");
-  const typeLabel = t(`orderForm.${kind}`);
+  const sideLabel = label.side;
+  const typeLabel = label.type;
   const shows = (field: FieldKey) => fieldsOf(kind, side).includes(field);
   const invalid = (field: FieldKey) => problems.has(field) || serverField === field;
   const priceLabel = kind === "OCO" ? t("order.limitPrice") : t("order.price");
@@ -387,35 +455,7 @@ export function OrderForm({ symbol, market, balances, fees, picked }: OrderFormP
   }
 
   return (
-    <section className="order-form" aria-labelledby="order-title">
-      <h2 id="order-title" className="panel-title">
-        {t("order.title")}
-      </h2>
-      <div className="side-switch" role="group" aria-label={t("order.side")}>
-        {(["BUY", "SELL"] as const).map((option) => (
-          <button
-            key={option}
-            type="button"
-            aria-pressed={side === option}
-            className={`side ${option.toLowerCase()}${side === option ? " is-selected" : ""}`}
-            onClick={() => {
-              setSide(option);
-              setPercent(0);
-            }}
-          >
-            {t(`side.${option}`)}
-          </button>
-        ))}
-      </div>
-      <Tabs
-        label={t("order.type")}
-        items={KINDS.map((id) => ({ id, label: t(`orderForm.${id}`) }))}
-        value={kind}
-        onChange={(next) => {
-          setKind(next);
-          setServerError(null);
-        }}
-      />
+    <>
       <form onSubmit={onSubmit} noValidate aria-label={t("order.formLabel", { side: sideLabel, type: typeLabel })}>
         <p className="hint">
           {t("order.available")}: <span className="num">{formatDecimal(available, locale)}</span>{" "}
@@ -471,6 +511,6 @@ export function OrderForm({ symbol, market, balances, fees, picked }: OrderFormP
           </p>
         </ConfirmDialog>
       ) : null}
-    </section>
+    </>
   );
 }

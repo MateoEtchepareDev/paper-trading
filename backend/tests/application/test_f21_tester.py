@@ -30,7 +30,7 @@ from application.f21_support import (
 from application.paper_support import Clock
 from papertrading.adapters.outbound.storage.database import Database
 from papertrading.adapters.outbound.storage.strategy_store import SqliteStrategyStore
-from papertrading.application.strategies import StrategyService, reject_reserved
+from papertrading.application.strategies import StrategyService, reject_reserved, validate_name
 from papertrading.bots.dca import DCA_CODE, dca_params
 from papertrading.bots.grid import GRID_CODE, grid_levels, grid_params, grid_preview
 from papertrading.bots.numbers import grid_numbers
@@ -632,11 +632,17 @@ def test_threshold_sent_as_a_json_float_is_accepted() -> None:
 # --- Reserved names -------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("name", ["bot.grid", "bot.dca", "bot.rebalance"])
+@pytest.mark.parametrize("name", ["bot.grid", "bot.dca", "bot.rebalance", "bot.futures_grid"])
 def test_reserved_bot_names_are_rejected(name: str) -> None:
     with pytest.raises(DomainError) as caught:
         reject_reserved(name)
     assert caught.value.info.location == "name"
+
+
+def test_futures_grid_bot_name_is_a_valid_reference() -> None:
+    validate_name("bot.futures_grid")  # the web backtest and start use this name
+    with pytest.raises(DomainError):
+        validate_name("bot.futures")
 
 
 async def test_save_strategy_refuses_the_reserved_names_and_keeps_user_names(
@@ -654,7 +660,7 @@ async def test_save_strategy_refuses_the_reserved_names_and_keeps_user_names(
         _NoMarket(),  # type: ignore[arg-type]
         Clock(NOW),
     )
-    for name in ("bot.grid", "bot.dca", "bot.rebalance"):
+    for name in ("bot.grid", "bot.dca", "bot.rebalance", "bot.futures_grid"):
         with pytest.raises(DomainError):
             await strategies.save(name, "class X:\n    pass\n")
     # A name that merely starts with "bot" is not reserved; it fails only the name rule for dots.

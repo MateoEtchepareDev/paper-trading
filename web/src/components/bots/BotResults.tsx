@@ -161,7 +161,10 @@ export function PreviewView({ preview, timeframe }: { preview: BotPreview; timef
   if (preview.bot === "dca") {
     return <DcaPreviewView preview={preview} timeframe={timeframe} />;
   }
-  return <RebalancePreviewView preview={preview} />;
+  if (preview.bot === "rebalance") {
+    return <RebalancePreviewView preview={preview} />;
+  }
+  return null;
 }
 
 export function BacktestView({ result, kind }: { result: BotBacktest; kind: "grid" | "dca" | "rebalance" }) {
