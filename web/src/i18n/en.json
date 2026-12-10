@@ -96,7 +96,8 @@
     "settings": "Settings",
     "futures": "Futures",
     "bots": "Bots",
-    "later": "later"
+    "later": "later",
+    "margin": "Margin"
   },
   "top": {
     "label": "Status"
@@ -548,7 +549,8 @@
     "transferForm": "Transfer",
     "transferSubmit": "Move from {{from}} to {{to}}",
     "transferDone": "Transfer done.",
-    "transferBalances": "Free {{asset}}: spot {{spot}}, futures {{futures}}."
+    "transferBalances": "Free {{asset}}: spot {{spot}}, futures {{futures}}.",
+    "margin": "Margin"
   },
   "severity": {
     "info": "Info",
@@ -1257,7 +1259,8 @@
       "rebalance": "Rebalancing",
       "futures_grid": "Futures Grid",
       "twap": "TWAP",
-      "vp": "VP"
+      "vp": "VP",
+      "funding_arb": "Funding Arbitrage"
     },
     "group": {
       "market": "Market",
@@ -1506,6 +1509,70 @@
     "warn": {
       "outside": "The price is outside the range: nothing is placed until it returns.",
       "other": "The bot reports a warning. Check the settings."
+    },
+    "funding": {
+      "title": "Funding Rate Arbitrage",
+      "intro": "A spot long and a USDⓈ-M futures short, the same size, collect the funding while the price risk cancels. Only Positive Carry runs live; the bot reserves its investment from the spot wallet.",
+      "form": "Funding Rate Arbitrage settings",
+      "symbol": "Pair",
+      "investment": "Investment (USDT)",
+      "buffer": "Buffer (%)",
+      "leverage": "Futures leverage",
+      "entrySpread": "Entry spread (%)",
+      "exitSpread": "Exit spread (%)",
+      "reference": "Reference spot price",
+      "referenceHint": "The preview sizes the position at this price. The backtest uses the stored candles of the period.",
+      "from": "Backtest from",
+      "to": "Backtest to",
+      "preview": "Preview",
+      "backtest": "Backtest",
+      "start": "Start",
+      "end": "End",
+      "problem": {
+        "symbol": "Enter a pair, for example BTCUSDT.",
+        "investment": "The investment must be a positive number.",
+        "buffer": "The buffer must be between 0 and 90.",
+        "leverage": "The leverage must be a whole number from 1 to 20.",
+        "spread": "The spreads must be numbers."
+      },
+      "previewTitle": "Preview",
+      "backtestTitle": "Backtest",
+      "rate3d": "3-day funding rate",
+      "direction": "Direction",
+      "dir": {
+        "positive_carry": "Positive Carry",
+        "reverse_carry": "Reverse Carry"
+      },
+      "apr": "APR (%)",
+      "deployed": "Deployed",
+      "quantity": "Quantity (base)",
+      "notional": "Notional",
+      "state": "Result",
+      "stateValue": {
+        "open": "Still open at the end",
+        "liquidated": "Liquidated",
+        "stopped": "Stopped"
+      },
+      "periods": "Funding periods",
+      "running": "Running bot {{id}}",
+      "status": {
+        "waiting": "Waiting for the entry spread",
+        "open": "Open: both legs held",
+        "kept": "Stopped with the legs kept",
+        "stopped": "Stopped",
+        "liquidated": "Liquidated"
+      },
+      "spotNotional": "Spot notional",
+      "futuresNotional": "Futures notional",
+      "liquidation": "Futures liquidation price",
+      "periodsCollected": "Funding periods collected",
+      "num": {
+        "funding_collected": "Funding collected",
+        "basis_pnl": "Basis P&L",
+        "fees": "Fees",
+        "net": "Net",
+        "apr": "APR (%)"
+      }
     }
   },
   "sweeps": {
@@ -1907,5 +1974,76 @@
       "profitNet": "Net profit per grid",
       "initialMargin": "Initial margin"
     }
+  },
+  "marginPage": {
+    "title": "Margin",
+    "intro": "Borrow against the cross or isolated margin account, trade with auto-borrow, and watch the margin level. Interest accrues hourly. Times are UTC.",
+    "modes": "Margin mode",
+    "mode": {
+      "CROSS": "Cross",
+      "ISOLATED": "Isolated"
+    },
+    "pair": "Isolated pair (USDT pair)",
+    "noAccount": "No margin account yet. Move funds from Spot to Margin on the Wallet page, or place a margin order to open it.",
+    "account": "{{mode}} margin account",
+    "approximate": "Approximate",
+    "status": {
+      "ok": "OK",
+      "margin_call": "Margin call",
+      "liquidation": "Liquidation"
+    },
+    "banner": {
+      "margin_call": "Margin call: the margin level is at or below the call level.",
+      "liquidation": "Liquidation: the margin level reached the liquidation level and the debt is being sold."
+    },
+    "bannerHint": {
+      "margin_call": "Repay part of the debt or move funds to margin to raise the level before it reaches liquidation.",
+      "liquidation": "The position was sold to repay the debt. The liquidation fee applies to the debt repaid."
+    },
+    "level": "Margin level",
+    "callLevel": "Margin call level",
+    "liquidationLevel": "Liquidation level",
+    "hourlyRate": "Hourly interest rate",
+    "liquidationFee": "Liquidation fee",
+    "interestCharged": "Interest charged",
+    "minLevel": "Lowest margin level",
+    "liquidations": "Liquidations",
+    "badDebt": "Bad debt",
+    "assetsCaption": "Assets, debt and trigger prices",
+    "noAssets": "No assets in this account.",
+    "asset": "Asset",
+    "amount": "Amount",
+    "collateral": "Collateral",
+    "borrowed": "Borrowed",
+    "interest": "Interest",
+    "maxBorrowable": "Max borrowable",
+    "callPrice": "Margin call price",
+    "liquidationPrice": "Liquidation price",
+    "borrow": "Borrow",
+    "repay": "Repay",
+    "borrowForm": "Borrow",
+    "repayForm": "Repay",
+    "maxBorrowHint": "Up to {{max}} {{asset}} can be borrowed now.",
+    "debtHint": "The debt is {{debt}} {{asset}}, interest included. Interest is repaid first.",
+    "repayAll": "Repay all",
+    "borrowSubmit": "Borrow {{asset}}",
+    "repaySubmit": "Repay {{asset}}",
+    "borrowDone": "Borrow done.",
+    "repayDone": "Repay done.",
+    "problemAmount": "Enter an amount above zero.",
+    "problemMax": "The amount is more than the maximum borrowable.",
+    "problemDebt": "The amount is more than the debt, interest included.",
+    "order": "Margin order",
+    "orderForm": "Margin order",
+    "autoBorrow": "Auto-borrow: when the free margin balance is short of the order, the shortfall is borrowed first, up to the maximum borrowable.",
+    "placeSubmit": "Place {{side}} {{symbol}} (margin)",
+    "orderDone": "Margin order placed.",
+    "problemQuantity": "Enter a quantity above zero.",
+    "problemPrice": "A limit order needs a price above zero.",
+    "orders": "Margin orders",
+    "cancelAria": "Cancel margin order {{id}}",
+    "openOrders": "Open margin orders",
+    "history": "Margin order history",
+    "noOrders": "No margin orders."
   }
 }

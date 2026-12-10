@@ -460,8 +460,25 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Backtest a bot (an attempt) */
+        /** Backtest a bot (an attempt); a funding arbitrage bot returns its simulated numbers */
         post: operations["backtest_api_bots_backtest_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/bots/funding/{bot_id}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** End a funding arbitrage bot; close=false keeps both legs open */
+        post: operations["stop_funding_api_bots_funding__bot_id__stop_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -511,7 +528,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Start a bot on live prices */
+        /** Start a bot on live prices; a funding arbitrage bot returns its bot_id and state */
         post: operations["start_api_bots_start_post"];
         delete?: never;
         options?: never;
@@ -908,6 +925,74 @@ export interface paths {
         put?: never;
         /** Stop a live run */
         post: operations["stop_live_api_live__run_id__stop_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/margin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The margin account: level, status, debt and interest */
+        get: operations["get_margin_api_margin_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/margin/borrow": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Borrow an asset into the margin account */
+        post: operations["borrow_api_margin_borrow_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/margin/repay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Repay a borrowed asset from the margin account */
+        post: operations["repay_api_margin_repay_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/margin/transfer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Move an asset between spot and the margin account */
+        post: operations["transfer_api_margin_transfer_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2671,6 +2756,44 @@ export interface components {
             run_id: string;
             /** Total */
             total: number;
+        };
+        /**
+         * MarginIn
+         * @description A margin command. mode is CROSS or ISOLATED; symbol is the USDT pair when ISOLATED.
+         *     leverage is optional: omitted, the account keeps the leverage it was opened with (else 3).
+         */
+        MarginIn: {
+            /** Amount */
+            amount: string;
+            /** Asset */
+            asset: string;
+            /** Leverage */
+            leverage?: number | null;
+            /**
+             * Mode
+             * @default CROSS
+             */
+            mode: string;
+            /** Symbol */
+            symbol?: string | null;
+        };
+        /** MarginTransferIn */
+        MarginTransferIn: {
+            /** Amount */
+            amount: string;
+            /** Asset */
+            asset: string;
+            /** Leverage */
+            leverage?: number | null;
+            /**
+             * Mode
+             * @default CROSS
+             */
+            mode: string;
+            /** Symbol */
+            symbol?: string | null;
+            /** To Margin */
+            to_margin: boolean;
         };
         /** MarketOut */
         MarketOut: {
@@ -5199,7 +5322,44 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BacktestOut"];
+                    "application/json": components["schemas"]["BacktestOut"] | {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stop_funding_api_bots_funding__bot_id__stop_post: {
+        parameters: {
+            query?: {
+                close?: boolean;
+            };
+            header?: never;
+            path: {
+                bot_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
             /** @description Validation Error */
@@ -5300,7 +5460,9 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["StartOut"];
+                    "application/json": components["schemas"]["StartOut"] | {
+                        [key: string]: unknown;
+                    };
                 };
             };
             /** @description Validation Error */
@@ -6145,6 +6307,146 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["papertrading__adapters__inbound__rest__routes__live__StopOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_margin_api_margin_get: {
+        parameters: {
+            query?: {
+                mode?: string;
+                symbol?: string | null;
+                leverage?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    borrow_api_margin_borrow_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MarginIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    repay_api_margin_repay_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MarginIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    transfer_api_margin_transfer_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MarginTransferIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
             /** @description Validation Error */

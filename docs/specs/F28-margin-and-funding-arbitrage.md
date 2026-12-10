@@ -1,6 +1,6 @@
 # F28 Margin and funding arbitrage
 
-Status: todo (phase A in progress next). Requirements: R17, R22 ([exchange-parity.md](../exchange-parity.md) "Sections" (Margin, phase 3), "Trading bots" (Funding arbitrage, phase 3), "Wallet"). Depends on F05 (account), F15 and F19 (wallets and spot pages), F21 (bots), F25 (futures: funding, mark price, margin), F26 (algo and order rules), F16 (live runs).
+Status: in progress (phases A, B and the web C are built; F28 is not done: see the margin valuation gap under Result). Requirements: R17, R22 ([exchange-parity.md](../exchange-parity.md) "Sections" (Margin, phase 3), "Trading bots" (Funding arbitrage, phase 3), "Wallet"). Depends on F05 (account), F15 and F19 (wallets and spot pages), F21 (bots), F25 (futures: funding, mark price, margin), F26 (algo and order rules), F16 (live runs).
 
 ## Goal
 
@@ -159,3 +159,28 @@ Read on the [Funding Rate Arbitrage Bot FAQ](https://www.binance.com/en/support/
 - 2026-12-10: F28 (phase B, part): `bot.funding_arb` registered in BOT_TYPES with its settings (USDT pairs, buffer, leverage, spreads) and the backtest through BotService on spot, mark and funding candles; 13 new tests by hand, all gates green (domain 929, application groups 1 to 5, adapters 518, rest 14, pyright 0). Not built: the live two-leg driver (AgentRun places through one venue per session), restart and backtest-equals-live tests, MCP and REST preview, backtest and start for the bot, the margin-long variant, reverse carry.
 - 2026-12-10: F28 (phase B): phase B done. Live through FundingArbLive with both legs (spot long on a sub-wallet, futures short on the owner's futures account), restart restores the legs, REST and MCP paths. Limits: no reverse carry, no margin variant, isolated margin not live. Gates: ruff clean, pyright 0 errors, application groups 1 to 6 passed, adapters 519 passed (2 skipped), rest and other backend 14 passed.
 - 2026-12-10: F28 (phase B): tester bugs fixed. Start buys the spot first and shorts the floored fill, selling the residual at once; a refused short sells the fill back and stops with an error; a zero fill does not open. Cost basis uses the hedged quantity and fill price; every fee, including unwinds, is in the numbers; notional minimum and maximum enforced in validate (maximum) and start (both, field investment). All 6 strict xfails now pass (68 tester tests). Gates: ruff clean, F28 203 passed, application groups 1 to 7 passed, adapters 519 passed (2 skipped), pyright 0.
+- 2026-12-10: F28 (phase C, web): Margin page (`/margin`, cross and isolated, the level and banners, borrow and repay, margin order form, open orders and history), the Wallet transfer to and from margin, the Funding Arbitrage form on Bots (preview, backtest, start, end, numbers). `web/openapi.json` and `schema.d.ts` regenerated. Gates: lint, typecheck, vitest (432 passed), build, and the full e2e in 4 batches green, with the F28 spec at 7 passed. Not done: the backend gap below.
+- 2026-12-10: backend gap found by the F28 e2e (not fixed here, web only): a margin command on an account that holds a non-USDT asset fails with `No price for BTC` ("pass the last price of the asset") when the spot live matcher has no last trade for `BTCUSDT`. `margin.value_price` reads `live.last_price`, which only streamed trades set, so after a margin buy the repay, borrow and transfer fail, and the margin tick logs that error every 5 s. The margin tick does not check `_priced` before `acc.status`.
+
+## Result
+
+Not finished. Phase C (web) is built and its gates are green, but F28 stays open until the margin valuation gap is fixed in the backend (see Progress).
+
+**How to test**
+
+- Backend: `uv run pytest -q backend/tests/application` (margin and funding tests from phases A and B).
+- Web: `cd web; npm run build; npx playwright test e2e/f28-margin.spec.ts`, then open `/margin` and `/bots` (Funding Arbitrage tab).
+
+**How it was tested**
+
+- Gates in `web/` after the last edit: `npm run lint` clean; `npm run typecheck` clean; `npm test` 432 passed (31 files, including `f28-margin.test.tsx` and `f28-margin-rules.test.ts`); `npm run build` green.
+- `npx playwright test e2e/f28-margin.spec.ts`: 7 passed (transfer to margin, borrow with the margin level equal to the API's, repay all before the buy, margin market buy that auto-borrows and shows in the history, funding arbitrage backtest equal to the API's periods, Spanish with no English labels, axe in both themes on `/margin` and `/bots`).
+- Full e2e in 4 batches, one at a time, in the foreground: 30 + 35 + 22 + 45 passed, 0 failed after the final build. One test (`trading.spec.ts` market buy) failed once in a batch and passed on rerun and alone; it is not an F28 change.
+
+**Known limits**
+
+- The margin rules are approximate: the hourly rate is the fixture and the isolated margin-call and liquidation ratios are to confirm. The page badges those values as "Approximate" (`isApproximate` in `web/src/margin/rules.ts`). The cross ratios and the 2% fee are from the Binance FAQ.
+- Cross only live; isolated pairs are in backtests and the web shows them, but live isolated margin is not built.
+- No reverse carry: the Funding Arbitrage form and backend start only Positive Carry.
+- No margin-long variant: it is not built, so the form does not offer it.
+- Margin valuation gap (blocks F28 done): after a margin buy, the account holds BTC; `value_price` returns None until a BTCUSDT trade is streamed, so borrow, repay and transfer fail with `No price for BTC`, and the margin tick logs the same error every 5 s. The e2e orders repay before the buy to avoid it. Fix: price a held asset from the market (ticker or last trade) and have the tick skip unpriced accounts (`_priced`).

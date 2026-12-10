@@ -8,19 +8,21 @@ import type { AlgoKindName } from "../api/algos";
 import { BOT_KINDS, type BotKind } from "../bots/fields";
 import { AlgoForm } from "../components/bots/AlgoForm";
 import { BotForm } from "../components/bots/BotForm";
+import { FundingArbForm } from "../components/bots/FundingArbForm";
 import { FuturesGridForm } from "../components/bots/FuturesGridForm";
 import { RunningBots } from "../components/bots/RunningBots";
 import { Tabs } from "../components/Tabs";
 
-type PageKind = BotKind | "futures_grid" | AlgoKindName;
+type PageKind = BotKind | "futures_grid" | "funding_arb" | AlgoKindName;
 
-const PAGE_KINDS: readonly PageKind[] = [...BOT_KINDS, "futures_grid", "TWAP", "VP"];
+const PAGE_KINDS: readonly PageKind[] = [...BOT_KINDS, "futures_grid", "TWAP", "VP", "funding_arb"];
 
 const LABEL_KEY: Record<PageKind, string> = {
   grid: "bots.kind.grid",
   dca: "bots.kind.dca",
   rebalance: "bots.kind.rebalance",
   futures_grid: "bots.kind.futures_grid",
+  funding_arb: "bots.kind.funding_arb",
   TWAP: "bots.kind.twap",
   VP: "bots.kind.vp",
 };
@@ -38,6 +40,7 @@ export function BotsPage() {
       <Tabs label={t("bots.tabs")} items={items} value={kind} onChange={setKind} panelId="bots-panel" />
       <div id="bots-panel" role="tabpanel" aria-label={t(LABEL_KEY[kind])}>
         {kind === "futures_grid" ? <FuturesGridForm /> : null}
+        {kind === "funding_arb" ? <FundingArbForm /> : null}
         {kind === "TWAP" || kind === "VP" ? <AlgoForm key={kind} kind={kind} /> : null}
         {kind === "grid" || kind === "dca" || kind === "rebalance" ? <BotForm key={kind} kind={kind} /> : null}
       </div>

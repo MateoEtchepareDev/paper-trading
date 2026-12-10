@@ -12,6 +12,7 @@ import { BotsPage } from "./pages/BotsPage";
 import { AlertsPage } from "./pages/AlertsPage";
 import { LiveDetailPage } from "./pages/LiveDetailPage";
 import { LivePage } from "./pages/LivePage";
+import { MarginPage } from "./pages/MarginPage";
 import { MarketsPage } from "./pages/MarketsPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { OrdersPage } from "./pages/OrdersPage";
@@ -36,6 +37,7 @@ export const routes: RouteObject[] = [
       { path: "spot/:symbol", element: <SpotPage /> },
       { path: "futures", element: <FuturesPage /> },
       { path: "futures/:symbol", element: <FuturesPage /> },
+      { path: "margin", element: <MarginPage /> },
       { path: "wallet", element: <WalletPage /> },
       { path: "orders", element: <OrdersPage /> },
       { path: "alerts", element: <AlertsPage /> },

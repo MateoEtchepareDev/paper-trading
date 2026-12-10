@@ -96,7 +96,8 @@
     "settings": "Ajustes",
     "futures": "Futuros",
     "bots": "Bots",
-    "later": "más adelante"
+    "later": "más adelante",
+    "margin": "Margen"
   },
   "top": {
     "label": "Estado"
@@ -548,7 +549,8 @@
     "transferForm": "Transferir",
     "transferSubmit": "Mover de {{from}} a {{to}}",
     "transferDone": "Transferencia realizada.",
-    "transferBalances": "{{asset}} libre: spot {{spot}}, futuros {{futures}}."
+    "transferBalances": "{{asset}} libre: spot {{spot}}, futuros {{futures}}.",
+    "margin": "Margen"
   },
   "severity": {
     "info": "Información",
@@ -1256,7 +1258,8 @@
       "rebalance": "Rebalanceo",
       "futures_grid": "Cuadrícula de futuros",
       "twap": "TWAP",
-      "vp": "VP"
+      "vp": "VP",
+      "funding_arb": "Arbitraje de funding"
     },
     "group": {
       "market": "Mercado",
@@ -1505,6 +1508,70 @@
     "warn": {
       "outside": "El precio está fuera del rango: no se coloca nada hasta que vuelva.",
       "other": "El bot informa de un aviso. Revisa los ajustes."
+    },
+    "funding": {
+      "title": "Arbitraje de tasa de funding",
+      "intro": "Una posición larga en spot y una corta en futuros USDⓈ-M, del mismo tamaño, cobran el funding mientras el riesgo de precio se cancela. Solo corre Positive Carry en vivo; el bot reserva su inversión de la cartera spot.",
+      "form": "Ajustes del arbitraje de tasa de funding",
+      "symbol": "Par",
+      "investment": "Inversión (USDT)",
+      "buffer": "Colchón (%)",
+      "leverage": "Apalancamiento de futuros",
+      "entrySpread": "Spread de entrada (%)",
+      "exitSpread": "Spread de salida (%)",
+      "reference": "Precio spot de referencia",
+      "referenceHint": "La vista previa dimensiona la posición a este precio. La simulación usa las velas guardadas del periodo.",
+      "from": "Simulación desde",
+      "to": "Simulación hasta",
+      "preview": "Vista previa",
+      "backtest": "Simulación",
+      "start": "Iniciar",
+      "end": "Terminar",
+      "problem": {
+        "symbol": "Escribe un par, por ejemplo BTCUSDT.",
+        "investment": "La inversión debe ser un número positivo.",
+        "buffer": "El colchón debe estar entre 0 y 90.",
+        "leverage": "El apalancamiento debe ser un número entero de 1 a 20.",
+        "spread": "Los spreads deben ser números."
+      },
+      "previewTitle": "Vista previa",
+      "backtestTitle": "Simulación",
+      "rate3d": "Tasa de funding de 3 días",
+      "direction": "Dirección",
+      "dir": {
+        "positive_carry": "Positive Carry",
+        "reverse_carry": "Reverse Carry"
+      },
+      "apr": "TAE (%)",
+      "deployed": "Desplegado",
+      "quantity": "Cantidad (base)",
+      "notional": "Nocional",
+      "state": "Resultado",
+      "stateValue": {
+        "open": "Sigue abierta al final",
+        "liquidated": "Liquidada",
+        "stopped": "Detenida"
+      },
+      "periods": "Periodos de funding",
+      "running": "Bot en marcha {{id}}",
+      "status": {
+        "waiting": "Esperando el spread de entrada",
+        "open": "Abierto: se mantienen las dos patas",
+        "kept": "Detenido con las patas mantenidas",
+        "stopped": "Detenido",
+        "liquidated": "Liquidado"
+      },
+      "spotNotional": "Nocional spot",
+      "futuresNotional": "Nocional de futuros",
+      "liquidation": "Precio de liquidación de futuros",
+      "periodsCollected": "Periodos de funding cobrados",
+      "num": {
+        "funding_collected": "Funding cobrado",
+        "basis_pnl": "P&L de base",
+        "fees": "Comisiones",
+        "net": "Neto",
+        "apr": "TAE (%)"
+      }
     }
   },
   "sweeps": {
@@ -1906,5 +1973,76 @@
       "profitNet": "Beneficio neto por cuadrícula",
       "initialMargin": "Margen inicial"
     }
+  },
+  "marginPage": {
+    "title": "Margen",
+    "intro": "Pide prestado con la cuenta de margen cruzado o aislado, opera con préstamo automático y vigila el nivel de margen. El interés se acumula cada hora. Las horas son UTC.",
+    "modes": "Modo de margen",
+    "mode": {
+      "CROSS": "Cruzado",
+      "ISOLATED": "Aislado"
+    },
+    "pair": "Par aislado (par en USDT)",
+    "noAccount": "Todavía no hay cuenta de margen. Mueve fondos de Spot a Margen en la página de Cartera, o coloca una orden de margen para abrirla.",
+    "account": "Cuenta de margen {{mode}}",
+    "approximate": "Aproximado",
+    "status": {
+      "ok": "OK",
+      "margin_call": "Llamada de margen",
+      "liquidation": "Liquidación"
+    },
+    "banner": {
+      "margin_call": "Llamada de margen: el nivel de margen está en o por debajo del nivel de llamada.",
+      "liquidation": "Liquidación: el nivel de margen llegó al nivel de liquidación y se vende la deuda."
+    },
+    "bannerHint": {
+      "margin_call": "Devuelve parte de la deuda o mueve fondos a margen para subir el nivel antes de la liquidación.",
+      "liquidation": "La posición se vendió para pagar la deuda. La comisión de liquidación se aplica a la deuda pagada."
+    },
+    "level": "Nivel de margen",
+    "callLevel": "Nivel de llamada de margen",
+    "liquidationLevel": "Nivel de liquidación",
+    "hourlyRate": "Tipo de interés por hora",
+    "liquidationFee": "Comisión de liquidación",
+    "interestCharged": "Interés cobrado",
+    "minLevel": "Nivel de margen más bajo",
+    "liquidations": "Liquidaciones",
+    "badDebt": "Deuda incobrable",
+    "assetsCaption": "Activos, deuda y precios de disparo",
+    "noAssets": "No hay activos en esta cuenta.",
+    "asset": "Activo",
+    "amount": "Cantidad",
+    "collateral": "Garantía",
+    "borrowed": "Prestado",
+    "interest": "Interés",
+    "maxBorrowable": "Máximo a pedir prestado",
+    "callPrice": "Precio de llamada de margen",
+    "liquidationPrice": "Precio de liquidación",
+    "borrow": "Pedir prestado",
+    "repay": "Devolver",
+    "borrowForm": "Pedir prestado",
+    "repayForm": "Devolver",
+    "maxBorrowHint": "Ahora se pueden pedir hasta {{max}} {{asset}}.",
+    "debtHint": "La deuda es {{debt}} {{asset}}, con interés incluido. El interés se devuelve primero.",
+    "repayAll": "Devolver todo",
+    "borrowSubmit": "Pedir prestado {{asset}}",
+    "repaySubmit": "Devolver {{asset}}",
+    "borrowDone": "Préstamo hecho.",
+    "repayDone": "Devolución hecha.",
+    "problemAmount": "Escribe una cantidad mayor que cero.",
+    "problemMax": "La cantidad supera el máximo que se puede pedir prestado.",
+    "problemDebt": "La cantidad supera la deuda, con interés incluido.",
+    "order": "Orden de margen",
+    "orderForm": "Orden de margen",
+    "autoBorrow": "Préstamo automático: si el saldo libre de margen no cubre la orden, se pide prestado primero la diferencia, hasta el máximo.",
+    "placeSubmit": "Colocar {{side}} {{symbol}} (margen)",
+    "orderDone": "Orden de margen colocada.",
+    "problemQuantity": "Escribe una cantidad mayor que cero.",
+    "problemPrice": "Una orden limitada necesita un precio mayor que cero.",
+    "orders": "Órdenes de margen",
+    "cancelAria": "Cancelar la orden de margen {{id}}",
+    "openOrders": "Órdenes de margen abiertas",
+    "history": "Historial de órdenes de margen",
+    "noOrders": "No hay órdenes de margen."
   }
 }

@@ -2458,6 +2458,104 @@
         "title": "LogsPage",
         "type": "object"
       },
+      "MarginIn": {
+        "additionalProperties": false,
+        "description": "A margin command. mode is CROSS or ISOLATED; symbol is the USDT pair when ISOLATED.\nleverage is optional: omitted, the account keeps the leverage it was opened with (else 3).",
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "asset": {
+            "title": "Asset",
+            "type": "string"
+          },
+          "leverage": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Leverage"
+          },
+          "mode": {
+            "default": "CROSS",
+            "title": "Mode",
+            "type": "string"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          }
+        },
+        "required": [
+          "asset",
+          "amount"
+        ],
+        "title": "MarginIn",
+        "type": "object"
+      },
+      "MarginTransferIn": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "asset": {
+            "title": "Asset",
+            "type": "string"
+          },
+          "leverage": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Leverage"
+          },
+          "mode": {
+            "default": "CROSS",
+            "title": "Mode",
+            "type": "string"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          },
+          "to_margin": {
+            "title": "To Margin",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "asset",
+          "amount",
+          "to_margin"
+        ],
+        "title": "MarginTransferIn",
+        "type": "object"
+      },
       "MarketOut": {
         "properties": {
           "asks": {
@@ -8532,7 +8630,16 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BacktestOut"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BacktestOut"
+                    },
+                    {
+                      "additionalProperties": true,
+                      "type": "object"
+                    }
+                  ],
+                  "title": "Response Backtest Api Bots Backtest Post"
                 }
               }
             },
@@ -8549,7 +8656,58 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Backtest a bot (an attempt)"
+        "summary": "Backtest a bot (an attempt); a funding arbitrage bot returns its simulated numbers"
+      }
+    },
+    "/api/bots/funding/{bot_id}/stop": {
+      "post": {
+        "operationId": "stop_funding_api_bots_funding__bot_id__stop_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bot_id",
+            "required": true,
+            "schema": {
+              "title": "Bot Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "close",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Close",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Stop Funding Api Bots Funding  Bot Id  Stop Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "End a funding arbitrage bot; close=false keeps both legs open"
       }
     },
     "/api/bots/live/{run_id}": {
@@ -8651,7 +8809,16 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/StartOut"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/StartOut"
+                    },
+                    {
+                      "additionalProperties": true,
+                      "type": "object"
+                    }
+                  ],
+                  "title": "Response Start Api Bots Start Post"
                 }
               }
             },
@@ -8668,7 +8835,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Start a bot on live prices"
+        "summary": "Start a bot on live prices; a funding arbitrage bot returns its bot_id and state"
       }
     },
     "/api/briefing": {
@@ -9930,6 +10097,201 @@
           }
         },
         "summary": "Stop a live run"
+      }
+    },
+    "/api/margin": {
+      "get": {
+        "operationId": "get_margin_api_margin_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "mode",
+            "required": false,
+            "schema": {
+              "default": "CROSS",
+              "title": "Mode",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "symbol",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Symbol"
+            }
+          },
+          {
+            "in": "query",
+            "name": "leverage",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Leverage"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Margin Api Margin Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "The margin account: level, status, debt and interest"
+      }
+    },
+    "/api/margin/borrow": {
+      "post": {
+        "operationId": "borrow_api_margin_borrow_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarginIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Borrow Api Margin Borrow Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Borrow an asset into the margin account"
+      }
+    },
+    "/api/margin/repay": {
+      "post": {
+        "operationId": "repay_api_margin_repay_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarginIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Repay Api Margin Repay Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Repay a borrowed asset from the margin account"
+      }
+    },
+    "/api/margin/transfer": {
+      "post": {
+        "operationId": "transfer_api_margin_transfer_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarginTransferIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Transfer Api Margin Transfer Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Move an asset between spot and the margin account"
       }
     },
     "/api/markets": {

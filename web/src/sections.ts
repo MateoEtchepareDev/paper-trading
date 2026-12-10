@@ -2,6 +2,7 @@ export const SECTIONS = [
   "markets",
   "spot",
   "futures",
+  "margin",
   "wallet",
   "orders",
   "alerts",
