@@ -18,6 +18,13 @@ from papertrading.application.runs import BacktestRequest, RunRecord
 from papertrading.application.strategies import SaveResult, StrategyService
 from papertrading.application.tickers import TICKER_TTL_MS, TickerService
 from papertrading.bots.dca import DCA_CODE, dca_levels
+from papertrading.bots.funding_arb import (
+    FundingArbSettings,
+    build_steps,
+    history_rates,
+    simulate_hedge,
+)
+from papertrading.bots.funding_arb import SimResult as FundingResult
 from papertrading.bots.futures_grid import FUTURES_GRID_CODE, futures_grid_preview
 from papertrading.bots.grid import GRID_CODE, grid_preview
 from papertrading.bots.numbers import (
@@ -31,6 +38,7 @@ from papertrading.bots.numbers import (
 from papertrading.bots.params import (
     BOT_TYPES,
     DCA,
+    FUNDING_ARB,
     FUTURES_GRID,
     GRID,
     REBALANCE,
@@ -67,12 +75,33 @@ ZERO = Decimal(0)
 HUNDRED = Decimal(100)
 
 
+FUNDING_TIMEFRAME = "1h"
+FUNDING_WINDOW_MS = 3 * DAY_MS  # the 3-day rate that sets the direction
+
+
+def funding_settings(values: Mapping[str, object]) -> FundingArbSettings:
+    """The simulator settings from validated parameters; the spreads are percent in the form and
+    fractions in the simulator."""
+    return FundingArbSettings(
+        buffer_pct=Decimal(str(values["buffer_pct"])),
+        leverage=int(str(values["leverage"])),
+        entry_spread=Decimal(str(values["entry_spread"])) / HUNDRED,
+        exit_spread=Decimal(str(values["exit_spread"])) / HUNDRED,
+    )
+
+
+def _unavailable_hint(bot: str) -> str:
+    if bot == FUNDING_ARB:
+        return "the funding arbitrage live driver is not built yet; backtest it through the service"
+    return "rebalancing runs as an agent session: use rebalance_preview, backtest and start"
+
+
 def _unavailable(bot: str) -> DomainError:
     return DomainError(
         ErrorInfo(
             code="bot_not_available",
             message=f"The {bot} bot has no sandbox strategy.",
-            hint="rebalancing runs as an agent session: use rebalance_preview, backtest and start",
+            hint=_unavailable_hint(bot),
             location="bot",
         )
     )
@@ -461,6 +490,42 @@ class BotService:
         if any(s not in start or s not in now for s in setup.symbols):
             return None
         return held_value(setup, infos, fees, start, now, view.record.config.created)
+
+    async def funding_arb_backtest(
+        self, raw: Mapping[str, object], start: int, end: int
+    ) -> FundingResult:
+        """Simulate the funding arbitrage on the stored spot candles, the futures mark candles and
+        the funding rates of the period (F25). The 3-day rate before `start` sets the direction;
+        the position is still open at `end` unless it was liquidated."""
+        values = validate_bot_params(FUNDING_ARB, raw)
+        symbol = str(values["symbol"])
+        timeframe = FUNDING_TIMEFRAME
+        info = await self._market.symbol_info(symbol)
+        await self._market.download(symbol, timeframe, start, end)
+        spot = self._market.load(symbol, timeframe, start, end).candles
+        await self._market.download_mark(symbol, timeframe, start, end)
+        marks = {c.t: c for c in self._market.load_mark(symbol, timeframe, start, end).candles}
+        window = start - FUNDING_WINDOW_MS
+        await self._market.download_funding(symbol, window, end)
+        funding, _ = self._market.load_funding(symbol, window, end)
+        steps = build_steps(spot, marks, funding, TIMEFRAME_MS[timeframe])
+        if not steps:
+            raise DomainError(
+                ErrorInfo(
+                    code="no_data",
+                    message="No spot and mark candles are stored together for this period.",
+                    hint="check the dates, or download the spot and futures data first",
+                    location="start",
+                )
+            )
+        return simulate_hedge(
+            steps,
+            history_rates(funding, start),
+            Decimal(str(values["investment"])),
+            funding_settings(values),
+            lot_step=info.lot_size.step_size,
+            step_ms=TIMEFRAME_MS[timeframe],
+        )
 
     async def ensure_version(self, bot: str) -> SaveResult:
         """Write the bot's built-in code as its reserved version, if it changed (app only)."""

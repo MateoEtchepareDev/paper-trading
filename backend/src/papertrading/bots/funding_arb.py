@@ -6,9 +6,12 @@ A spot (or margin) long and a USDⓈ-M futures short of equal size, collecting f
 "to confirm" in the spec are settings with approximate defaults.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from decimal import ROUND_DOWN, Decimal
+
+from papertrading.domain.engine.settings import FundingPoint
+from papertrading.domain.models import Candle
 
 POSITIVE_CARRY = "positive_carry"
 REVERSE_CARRY = "reverse_carry"
@@ -335,6 +338,37 @@ def simulate_hedge(
     )
 
 
+def build_steps(
+    spot: Sequence[Candle],
+    marks: Mapping[int, Candle],
+    funding: Sequence[FundingPoint],
+    step_ms: int,
+) -> list[Step]:
+    """Align the spot candles with the mark candle of the same time (candles without a mark are
+    skipped). A funding point applies to the candle whose time bucket contains it."""
+    rates: dict[int, Decimal] = {}
+    for point in funding:
+        rates[(point.time // step_ms) * step_ms] = point.rate
+    steps: list[Step] = []
+    for candle in spot:
+        mark = marks.get(candle.t)
+        if mark is None:
+            continue
+        steps.append(
+            Step(
+                spot=Decimal(str(candle.c)),
+                mark=Decimal(str(mark.c)),
+                funding_rate=rates.get(candle.t),
+            )
+        )
+    return steps
+
+
+def history_rates(funding: Sequence[FundingPoint], start: int) -> list[Decimal]:
+    """The funding rates before `start`, oldest first: the 3-day rate is taken from their end."""
+    return [point.rate for point in sorted(funding, key=lambda p: p.time) if point.time < start]
+
+
 __all__ = [
     "POSITIVE_CARRY",
     "REVERSE_CARRY",
@@ -346,12 +380,14 @@ __all__ = [
     "apr",
     "bot_numbers",
     "breakeven_periods",
+    "build_steps",
     "cumulative_rate",
     "delta_neutral_pnl",
     "direction_of",
     "entry_open",
     "floor_to",
     "funding_per_period",
+    "history_rates",
     "liquidation_price",
     "notional_limits",
     "round_trip_fees",

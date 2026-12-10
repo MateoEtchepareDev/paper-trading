@@ -121,7 +121,13 @@ def test_ac1_unknown_bot_is_a_domain_error() -> None:
 
 
 def test_ac1_reserved_names_are_readable_but_not_writable() -> None:
-    assert set(RESERVED_NAMES) == {"bot.grid", "bot.dca", "bot.rebalance", "bot.futures_grid"}
+    assert set(RESERVED_NAMES) == {
+        "bot.grid",
+        "bot.dca",
+        "bot.rebalance",
+        "bot.futures_grid",
+        "bot.funding_arb",
+    }
     validate_name("bot.grid")  # a reference such as bot.grid@2 is accepted
     with pytest.raises(DomainError) as caught:
         reject_reserved("bot.grid")

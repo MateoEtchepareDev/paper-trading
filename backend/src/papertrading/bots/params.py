@@ -14,7 +14,8 @@ GRID = "grid"
 DCA = "dca"
 REBALANCE = "rebalance"
 FUTURES_GRID = "futures_grid"
-BOT_TYPES = (GRID, DCA, REBALANCE, FUTURES_GRID)
+FUNDING_ARB = "funding_arb"
+BOT_TYPES = (GRID, DCA, REBALANCE, FUTURES_GRID, FUNDING_ARB)
 RESERVED_NAMES = {f"bot.{kind}": kind for kind in BOT_TYPES}
 FUTURES_DIRECTIONS = ("neutral", "long", "short")
 FUTURES_MAX_GRIDS = 169
@@ -454,11 +455,70 @@ FUTURES_GRID_PARAMS: tuple[ParamSpec, ...] = (
     ),
 )
 
+FUNDING_ARB_PARAMS: tuple[ParamSpec, ...] = (
+    ParamSpec(
+        "symbol",
+        "Pair",
+        "text",
+        required=True,
+        hint="the spot pair and its USDT-M perpetual, for example BTCUSDT",
+    ),
+    ParamSpec(
+        "investment",
+        "Investment",
+        "decimal",
+        required=True,
+        minimum=_d("0.00000001"),
+        unit="USDT",
+        hint="the USDT the bot starts with; the buffer is held back from it",
+    ),
+    ParamSpec(
+        "buffer_pct",
+        "Buffer",
+        "decimal",
+        default=_d("10"),
+        minimum=_d("0"),
+        maximum=_d("90"),
+        unit="%",
+        hint="the share of the investment held back and not deployed",
+    ),
+    ParamSpec(
+        "leverage",
+        "Leverage",
+        "int",
+        default=2,
+        minimum=_d("1"),
+        maximum=_d("20"),
+        hint="the futures leverage; it sets the liquidation price, not the hedge size",
+    ),
+    ParamSpec(
+        "entry_spread",
+        "Entry spread",
+        "decimal",
+        default=_d("-0.1"),
+        minimum=_d("-5"),
+        maximum=_d("5"),
+        unit="%",
+        hint="open when the spread reaches this value, for example -0.1",
+    ),
+    ParamSpec(
+        "exit_spread",
+        "Exit spread",
+        "decimal",
+        default=_d("-0.1"),
+        minimum=_d("-5"),
+        maximum=_d("5"),
+        unit="%",
+        hint="close when the spread reaches this value, for example -0.1",
+    ),
+)
+
 SPECS: dict[str, tuple[ParamSpec, ...]] = {
     GRID: GRID_PARAMS,
     DCA: DCA_PARAMS,
     REBALANCE: REBALANCE_PARAMS,
     FUTURES_GRID: FUTURES_GRID_PARAMS,
+    FUNDING_ARB: FUNDING_ARB_PARAMS,
 }
 
 
@@ -623,11 +683,21 @@ def _cross_futures_grid(values: dict[str, object]) -> list[FieldError]:
     return errors
 
 
+def _cross_funding_arb(values: dict[str, object]) -> list[FieldError]:
+    symbol = values.get("symbol")
+    if isinstance(symbol, str) and not symbol.endswith("USDT"):
+        return [
+            FieldError("symbol", "must be quoted in USDT", "the USDT-M perpetual settles in USDT")
+        ]
+    return []
+
+
 _CROSS = {
     GRID: _cross_grid,
     DCA: _cross_dca,
     REBALANCE: _cross_rebalance,
     FUTURES_GRID: _cross_futures_grid,
+    FUNDING_ARB: _cross_funding_arb,
 }
 
 

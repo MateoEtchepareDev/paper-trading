@@ -35,12 +35,19 @@ def test_ac1_rest_lists_the_three_bots_with_their_binance_settings(
 ) -> None:
     client, _ = rig
     body = client.get("/api/bots").json()
-    assert [bot["bot"] for bot in body["bots"]] == ["grid", "dca", "rebalance", "futures_grid"]
+    assert [bot["bot"] for bot in body["bots"]] == [
+        "grid",
+        "dca",
+        "rebalance",
+        "futures_grid",
+        "funding_arb",
+    ]
     assert [bot["reserved_name"] for bot in body["bots"]] == [
         "bot.grid",
         "bot.dca",
         "bot.rebalance",
         "bot.futures_grid",
+        "bot.funding_arb",
     ]
     grid = next(bot for bot in body["bots"] if bot["bot"] == "grid")
     grids = next(row for row in grid["parameters"] if row["name"] == "grids")
