@@ -58,12 +58,13 @@ Set them in the environment (or in `docker-compose.yml`).
 
 ## Connect an MCP client
 
-The MCP server is at `http://127.0.0.1:8710/mcp` (Streamable HTTP). Start the app first.
+The MCP server is at `http://127.0.0.1:8710/mcp/` (Streamable HTTP; keep the trailing slash, since
+`/mcp` without it returns 405). Start the app first.
 
 Claude Code:
 
 ```
-claude mcp add --transport http paper-trading http://127.0.0.1:8710/mcp
+claude mcp add --transport http paper-trading http://127.0.0.1:8710/mcp/
 ```
 
 Other clients that accept remote HTTP MCP servers: use the URL above with transport `http`.
@@ -75,7 +76,7 @@ tools. The LLM can then validate a strategy, run a backtest and read the report 
 ## Check that it works
 
 ```
-curl http://127.0.0.1:8710/health     # {"status":"ok", ...}
+curl http://127.0.0.1:8710/health     # {"status":"ok","version":"0.1.0"}
 ```
 
 ## Tests

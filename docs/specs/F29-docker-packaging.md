@@ -1,6 +1,6 @@
 # F29 Docker packaging, README and clean-install test
 
-Status: **todo**. Requirements: R12.
+Status: **done** (2026-12-10). Requirements: R12.
 
 ## Goal
 
@@ -67,4 +67,21 @@ docs/status.md                # F29 done, Now = next feature
 
 ## Result
 
-(filled in after the test)
+Run on 2026-12-10 on Windows with Docker Desktop 29.6.1. Images were built with the cache (the user's instruction; the test plan's `--no-cache` was not used), one service at a time.
+
+- AC1: `docker compose config` shows project `pt-app`, services `pt-app` and `pt-app-sandbox`, volumes `pt-app-data` and `pt-app-sock`, and port `127.0.0.1:8710:8710`. Pass.
+- AC2: `docker compose build pt-app` then `docker compose build pt-app-sandbox`, both "Built" (cached layers). Pass with cache; not a no-cache build.
+- AC3: `PT_FAKE_MARKET=1 docker compose up -d`, then `docker inspect --format "{{.State.Health.Status}}" pt-app` printed `starting` then `healthy` after about 20 s. Pass.
+- AC4: `curl http://127.0.0.1:8710/health` returned HTTP 200 with `{"status":"ok","version":"0.1.0"}` (the spec's `{"status":"ok"}` is a subset; the version key is extra). `curl http://127.0.0.1:8710/` returned HTTP 200, `text/html`, with the built app. Pass.
+- AC5: `uv run python` script (scratchpad, `mcp` client) calls `get_wallet` at `http://127.0.0.1:8710/mcp/`: `isError: False`, "spot wallet, total about 10000 USDT". 57 tools listed. Pass. The URL needs the trailing slash (see Known limits).
+- AC6: created alert `A-d49d3aa1` (BTCUSDT price_above 70000) over MCP `set_alerts`; `sha256sum /data/admin_token` gave `6e08b3e0...5e8559` before and after `docker compose restart pt-app` (healthy again); `set_alerts` list still shows the alert. Pass.
+- AC7: `docker compose down` (no `-v`), then `docker volume rm pt-app-data pt-app-sock` and `docker rmi pt-app:0.1.0 pt-app-sandbox:0.1.0`. Afterwards no `pt-app` containers, images, volumes or networks; the other containers, images and volumes before and after were diffed and matched. Pass.
+- AC8: README commands were run as written (`docker compose up -d`, `ps`, `logs`, MCP `/mcp/`, `curl /health`). The README MCP URL was changed from `/mcp` to `/mcp/`, and the health example now shows the version.
+- Gates: `uv run ruff check .` "All checks passed!"; `uv run pyright` "0 errors, 0 warnings". Pass.
+
+Changes: no change to the Dockerfiles or compose file. `.dockerignore` gained `.venv` (the Windows host venv is large and never used by the image). The README was corrected (MCP URL and health output). The image was rebuilt after the `.dockerignore` change and healthy again.
+
+Known limits:
+- `POST /mcp` (no trailing slash) returns 405 with a REST error body; `POST /mcp/` works. This is in the Python app (`main.py` mount), not in Docker. Not changed here (F29 is Docker-only). Fix: add a redirect or route for `/mcp`, then restore `/mcp` in the README.
+- The sandbox is started but not exercised by this test (no backtest was run through Docker here; F02/F09 tests cover it).
+- Images are not published.
