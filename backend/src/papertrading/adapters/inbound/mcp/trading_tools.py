@@ -19,8 +19,10 @@ from papertrading.adapters.inbound.mcp.tools import (
     reports_failures,
     tool_errors,
 )
+from papertrading.application import margin_requests as margin
 from papertrading.application.algo_orders import AlgoService, unavailable, view
 from papertrading.application.futures_matching import FuturesLive
+from papertrading.application.margin_orders import MarginOrders
 from papertrading.application.parsing import parse_member, parse_optional
 from papertrading.application.ports import LedgerRow, Ticker
 from papertrading.application.trading import (
@@ -220,11 +222,13 @@ class TradingTools:
         wallets: WalletService,
         live_futures: FuturesLive | None = None,
         algos: AlgoService | None = None,
+        margin_orders: MarginOrders | None = None,
     ) -> None:
         self._trading = trading
         self._wallets = wallets
         self._futures = live_futures
         self._algos = algos
+        self._margin = margin_orders
 
     def register(self, server: FastMCP) -> None:
         server.add_tool(
@@ -305,8 +309,8 @@ class TradingTools:
         server.add_tool(
             self.transfer,
             name="transfer",
-            description="Move free funds of an asset between the spot and futures wallets. "
-            "Locked funds cannot move.",
+            description="Move free funds of an asset between the spot and futures wallets, or "
+            "between spot and the margin wallet (F28). Locked funds cannot move.",
         )
 
     @reports_failures
@@ -386,6 +390,28 @@ class TradingTools:
         good_till_date: int | None = None,
     ) -> CallToolResult:
         with tool_errors():
+            if futures.check_market(market) == "margin":
+                futures.refuse_agent(agent_id)
+                if percent is not None or trailing_bips is not None:
+                    raise shape_error(
+                        "percent", "margin orders take quantity or quote, price and stop"
+                    )
+                request = margin.build_request(
+                    symbol,
+                    side,
+                    type,
+                    _dec("quantity", quantity),
+                    _dec("quote", quote),
+                    _dec("price", price),
+                    _dec("stop", stop),
+                    tif,
+                )
+                placed = await margin.service(self._margin).place(request)
+                return _text(
+                    f"margin order {placed.order_id} {placed.symbol} {placed.side} "
+                    f"{placed.type} {placed.status}",
+                    order_dict(placed, None),
+                )
             if futures.check_market(market) == "futures":
                 if quote is not None or percent is not None or trailing_bips is not None:
                     raise shape_error("quote", "futures orders take quantity, price and stop")
@@ -574,6 +600,13 @@ class TradingTools:
         market: str = "spot",
     ) -> CallToolResult:
         with tool_errors():
+            if futures.check_market(market) == "margin":
+                futures.refuse_agent(agent_id)
+                if order_id is None:
+                    raise shape_error("order_id", "margin: give order_id")
+                canceled_margin = await margin.service(self._margin).cancel(order_id)
+                text = f"canceled margin order {canceled_margin.order_id}"
+                return _text(text, {"canceled": [order_id]})
             if futures.check_market(market) == "futures":
                 futures.refuse_agent(agent_id)
                 if order_id is None:
@@ -608,6 +641,21 @@ class TradingTools:
         market: str = "spot",
     ) -> CallToolResult:
         with tool_errors():
+            if futures.check_market(market) == "margin":
+                futures.refuse_agent(agent_id)
+                if status not in ("open", "history"):
+                    raise shape_error("status", "margin orders: status open or history")
+                listed_margin = margin.listed(
+                    margin.service(self._margin),
+                    status,
+                    None if symbol is None else symbol.upper(),
+                )
+                lines_margin = [
+                    f"margin order {o.order_id} {o.symbol} {o.side} {o.type} {o.status}"
+                    for o in listed_margin[:PAGE_MAX]
+                ]
+                text_margin = "\n".join(lines_margin) or f"no {status} margin orders"
+                return _text(text_margin, {"orders": len(listed_margin)})
             if futures.check_market(market) == "futures":
                 if status not in ("open", "history"):
                     raise shape_error("status", "futures orders: status open or history")
@@ -689,9 +737,13 @@ class TradingTools:
             await self._wallets.transfer(asset.upper(), value, source, target)
             spot = await self._wallets.balances(WalletKind.SPOT)
             futures = await self._wallets.balances(WalletKind.FUTURES)
+            margin_free = ""
+            if WalletKind.MARGIN in (source, target):
+                held = await self._wallets.balances(WalletKind.MARGIN)
+                margin_free = f", margin {_asset_free(held, asset)}"
         text = (
             f"transferred {fmt_decimal(value)} {asset.upper()} {source} -> {target}; "
-            f"spot {_asset_free(spot, asset)}, futures {_asset_free(futures, asset)}"
+            f"spot {_asset_free(spot, asset)}, futures {_asset_free(futures, asset)}{margin_free}"
         )
         return _text(text, {"asset": asset.upper(), "amount": fmt_decimal(value)})
 

@@ -22,6 +22,7 @@ from papertrading.adapters.inbound.rest.schemas import (
     PositionStopsIn,
 )
 from papertrading.application import futures_requests as futures
+from papertrading.application import margin_requests as margin
 from papertrading.application.parsing import parse_member, parse_optional
 from papertrading.application.trading import LegArgs, ListArgs, PlaceArgs
 from papertrading.domain.errors import fmt_decimal, shape_error
@@ -91,12 +92,34 @@ def _futures(api: ApiDep) -> futures.FuturesMatching:
     return futures.service(api.services.futures)
 
 
+def _margin_request(body: PlaceOrderIn) -> OrderRequest:
+    if body.percent is not None or body.trailing_bips is not None:
+        raise shape_error("percent", "margin orders take quantity or quote, price and stop")
+    return margin.build_request(
+        body.symbol,
+        body.side,
+        body.type,
+        parse_decimal("quantity", body.quantity),
+        parse_decimal("quote", body.quote),
+        parse_decimal("price", body.price),
+        parse_decimal("stop", body.stop),
+        body.tif,
+    )
+
+
+def _margin(api: ApiDep) -> margin.MarginOrders:
+    return margin.service(api.services.margin_orders)
+
+
 @router.post("/orders", response_model=list[OrderOut], summary="Place a paper order")
 async def place_order(api: ApiDep, body: PlaceOrderIn) -> list[OrderOut]:
     if futures.check_market(body.market) == "futures":
         request = _futures_request(body)
         order = await futures.place_manual(_futures(api), request)
         return [order_out(order, None)]
+    if futures.check_market(body.market) == "margin":
+        placed = await _margin(api).place(_margin_request(body))
+        return [order_out(placed, None)]
     trading, _ = paper_trading(api)
     orders = await trading.place(_args(body))
     return [order_out(o, trading.lock_of(o.order_id)) for o in orders]
@@ -148,6 +171,9 @@ async def list_orders(
     if futures.check_market(market) == "futures":
         listed = futures.open_or_closed(_futures(api), status, symbol and symbol.upper())
         return [order_out(o, None) for o in listed[offset : offset + limit]]
+    if futures.check_market(market) == "margin":
+        listed_margin = margin.listed(_margin(api), status, symbol and symbol.upper())
+        return [order_out(o, None) for o in listed_margin[offset : offset + limit]]
     trading, _ = paper_trading(api)
     orders = await trading.orders(status, symbol and symbol.upper(), limit, offset)
     return [order_out(o, trading.lock_of(o.order_id)) for o in orders]
@@ -157,6 +183,8 @@ async def list_orders(
 async def get_order(api: ApiDep, order_id: int, market: str = "spot") -> OrderOut:
     if futures.check_market(market) == "futures":
         return order_out(_futures(api).account(futures.FUTURES_OWNER).order(order_id), None)
+    if futures.check_market(market) == "margin":
+        return order_out(_margin(api).order(order_id), None)
     trading, _ = paper_trading(api)
     order = await trading.order(order_id)
     return order_out(order, trading.lock_of(order_id))
@@ -167,6 +195,9 @@ async def cancel_order(api: ApiDep, order_id: int, market: str = "spot") -> Canc
     if futures.check_market(market) == "futures":
         canceled = await _futures(api).cancel(futures.FUTURES_OWNER, order_id)
         return CancelOut(canceled=[order_out(canceled, None)], released={})
+    if futures.check_market(market) == "margin":
+        canceled_margin = await _margin(api).cancel(order_id)
+        return CancelOut(canceled=[order_out(canceled_margin, None)], released={})
     trading, _ = paper_trading(api)
     result = await trading.cancel(order_id)
     return CancelOut(
@@ -179,6 +210,13 @@ async def cancel_order(api: ApiDep, order_id: int, market: str = "spot") -> Canc
 async def cancel_all(api: ApiDep, symbol: str | None = None, market: str = "spot") -> CancelOut:
     if futures.check_market(market) == "futures":
         raise shape_error("market", "futures: cancel one order by order_id")
+    if futures.check_market(market) == "margin":
+        orders_margin = _margin(api)
+        canceled_all = [
+            await orders_margin.cancel(o.order_id)
+            for o in orders_margin.open_orders(symbol and symbol.upper())
+        ]
+        return CancelOut(canceled=[order_out(o, None) for o in canceled_all], released={})
     trading, _ = paper_trading(api)
     result = await trading.cancel_all(symbol and symbol.upper())
     return CancelOut(

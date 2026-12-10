@@ -32,7 +32,7 @@ from papertrading.domain.models import (
 )
 
 FUTURES_OWNER = "manual"
-MARKETS = ("spot", "futures")
+MARKETS = ("spot", "futures", "margin")
 TRIGGERS = ("LAST", "MARK")
 _LIMIT_TYPES = frozenset({OrderType.LIMIT, OrderType.LIMIT_MAKER, OrderType.STOP_LOSS_LIMIT})
 _TIF_TYPES = frozenset({OrderType.LIMIT, OrderType.STOP_LOSS_LIMIT})
@@ -40,7 +40,7 @@ _TIF_TYPES = frozenset({OrderType.LIMIT, OrderType.STOP_LOSS_LIMIT})
 
 def check_market(market: str) -> str:
     if market not in MARKETS:
-        raise shape_error("market", "market must be spot or futures")
+        raise shape_error("market", "market must be spot, futures or margin")
     return market
 
 

@@ -89,6 +89,7 @@ from papertrading.application.guard import GuardService
 from papertrading.application.jobs import JobRunner
 from papertrading.application.live_control import LiveControl
 from papertrading.application.margin import MarginService
+from papertrading.application.margin_orders import MarginOrders
 from papertrading.application.market_data import MarketDataService
 from papertrading.application.model_settings import ModelSettings, ModelSettingsService
 from papertrading.application.paper_book import Catalog, PaperBook
@@ -232,7 +233,9 @@ def build_services(settings: Settings) -> Services:
         trading.value_price,
         clock,
         feed.record,
+        market.symbols,
     )
+    margin_orders = MarginOrders(margin, stream_factory, clock)
     algos = AlgoService(
         SqliteAlgoStore(db),
         Venues(
@@ -247,7 +250,7 @@ def build_services(settings: Settings) -> Services:
         briefing=briefing,
         exchange_closers=_exchange_closers(source, ticker, futures),
         fees=fees,
-        wallets=WalletService(paper, futures_live),
+        wallets=WalletService(paper, futures_live, margin),
         market=market,
         tickers=tickers,
         sandbox=sandbox,
@@ -284,14 +287,16 @@ def build_services(settings: Settings) -> Services:
         futures=futures_live,
         algos=algos,
         margin=margin,
+        margin_orders=margin_orders,
     )
 
 
-async def _start_margin(margin: MarginService) -> None:
-    """Rebuild the margin accounts from their journal. A failure is logged: the app starts without
-    them, and the margin tools report the error."""
+async def _start_margin(margin: MarginService, orders: MarginOrders) -> None:
+    """Rebuild the margin accounts from their journal, then start the live margin orders. A
+    failure is logged: the app starts without them, and the margin tools report the error."""
     try:
         await margin.start()
+        await orders.start()
     except Exception:
         logger.exception("margin accounts did not start")
 
@@ -406,7 +411,13 @@ def _catalog(
 def build_trading_tools(services: Services) -> TradingTools | None:
     if services.trading is None or services.wallets is None:
         return None
-    return TradingTools(services.trading, services.wallets, services.futures, services.algos)
+    return TradingTools(
+        services.trading,
+        services.wallets,
+        services.futures,
+        services.algos,
+        services.margin_orders,
+    )
 
 
 def build_margin_tools(services: Services) -> MarginTools | None:
@@ -498,8 +509,8 @@ def create_app(services: Services | None = None, web_dist: Path | None = None) -
         if deps.paper is not None:
             await deps.paper.resume_if_open()
         margin_ticker: asyncio.Task[None] | None = None
-        if deps.margin is not None:
-            await _start_margin(deps.margin)
+        if deps.margin is not None and deps.margin_orders is not None:
+            await _start_margin(deps.margin, deps.margin_orders)
             margin_ticker = asyncio.create_task(_margin_ticker(deps.margin))
         if deps.futures is not None:
             # Futures first: a futures session reattaches to its futures account, which the
@@ -544,6 +555,8 @@ def create_app(services: Services | None = None, web_dist: Path | None = None) -
             await deps.algos.close()
         if deps.futures is not None:
             await deps.futures.close()
+        if deps.margin_orders is not None:
+            await deps.margin_orders.close()
         if deps.live is not None:
             await deps.live.close()
         if deps.paper is not None:

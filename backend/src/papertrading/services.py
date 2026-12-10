@@ -21,6 +21,7 @@ from papertrading.application.guard import GuardService
 from papertrading.application.jobs import JobRunner
 from papertrading.application.live_control import LiveControl
 from papertrading.application.margin import MarginService
+from papertrading.application.margin_orders import MarginOrders
 from papertrading.application.market_data import MarketDataService
 from papertrading.application.model_settings import ModelSettingsService
 from papertrading.application.paper_book import PaperBook
@@ -86,3 +87,4 @@ class Services:
     algos: AlgoService | None = None
     replay: ReplayService | None = None
     margin: MarginService | None = None
+    margin_orders: MarginOrders | None = None

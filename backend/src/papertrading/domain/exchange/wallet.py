@@ -107,6 +107,7 @@ class Wallet:
 class WalletKind(StrEnum):
     SPOT = "spot"
     FUTURES = "futures"
+    MARGIN = "margin"  # F28: the cross margin account's wallet (transfers with spot only)
 
 
 Amounts = dict[str, tuple[Decimal, Decimal]]  # asset -> (free, locked)
