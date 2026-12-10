@@ -222,6 +222,8 @@ Pages were read through a summariser. Re-check values in the Binance UI when the
 
 - B2 built: `bot.futures_grid` (`bots/futures_grid.py`, `futures_grid_numbers`) through the F21 service, MCP and REST. Neutral, long and short; each level takes investment / (N + 1) of margin, the reserved quote is the investment, leverage is set on the run's account, and a liquidation ends the run (backtest candle or live run).
 - B2 tests: 35 backtest and numbers tests (hand values in comments), 2 live (equal to the backtest; liquidation stop), 4 REST. Gates: 861 domain, 849 application, 522 other (2 skipped); ruff and pyright clean.
+- Phase B tester: 20 tests by hand (TWAP and VP boundaries, money, restart; grid modes, liquidation, stops), all pass, no product bugs. Not covered live: futures TWAP/VP, long-mode and stop-price grid runs, and a futures live restart.
+- Phase C (web) next.
 
 ## Result
 
