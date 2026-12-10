@@ -125,6 +125,8 @@ Run: `cd web; npm run build; npx playwright test e2e/f27-replay.spec.ts`.
 ## Progress
 
 - Spec written (2026-12-10).
+- Phase A built (2026-12-10): cursor domain, ReplayService (state rebuilt from stored events), migration 17, 8 MCP tools (34 to 42) and REST routes in `routes/replay.py`. Gates green: 876 domain, 881 application, 524 passed and 2 skipped for the rest, pyright 0.
+- Phase A deviations for the lead: the spec's b5 stop figures are recomputed (10,073.92 and +0.74%, not 10,072.72 and +0.73%); b4 high is 60,650, since 60,500 is below its close; OCO and magnifier fills are not reachable through replay_place_order (single orders only); a stopped replay refuses changes but stays readable.
 
 ## Result
 

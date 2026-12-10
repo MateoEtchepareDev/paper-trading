@@ -3,7 +3,7 @@ the rule that no MCP tool can set the webhook (AC5). Output is checked against t
 
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from adapters.test_f15_mcp import base_tools, call, text_of
 from application.paper_support import Clock, make_book
@@ -13,6 +13,7 @@ from mcp.shared.memory import create_connected_server_and_client_session
 from papertrading.adapters.inbound.mcp.agent_tools import AgentTools, BriefingTools
 from papertrading.adapters.inbound.mcp.event_tools import EventTools
 from papertrading.adapters.inbound.mcp.live_tools import LiveTools
+from papertrading.adapters.inbound.mcp.replay_tools import ReplayTools
 from papertrading.adapters.inbound.mcp.server import build_mcp_server
 from papertrading.adapters.inbound.mcp.trading_tools import TradingTools
 from papertrading.adapters.outbound.notify.webhook import HttpxNotifier
@@ -25,6 +26,7 @@ from papertrading.application.alerts import AlertService, WebhookSender
 from papertrading.application.briefing import BriefingService
 from papertrading.application.events import EventFeed
 from papertrading.application.live_control import LiveControl
+from papertrading.application.replay import ReplayService
 from papertrading.application.trading import Trading
 from papertrading.application.wallets import WalletService
 from papertrading.domain.live.events import DEFAULT_NOTIFY_KINDS, EventKind, draft
@@ -76,6 +78,7 @@ def full_server(tmp_path: Path) -> tuple[FastMCP, EventFeed, AlertService]:
         EventTools(feed, alerts),
         BriefingTools(BriefingService(core, WalletService(book), clock), agents),
         AgentTools(agents),
+        replay=ReplayTools(cast(ReplayService, None)),
     )
     return server, feed, alerts
 
@@ -93,7 +96,8 @@ async def test_twenty_nine_tools_and_none_of_them_sets_the_webhook(tmp_path: Pat
     server, _, _ = full_server(tmp_path)
     async with create_connected_server_and_client_session(server) as client:
         names = {tool.name for tool in (await client.list_tools()).tools}
-    assert len(names) == 34  # F24 +2 (symbols, candles); F25 +2; F26 +2 (lists, TP/SL); B1 +2
+    # F24 +2 (symbols, candles); F25 +2; F26 +2 (lists, TP/SL); B1 +2; F27 +8 (replay)
+    assert len(names) == 42
     assert "place_order_list" in names
     assert {"get_events", "set_alerts"} <= names
     assert not {n for n in names if "webhook" in n or "setting" in n}

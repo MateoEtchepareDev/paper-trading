@@ -17,6 +17,7 @@ from papertrading.adapters.inbound.mcp.agent_tools import AgentTools, BriefingTo
 from papertrading.adapters.inbound.mcp.bot_tools import BotTools
 from papertrading.adapters.inbound.mcp.event_tools import EventTools
 from papertrading.adapters.inbound.mcp.live_tools import LiveTools
+from papertrading.adapters.inbound.mcp.replay_tools import ReplayTools
 from papertrading.adapters.inbound.mcp.server import build_mcp_server
 from papertrading.adapters.inbound.mcp.sweep_tools import SweepTools
 from papertrading.adapters.inbound.mcp.tools import BacktestTools
@@ -57,6 +58,7 @@ from papertrading.adapters.outbound.storage.fetched_ranges import SqliteFetchedR
 from papertrading.adapters.outbound.storage.futures_journal import SqliteFuturesJournal
 from papertrading.adapters.outbound.storage.guard_store import SqliteGuardStore
 from papertrading.adapters.outbound.storage.live_store import SqliteLiveStore
+from papertrading.adapters.outbound.storage.replay_store import SqliteReplayStore
 from papertrading.adapters.outbound.storage.run_store import SqliteRunStore
 from papertrading.adapters.outbound.storage.secrets_store import SecretsStore
 from papertrading.adapters.outbound.storage.settings_store import SqliteSettingsStore
@@ -92,6 +94,7 @@ from papertrading.application.ports import (
     StreamStatus,
     TickerSource,
 )
+from papertrading.application.replay import ReplayService
 from papertrading.application.run_backtest import RunBacktest
 from papertrading.application.runs import RunRegistry
 from papertrading.application.strategies import StrategyService, ValidateStrategy
@@ -261,6 +264,7 @@ def build_services(settings: Settings) -> Services:
         reports=reports,
         agent_tokens=agent_tokens,
         sweeps=sweeps,
+        replay=ReplayService(SqliteReplayStore(db), market, registry, clock),
         futures=futures_live,
         algos=algos,
     )
@@ -372,6 +376,12 @@ def build_live_tools(services: Services) -> LiveTools | None:
     return LiveTools(services.live, services.supervisor)
 
 
+def build_replay_tools(services: Services) -> ReplayTools | None:
+    if services.replay is None:
+        return None
+    return ReplayTools(services.replay)
+
+
 def build_sweep_tools(services: Services) -> SweepTools | None:
     if services.sweeps is None:
         return None
@@ -430,6 +440,7 @@ def create_app(services: Services | None = None, web_dist: Path | None = None) -
         build_agent_tools(deps),
         build_bot_tools(deps),
         build_sweep_tools(deps),
+        build_replay_tools(deps),
     )
     mcp_app = mcp_server.streamable_http_app()
 

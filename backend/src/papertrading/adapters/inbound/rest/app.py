@@ -28,6 +28,7 @@ from papertrading.adapters.inbound.rest.routes import (
     live,
     markets,
     orders,
+    replay,
     runs,
     settings,
     strategies,
@@ -70,6 +71,7 @@ def build_api_context(services: Services) -> ApiContext:
         reports=services.reports,
         bots=build_bot_service(services),
         sweeps=services.sweeps,
+        replay=services.replay,
     )
 
 
@@ -97,6 +99,7 @@ def install_api(app: FastAPI, services: Services) -> None:
         sweeps,
         futures,
         algos,
+        replay,
     ):
         app.include_router(module.router, prefix=API_PREFIX)
 

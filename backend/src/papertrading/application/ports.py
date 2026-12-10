@@ -889,3 +889,46 @@ class ModelClient(Protocol):
         tools: Sequence[ToolSpec],
         max_tokens: int,
     ) -> ModelReply: ...
+
+
+@dataclass(frozen=True, slots=True)
+class ReplayRow:
+    """A bar replay session (F27). Its state is rebuilt from the events, in order."""
+
+    replay_id: str
+    symbol: str
+    timeframe: str
+    start: int
+    end: int
+    initial_quote: str
+    bar_magnifier: bool
+    status: str  # "open" or "stopped"
+    created: int
+    revealed: int
+    stopped: int | None = None
+    run_id: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ReplayEvent:
+    kind: str  # reveal, place, cancel or stop
+    payload: str  # JSON
+
+
+class ReplayStore(Protocol):
+    """Persistence for replay sessions (F27). Calls are blocking; the application runs them in a
+    thread. Each call is one transaction."""
+
+    def create(self, row: ReplayRow, events: Sequence[ReplayEvent]) -> None: ...
+
+    def get(self, replay_id: str) -> ReplayRow | None: ...
+
+    def events(self, replay_id: str) -> list[ReplayEvent]: ...
+
+    def open_count(self) -> int: ...
+
+    def append(self, replay_id: str, events: Sequence[ReplayEvent], revealed: int) -> None: ...
+
+    def stop(
+        self, replay_id: str, events: Sequence[ReplayEvent], run_id: str, stopped: int
+    ) -> None: ...

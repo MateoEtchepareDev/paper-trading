@@ -24,6 +24,7 @@ from papertrading.application.market_data import MarketDataService
 from papertrading.application.model_settings import ModelSettingsService
 from papertrading.application.paper_book import PaperBook
 from papertrading.application.ports import SandboxPort
+from papertrading.application.replay import ReplayService
 from papertrading.application.run_backtest import RunBacktest
 from papertrading.application.runs import RunRegistry
 from papertrading.application.strategies import StrategyService, ValidateStrategy
@@ -82,3 +83,4 @@ class Services:
     futures: FuturesLive | None = None
     brackets: BracketService | None = None
     algos: AlgoService | None = None
+    replay: ReplayService | None = None

@@ -3,7 +3,7 @@ person-only rule for top-up and reset)."""
 
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from application.fakes import FakeClock
 from application.paper_support import Clock, book_event, make_book
@@ -15,6 +15,7 @@ from mcp.types import CallToolResult
 from papertrading.adapters.inbound.mcp.agent_tools import AgentTools, BriefingTools
 from papertrading.adapters.inbound.mcp.event_tools import EventTools
 from papertrading.adapters.inbound.mcp.live_tools import LiveTools
+from papertrading.adapters.inbound.mcp.replay_tools import ReplayTools
 from papertrading.adapters.inbound.mcp.server import build_mcp_server
 from papertrading.adapters.inbound.mcp.tools import BacktestTools, PositionSource
 from papertrading.adapters.inbound.mcp.trading_tools import TradingTools
@@ -35,6 +36,7 @@ from papertrading.application.guard import GuardService
 from papertrading.application.jobs import JobRunner
 from papertrading.application.live_control import LiveControl
 from papertrading.application.paper_book import PaperBook
+from papertrading.application.replay import ReplayService
 from papertrading.application.run_backtest import RunBacktest
 from papertrading.application.runs import RunRegistry
 from papertrading.application.strategies import StrategyService, ValidateStrategy
@@ -129,6 +131,7 @@ def paper_server(tmp_path: Path) -> tuple[FastMCP, PaperBook]:
         EventTools(feed, alerts),
         BriefingTools(BriefingService(core, WalletService(book), clock), agents),
         AgentTools(agents),
+        replay=ReplayTools(cast(ReplayService, None)),
     )
     return server, book
 
@@ -137,8 +140,9 @@ async def test_twenty_nine_tools_and_no_top_up_or_reset(tmp_path: Path) -> None:
     server, book = paper_server(tmp_path)
     async with create_connected_server_and_client_session(server) as client:
         names = {tool.name for tool in (await client.list_tools()).tools}
-    # F24 adds 2; F25 adds 2; F26 A1 adds lists; F26 A2 adds set_position_tpsl; F26 B1 adds 2
-    assert len(names) == 34
+    # F24 adds 2; F25 adds 2; F26 A1 adds lists; F26 A2 adds set_position_tpsl; F26 B1 adds 2;
+    # F27 adds 8 replay tools
+    assert len(names) == 42
     assert names >= NEW_TOOLS | {"get_briefing", "start_agent", "log_decision"}
     assert {"start_live", "get_live", "stop_live"} <= names
     assert not {n for n in names if "top_up" in n or "reset" in n}

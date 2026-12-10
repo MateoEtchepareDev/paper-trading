@@ -330,7 +330,7 @@ class RunBacktest:
                     engine = Engine(settings, symbols, candles)
                     await self._pass(req, info, engine, bars, history, record.logs)
         finally:
-            _collect(record, engine, bars, info)
+            collect_run(record, engine, bars, info)
 
     async def _pass(
         self,
@@ -387,7 +387,9 @@ class RunBacktest:
         record.warnings = [notice.message for notice in record.notices]
 
 
-def _collect(record: RunRecord, engine: Engine, bars: Sequence[Candle], info: SymbolInfo) -> None:
+def collect_run(
+    record: RunRecord, engine: Engine, bars: Sequence[Candle], info: SymbolInfo
+) -> None:
     """Store whatever the engine produced, also after a failure, so partial results survive."""
     req = record.request
     equity = engine.equity_curve

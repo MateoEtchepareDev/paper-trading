@@ -7,6 +7,7 @@ from papertrading.adapters.inbound.mcp.agent_tools import AgentTools, BriefingTo
 from papertrading.adapters.inbound.mcp.bot_tools import BotTools
 from papertrading.adapters.inbound.mcp.event_tools import EventTools
 from papertrading.adapters.inbound.mcp.live_tools import LiveTools
+from papertrading.adapters.inbound.mcp.replay_tools import ReplayTools
 from papertrading.adapters.inbound.mcp.sweep_tools import SweepTools
 from papertrading.adapters.inbound.mcp.tools import BacktestTools
 from papertrading.adapters.inbound.mcp.trading_tools import TradingTools
@@ -31,6 +32,7 @@ def build_mcp_server(
     agents: AgentTools | None = None,
     bots: BotTools | None = None,
     sweeps: SweepTools | None = None,
+    replay: ReplayTools | None = None,
 ) -> FastMCP:
     server = FastMCP(
         "paper-trading",
@@ -55,4 +57,6 @@ def build_mcp_server(
         sweeps.register(server)
     if bots is not None:
         bots.register(server)
+    if replay is not None:
+        replay.register(server)
     return server

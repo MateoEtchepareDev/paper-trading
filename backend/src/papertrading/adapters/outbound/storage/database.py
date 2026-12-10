@@ -404,6 +404,30 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
             body TEXT NOT NULL
         )""",
     ),
+    (
+        """CREATE TABLE replay_sessions (
+            replay_id TEXT PRIMARY KEY,
+            symbol TEXT NOT NULL,
+            timeframe TEXT NOT NULL,
+            period_start INTEGER NOT NULL,
+            period_end INTEGER NOT NULL,
+            initial_quote TEXT NOT NULL,
+            bar_magnifier INTEGER NOT NULL,
+            status TEXT NOT NULL,
+            created INTEGER NOT NULL,
+            stopped INTEGER,
+            run_id TEXT,
+            revealed INTEGER NOT NULL
+        )""",
+        """CREATE TABLE replay_events (
+            replay_id TEXT NOT NULL REFERENCES replay_sessions(replay_id),
+            seq INTEGER NOT NULL,
+            kind TEXT NOT NULL,
+            payload TEXT NOT NULL,
+            PRIMARY KEY (replay_id, seq)
+        )""",
+        "CREATE INDEX replay_sessions_status ON replay_sessions(status)",
+    ),
 )
 SCHEMA_VERSION = len(MIGRATIONS)
 

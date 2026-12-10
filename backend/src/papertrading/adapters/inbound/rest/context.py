@@ -8,6 +8,7 @@ from fastapi import Depends, Request
 from papertrading.application.agent_reports import AgentReports
 from papertrading.application.bots import BotService
 from papertrading.application.guard import GuardService
+from papertrading.application.replay import ReplayService
 from papertrading.application.runs import CompareRuns, ListRuns
 from papertrading.application.sweeps import SweepService
 from papertrading.application.validate_holdout import ValidateOnHoldout
@@ -24,6 +25,7 @@ class ApiContext:
     reports: AgentReports | None = None
     bots: BotService | None = None
     sweeps: SweepService | None = None
+    replay: ReplayService | None = None
 
 
 def get_api(request: Request) -> ApiContext:
