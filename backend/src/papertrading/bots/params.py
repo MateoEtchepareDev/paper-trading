@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from typing import Literal
 
+from papertrading.bots.funding_arb import FundingArbSettings, bounds_of, deployed_of
 from papertrading.domain.errors import DomainError, ErrorInfo
 
 GRID = "grid"
@@ -689,6 +690,18 @@ def _cross_funding_arb(values: dict[str, object]) -> list[FieldError]:
         return [
             FieldError("symbol", "must be quoted in USDT", "the USDT-M perpetual settles in USDT")
         ]
+    investment = _dec(values, "investment")
+    buffer_pct = _dec(values, "buffer_pct")
+    if investment is not None and buffer_pct is not None:
+        _, maximum = bounds_of(FundingArbSettings())
+        if deployed_of(investment, buffer_pct) > maximum:
+            return [
+                FieldError(
+                    "investment",
+                    f"deploys above the notional maximum of {maximum} USDT",
+                    "lower the investment or raise the buffer",
+                )
+            ]
     return []
 
 

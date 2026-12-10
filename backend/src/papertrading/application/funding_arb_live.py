@@ -22,7 +22,9 @@ from papertrading.bots.funding_arb import (
     POSITIVE_CARRY,
     FundingArbSettings,
     bot_numbers,
+    bounds_of,
     cumulative_rate,
+    deployed_of,
     direction_of,
     entry_open,
     floor_to,
@@ -30,6 +32,7 @@ from papertrading.bots.funding_arb import (
     liquidation_price,
     size_position,
 )
+from papertrading.bots.params import FUNDING_ARB, BotParamsError, FieldError
 from papertrading.domain.engine.settings import FundingPoint
 from papertrading.domain.errors import DomainError, ErrorInfo, shape_error
 from papertrading.domain.exchange.account import Account
@@ -107,6 +110,8 @@ class SpotLeg(Protocol):
     async def price(self, symbol: str) -> Decimal | None: ...
 
     async def buy(self, owner: str, symbol: str, quantity: Decimal) -> Decimal: ...
+
+    async def sell(self, owner: str, symbol: str, quantity: Decimal) -> Decimal: ...
 
     async def sell_all(self, owner: str, symbol: str) -> tuple[Decimal, Decimal]: ...
 
@@ -295,6 +300,7 @@ class FundingArbLive:
                 "(Reverse Carry needs spot holdings and is not built yet)",
             )
         info = await self._symbols.symbol_info(symbol)
+        _check_notional(investment, settings)
         bot = _Bot(self._new_id(), symbol, investment, leverage, settings, STATUS_WAITING, now)
         bot.book.rate_3d = rate
         self._bots[bot.bot_id] = bot
@@ -406,30 +412,47 @@ class FundingArbLive:
     async def _open_legs(
         self, bot: _Bot, info: SymbolInfo, mark: Decimal, quantity: Decimal
     ) -> None:
+        """Buy the spot first, then short exactly the floored fill. The spot residual above the
+        floored fill is sold at once, so no unhedged leg remains. Every fee paid is booked."""
+        base, step = info.base_asset, info.lot_size.step_size
+        before = self._spot.balances(bot.owner).get(base, _ZERO)
         fill = await self._buy_spot(bot, quantity)
-        held = self._spot.balances(bot.owner).get(info.base_asset, _ZERO)
-        short_qty = floor_to(held, info.lot_size.step_size)
+        filled = self._spot.balances(bot.owner).get(base, _ZERO) - before
+        short_qty = floor_to(filled, step)
+        book = bot.book
+        book.entry_spot = fill
+        book.entry_mark = mark
+        book.cost = short_qty * fill
+        book.fees += filled * fill * bot.settings.spot_taker
+        if filled > short_qty:
+            await self._sell_residual(bot, filled - short_qty)
+        if short_qty <= _ZERO:
+            self._release_spot(bot, STATUS_STOPPED, "no spot fill to hedge")
+            return
         try:
             self._short.fund(bot.owner, short_qty * mark / Decimal(bot.leverage))
             self._short.set_leverage(bot.owner, bot.symbol, bot.leverage)
             await self._short.open_short(bot.owner, bot.symbol, short_qty)
         except DomainError as error:
-            # One leg refused: the other closes at once and the bot stops (no naked leg).
-            await self._spot.sell_all(bot.owner, bot.symbol)
+            # One leg refused: the spot fill is sold back at once and the bot stops.
+            sold, price = await self._spot.sell_all(bot.owner, bot.symbol)
+            book.spot_sold += sold * price
+            book.fees += sold * price * bot.settings.spot_taker
             self._release_futures_quietly(bot)
             self._release_spot(bot, STATUS_STOPPED, f"short refused: {error.info.code}")
             raise
-        book = bot.book
         book.quantity = short_qty
-        book.entry_spot = fill
-        book.entry_mark = mark
-        book.cost = quantity * fill
-        book.fees = short_qty * fill * bot.settings.spot_taker
         book.fees += short_qty * mark * bot.settings.futures_taker
         book.liquidation = liquidation_price(mark, bot.settings)
         book.opened = self._clock()
         bot.status = STATUS_OPEN
         self._save(bot)
+
+    async def _sell_residual(self, bot: _Bot, quantity: Decimal) -> None:
+        """Sell the part of the spot fill that is not hedged. It is outside the hedged cost basis,
+        so only its fee is booked."""
+        price = await self._spot.sell(bot.owner, bot.symbol, quantity)
+        bot.book.fees += quantity * price * bot.settings.spot_taker
 
     async def _buy_spot(self, bot: _Bot, quantity: Decimal) -> Decimal:
         try:
@@ -526,6 +549,22 @@ class FundingArbLive:
         self._store.save(bot.bot_id, bot.symbol, bot.status, config, state, self._clock())
 
 
+def _check_notional(investment: Decimal, settings: FundingArbSettings) -> None:
+    """Refuse a start whose deployed USDT is outside the notional limits (field: investment)."""
+    deployed = deployed_of(investment, settings.buffer_pct)
+    minimum, maximum = bounds_of(settings)
+    if deployed < minimum:
+        message = f"deploys {deployed} USDT, below the notional minimum of {minimum} USDT"
+    elif deployed > maximum:
+        message = f"deploys {deployed} USDT, above the notional maximum of {maximum} USDT"
+    else:
+        return
+    raise BotParamsError(
+        FUNDING_ARB,
+        [FieldError("investment", message, "change the investment or the buffer")],
+    )
+
+
 def _runtime(book: _Book, now: int) -> int:
     if book.opened is None:
         return 0
@@ -614,6 +653,10 @@ class PaperSpotLeg:
 
     async def buy(self, owner: str, symbol: str, quantity: Decimal) -> Decimal:
         req = OrderRequest(symbol=symbol, side=Side.BUY, type=OrderType.MARKET, quantity=quantity)
+        return await self._fill_price(owner, symbol, req)
+
+    async def sell(self, owner: str, symbol: str, quantity: Decimal) -> Decimal:
+        req = OrderRequest(symbol=symbol, side=Side.SELL, type=OrderType.MARKET, quantity=quantity)
         return await self._fill_price(owner, symbol, req)
 
     async def sell_all(self, owner: str, symbol: str) -> tuple[Decimal, Decimal]:

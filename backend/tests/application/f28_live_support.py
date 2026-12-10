@@ -104,6 +104,12 @@ class FakeSpot:
         bal["BTC"] = bal.get("BTC", ZERO) + quantity
         return self.px
 
+    async def sell(self, owner: str, symbol: str, quantity: Decimal) -> Decimal:
+        bal = self.sub[owner]
+        bal["BTC"] -= quantity
+        bal["USDT"] += quantity * self.px * (1 - self.fee)
+        return self.px
+
     async def sell_all(self, owner: str, symbol: str) -> tuple[Decimal, Decimal]:
         bal = self.sub[owner]
         qty = bal.get("BTC", ZERO)

@@ -38,6 +38,9 @@ class FundingArbSettings:
     spot_taker: Decimal = Decimal("0.001")
     futures_taker: Decimal = Decimal("0.0005")
     maintenance_margin: Decimal = Decimal("0.005")  # to confirm
+    first_tier_cap: Decimal = Decimal(40_000_000)  # to confirm
+    futures_min_notional: Decimal = Decimal(5)  # to confirm
+    spot_min_order: Decimal = Decimal(10)  # to confirm
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,6 +111,21 @@ def notional_limits(
     the cap fraction; the minimum is the multiplier times the greater of the two minimums."""
     minimum = settings.notional_min_multiplier * max(futures_min_notional, spot_min_order)
     return minimum, first_tier_cap * settings.notional_cap_fraction
+
+
+def deployed_of(investment: Decimal, buffer_pct: Decimal) -> Decimal:
+    """The USDT deployed into the hedge: the investment less the buffer held back."""
+    return investment - investment * buffer_pct / _HUNDRED
+
+
+def bounds_of(settings: FundingArbSettings) -> tuple[Decimal, Decimal]:
+    """The (minimum, maximum) deployed USDT that the settings allow."""
+    return notional_limits(
+        settings.first_tier_cap,
+        settings.futures_min_notional,
+        settings.spot_min_order,
+        settings,
+    )
 
 
 def spread_of(direction: str, spot: Decimal, futures: Decimal) -> Decimal:
@@ -379,10 +397,12 @@ __all__ = [
     "Step",
     "apr",
     "bot_numbers",
+    "bounds_of",
     "breakeven_periods",
     "build_steps",
     "cumulative_rate",
     "delta_neutral_pnl",
+    "deployed_of",
     "direction_of",
     "entry_open",
     "floor_to",
