@@ -35,7 +35,7 @@ Updated by the lead at the end of each loop (see [development.md](development.md
 | F22 | Parameter sweeps | R15 | **done** | [F22](specs/F22-parameter-sweeps.md) | 2026-12-08 |
 | F23 | Bar magnifier | R3 | **done** | [F23](specs/F23-bar-magnifier.md) | 2026-12-08 |
 | F24 | Traditional markets (yfinance) | R1 | **done** | [F24](specs/F24-traditional-markets.md) | 2026-12-08 |
-| F25 | USDⓈ-M futures | R21 | done | [F25](specs/F25-usdm-futures.md) | |
+| F25 | USDⓈ-M futures | R21 | **done** | [F25](specs/F25-usdm-futures.md) | 2026-12-09 |
 | F26 | OTO, OTOCO, take-profit orders, Futures Grid, TWAP, VP | R17, R22 | **done** | [F26](specs/F26-orders-and-bots-phase2.md) | 2026-12-10 |
 | F27 | Bar replay | R14 | **done** | [F27](specs/F27-bar-replay.md) | 2026-12-10 |
 | F28 | Margin and funding arbitrage | R17, R22 | **done** | [F28](specs/F28-margin-and-funding-arbitrage.md) | 2026-12-10 |
@@ -89,6 +89,6 @@ Each entry: date, how to test it, how it was tested, known limits.
 
 ## Resume here
 
-- **Now:** All planned features done; next: strategy research (user's call).
+- **Now:** Phase 2, strategy research, started 2026-12-11 (user's go). Plan, protocol and journal: [research.md](research.md). Next steps are at the end of its journal.
 - **GitHub:** private repo github.com/MateoEtchepareDev/paper-trading (`origin`). The user asked Claude to run all GitHub commands; push `main` after each feature commit. `gh` is logged in as MateoEtchepareDev (the active account).
 - Test policy: builders run only their feature's e2e; the lead runs the full e2e once at feature close, alone (memory).

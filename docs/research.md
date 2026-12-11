@@ -1,0 +1,122 @@
+# Strategy research
+
+Phase 2, started 2026-12-11 after all features (F01 to F36) were done. The goal: learn which
+simple, explainable rules have a real edge on crypto spot, using the app itself, and carry the
+survivors to paper trading. Learning includes writing down what does not work.
+
+## Setup
+
+- App: `docker compose up -d` (pt-app and pt-app-sandbox). Every backtest is a real app run, so the
+  overfitting guard counts it as an attempt and every result carries a deflated Sharpe.
+- Data: BTCUSDT, ETHUSDT, SOLUSDT, BNBUSDT on 1d, 4h and 1h, 2019-01-01 to 2026-12-11 (SOL from
+  2020-08). Gaps are Binance outages (2019-03, 2019-05).
+- Holdout: 25%, frozen on first use. **In-sample ends 2024-12-15**; 2024-12-15 to now is hidden
+  until a candidate is final. Fees 0.1% taker, slippage 2 bps (app defaults, no BNB discount).
+- Harness: `python research/lab.py run <strategy.py> <symbols> <tf> '<params json>' --tag Hn`
+  runs each symbol on three periods: `full` (2019 to the cutoff), `a` (2019 to 2021, mostly bull)
+  and `b` (2022 to the cutoff, bear then recovery). Results are logged to `research/results.jsonl`;
+  `python research/lab.py table Hn` prints them. Strategies are in `research/strategies/`.
+
+## Protocol
+
+1. **Write the hypothesis first**, here, with its parameters and its pass rule, before running it.
+   Parameters come from common practice, not from looking at results.
+2. **Run it on all four coins and both halves** with the same parameters.
+3. **Pass rule (in-sample):** on at least 3 of 4 coins in `full`, either a higher Sharpe than buy
+   and hold, or a similar Sharpe (within 0.1) with a max drawdown at least 15 points smaller; no
+   half (`a` or `b`) where it is clearly broken on most coins; at least 20 round trips in all.
+4. **Robustness:** a survivor gets one parameter sweep around its preset. The result must be a
+   plateau, not an isolated peak (the sweep page warns about peaks).
+5. **Holdout once:** `validate_on_holdout` on the final version only. A pass there makes it a
+   candidate; a fail ends it (no tuning on the holdout).
+6. **Paper trading:** candidates run live on the paper account with a small reserved budget and
+   risk stops, and are compared with buy and hold over the same weeks (F34 compare table).
+
+Long-only spot comes first (no shorting). Futures (shorts, funding) come after.
+
+## Hypotheses
+
+| # | Idea | Rule and preset | Timeframes | Status |
+|---|------|-----------------|------------|--------|
+| H0 | Baseline | Buy and hold | 1d | done (baseline) |
+| H1 | Trend filter (time-series momentum) | Hold while close > SMA(100), else cash | 1d | **failed** in-sample (1 of 4 coins) |
+| H2 | Breakout (turtle) | Enter close > prior 20-candle high, exit close < prior 10-candle low | 1d, 4h | 1d: passed in-sample and sweep, **failed holdout rule**; 4h: failed |
+| H3 | Dip-buying in an uptrend (RSI-2) | Close > SMA(200) and RSI(2) < 10: buy; exit close > SMA(5) or 20 candles | 1d, 4h | **failed** (loses on most coins) |
+
+Ideas for later: volatility targeting (size = target vol / realised vol), time-series momentum on
+30 and 90-day returns, weekend and hour-of-day seasonality, grid and DCA bots against buy and hold,
+funding arbitrage, and the agent modes (an LLM trading from the briefing) against these baselines.
+
+**H2 holdout rule (written before the look, 2026-12-11):** preset 20/10 on 1d, `donchian` v1.
+Pass if on at least 3 of 4 coins the holdout Sharpe is within 0.1 of buy and hold or better, or
+the max drawdown is at least 15 points smaller; and the four-coin average Sharpe is above zero.
+
+## Journal
+
+Newest first. Each entry: what ran, the numbers that matter, what it taught.
+
+### 2026-12-11: first session (H0 to H3)
+
+**Check of the engine.** The SMA(100) filter on ETH and BTC was recomputed by hand in pandas
+(next-open fills, 0.12% per side): Sharpe 0.92 and 1.40, drawdown -75% and -39%, against the
+app's 0.92 and 1.40, -74% and -37%. The backtester can be trusted.
+
+**Baseline (H0), in-sample 2019 to 2024-12-15, 1d** (Sharpe / max drawdown): BTC 1.17 / -76%,
+ETH 1.09 / -79%, SOL (from 2021-03) 1.19 / -96%, BNB 1.32 / -75%. In the 2022-2024 half:
+0.74, 0.32, 0.50, 0.46. Holding crypto paid, with drawdowns of three quarters.
+
+**H1 SMA(100) filter: failed.** Better than holding only on BTC (1.40 / -37%). ETH 0.92 / -74%,
+SOL 0.99 / -84%, BNB 1.27 / -77%: whipsaws in the 2021-2022 top gave back the protection.
+
+**H3 RSI-2 dip buying: failed hard.** 1d Sharpe 0.33 to 0.42; 4h negative on 3 of 4 coins (BTC
+4h -50% over 288 trades, profit factor 0.74). Lesson: short-term mean reversion that works on
+stock indexes does not survive 0.1% fees on crypto, and crypto dips keep going more often.
+
+**H2 Donchian 20/10 on 1d: passed in-sample.** Sharpe / drawdown: BTC 1.31 / -52%, ETH 1.15 /
+-46%, SOL 1.39 / -71%, BNB 1.31 / -38%; 107 round trips. It gives up part of the bull return
+(BTC +1,615% against +2,571%) to cut a third of the drawdown. On 4h it failed (ETH 0.89, SOL
+0.94): more trades, more fees, more noise.
+
+**H2 sweep** (entry 10 to 55 by exit 5 to 20, 30 cells per coin, sweeps S-332ac78e, S-99534948,
+S-a56dc00f, S-a07286d3): a broad plateau, Sharpe 1.0 to 1.5 in most cells on every coin, no
+isolated peak. The preset stayed 20/10; it was not moved to the best cell.
+
+**H2 holdout (2024-12-15 to 2026-12-11; SOL from 2025-05-11): failed the rule.** The hidden
+period was a bear market: buy and hold lost 37% (BNB) to 66% (SOL), Sharpe -0.24 to -0.68.
+
+| Coin | Donchian return | Hold return | Donchian Sharpe | Hold Sharpe | Donchian DD | Hold DD |
+|------|----------------:|------------:|----------------:|------------:|------------:|--------:|
+| BTC | -17.9% | -55.1% | -0.33 | -0.66 | -37% | -63% |
+| ETH | -37.6% | -63.4% | -0.57 | -0.42 | -55% | -70% |
+| SOL | -17.3% | -66.5% | -0.20 | -0.68 | -33% | -74% |
+| BNB | +29.1% | -38.7% | +0.57 | -0.24 | -31% | -66% |
+
+Relative to holding it did its job on every coin (it lost a third to a half as much), and 3 of 4
+coins met the per-coin rule (ETH missed by 0.05 Sharpe and 0.5 drawdown points). But the
+four-coin average Sharpe was -0.13, below the zero the rule asked for. By the protocol, H2 is not
+a candidate and is not tuned further on this data.
+
+**What this taught:**
+- A long-only trend rule on spot is a drawdown reducer, not a money maker in a bear market.
+  It cannot earn when every coin falls 40 to 65% over two years; it can only lose less.
+- In-sample results from 2019 to 2024 were flattered by two huge bull runs.
+- Of three textbook rules, only breakout held up; dip buying and the plain SMA filter failed.
+
+**Caution for what comes next:** I now know the holdout was a bear market. Any new idea chosen
+because of that (shorting, for example) has a weaker holdout test, and the holdout has been
+looked at twice per dataset. From here on, forward paper trading is the honest test.
+
+**App findings** (to fix later, small):
+- R-F1: a market buy sized by `percent=` reserves the price plus a 5% buffer
+  (`_STOP_BUFFER` in `domain/exchange/account.py`), so `percent` above about 95 is rejected with
+  `insufficient_balance`. Binance fills it. The guide should say so, or a percent market buy
+  should go out as `quote_order_qty`.
+- R-F2: the REST sweep (`POST /api/sweeps`) has no `metric` field, so it always ranks by total
+  return; the service supports other metrics.
+- R-F3: the holdout look count is per dataset, not per strategy: the first strategy checked on a
+  dataset after the buy-and-hold baseline already shows 2 looks.
+
+**Next:** (1) H4: long and short Donchian on USDⓈ-M futures at 1x, in-sample only, judged with
+the caution above, then forward paper trading. (2) H5: volatility targeting on top of H2.
+(3) Put H2 1d on paper trading anyway as a forward test of the "lose less" claim, with a small
+budget, against buy and hold (F34 compare).
