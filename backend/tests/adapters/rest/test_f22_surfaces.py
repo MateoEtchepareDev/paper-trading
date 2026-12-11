@@ -3,6 +3,7 @@
 The fixture is the one in application/f22_support: on the spike path the best run is
 (qty 3, ext 11) with a return of 26.7%, and its neighbours give the isolated_peak warning."""
 
+import json
 import time
 from collections.abc import Iterator
 from typing import Any
@@ -179,3 +180,58 @@ def test_rest_starts_reads_lists_and_cancels_a_sweep(api_and_rig: tuple[TestClie
     listed = api.get("/api/sweeps").json()["sweeps"]
     assert [item["sweep_id"] for item in listed] == [sweep_id]
     assert api.post("/api/sweeps/S-00000000/cancel").status_code == 404
+
+
+@pytest.mark.parametrize("value", ["NaN", "Infinity", "-Infinity"])
+def test_rest_refuses_a_non_finite_initial_quote_and_starts_nothing(
+    api_and_rig: tuple[TestClient, Any], value: str
+) -> None:
+    api, rig = api_and_rig
+    body = {
+        "symbol": "BTCUSDT",
+        "timeframe": "1h",
+        "start": START,
+        "end": END,
+        "code": CODE,
+        "grid": GRID,
+        "initial_quote": "__V__",
+    }
+    raw = json.dumps(body).replace('"__V__"', value)
+    response = api.post(
+        "/api/sweeps", content=raw, headers={"content-type": "application/json"}
+    )
+    assert response.status_code == 400, response.text
+    error = response.json()["error"]
+    assert error["code"] == "invalid_request"
+    assert error["details"]["location"] == "initial_quote"
+    assert rig.attempts() == 0
+
+
+@pytest.mark.parametrize("value", ["NaN", "Infinity", "-Infinity"])
+def test_mcp_refuses_a_non_finite_initial_quote_and_starts_nothing(
+    api_and_rig: tuple[TestClient, Any], value: str
+) -> None:
+    api, rig = api_and_rig
+    session = _session(api)
+    arguments = {
+        "symbol": "BTCUSDT",
+        "timeframe": "1h",
+        "start": START,
+        "end": END,
+        "code": CODE,
+        "grid": GRID,
+        "initial_quote": "__V__",
+    }
+    body = {
+        "jsonrpc": "2.0",
+        "id": 6,
+        "method": "tools/call",
+        "params": {"name": "run_sweep", "arguments": arguments},
+    }
+    raw = json.dumps(body).replace('"__V__"', value)
+    headers = {**HEADERS, **({"mcp-session-id": session} if session else {})}
+    response = api.post("/mcp/", content=raw, headers=headers)
+    result = response.json()["result"]
+    assert result["isError"] is True
+    assert "initial_quote" in result["content"][0]["text"]
+    assert rig.attempts() == 0

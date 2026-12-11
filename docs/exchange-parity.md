@@ -62,6 +62,7 @@ Order options:
 | Where | How orders fill |
 |-------|-----------------|
 | Backtest | From candles: next open for market orders, strict limit fills, stops and trailing stops checked against the high and low, and the bar magnifier when enabled (R3). Funding and mark price come from history. |
+| Bar replay (web and MCP, not on Binance) | From stored candles, revealed one bar at a time. The same matcher as a backtest, on a virtual replay wallet. An order placed on bar k first fills on bar k+1. |
 | Live (spot, futures, bots, strategies) | From the **live public order book and trades**. Market orders fill against the order book levels at that moment. Resting limit orders fill when the market trades through their price. Stops trigger on last or mark price. |
 
 Limits that must be stated in the guide and the UI: our orders do not move the real market, and queue position for limit orders is not known, so fills are slightly optimistic. Fees, rejects, funding and liquidations should match Binance.

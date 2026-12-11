@@ -1,6 +1,6 @@
 # F36 n8n integration (optional external driver)
 
-Status: in progress. Requirements: R23, R28 ([agent-mode.md](../agent-mode.md) section 10). Depends on F17 and F31.
+Status: done (2026-12-10). Requirements: R23, R28 ([agent-mode.md](../agent-mode.md) section 10). Depends on F17 and F31.
 
 ## Goal
 
@@ -84,7 +84,10 @@ backend/tests/... test_f36_*.py ; backend/tests/n8n/test_n8n_driver.py
 
 ## Result
 
-AC3 passes. AC4 (the real-model run) is still pending for the lead.
+Done (2026-12-10). AC3 and AC4 pass.
+
+- **AC4 (real model, lead run, 2026-12-10):** qwen3.5:27b on the team Ollama server (http://10.1.1.52:11434/v1), run for 1866 s. 34 decisions, all hold (the offline market is flat, RSI 50). 29 `agent_wake` events and 35 successful n8n executions, with 0 "Session not found". The pt-n8n container and volume were removed afterwards.
+- **AC3 (earlier e2e, 2026-12-08):** the failure and fix are described below.
 
 - Root cause of the failed wakes: the app names a session's feed events `agent:A-xxxxxxxx`, and a batched webhook has `event.batch` instead of `event.source`. The workflow's Set node passed the value through, so the IF node (`startsWith "A-"`) stopped every webhook wake before the model. Fix: the Set node finds the session's event in the webhook body and strips the `agent:` prefix (`examples/n8n/agent-driver.json`, `docs/n8n.md`).
 - The e2e failure message now includes the app feed event counts by kind and the n8n execution counts by status.

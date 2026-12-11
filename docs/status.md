@@ -30,7 +30,7 @@ Updated by the lead at the end of each loop (see [development.md](development.md
 | F33 | Supervisor mode | R27 | **done** | [F33](specs/F33-supervisor-mode.md) | 2026-12-08 |
 | F34 | Agent evaluation and comparing the three modes | R26 | **done** | [F34](specs/F34-agent-evaluation.md) | 2026-12-08 |
 | F35 | Web: Agents | R14, R23, R26 | **done** | [F35](specs/F35-web-agents.md) | 2026-12-08 |
-| F36 | n8n integration (optional external driver) | R23 | in progress (blocked: Docker down; e2e pending) | [F36](specs/F36-n8n-driver.md) | |
+| F36 | n8n integration (optional external driver) | R23 | **done** | [F36](specs/F36-n8n-driver.md) | 2026-12-10 |
 | F21 | Bots: Spot Grid, DCA, Rebalancing | R22 | **done** | [F21](specs/F21-bots.md) | 2026-12-08 |
 | F22 | Parameter sweeps | R15 | **done** | [F22](specs/F22-parameter-sweeps.md) | 2026-12-08 |
 | F23 | Bar magnifier | R3 | **done** | [F23](specs/F23-bar-magnifier.md) | 2026-12-08 |
@@ -77,15 +77,18 @@ Each entry: date, how to test it, how it was tested, known limits.
 - **F22 Parameter sweeps** (2026-12-08): `uv run pytest -q backend/tests -k f22`. Sweep a strategy over up to 200 combinations, each counted as an attempt first, with a ranked table, a heatmap and an isolated-peak warning; MCP, REST and the web Sweep page. [Details](specs/F22-parameter-sweeps.md#result).
 - **F23 Bar magnifier** (2026-12-08): `uv run pytest -q backend/tests -k f23`. An optional backtest setting that resolves candles where both OCO exits trigger from smaller candles (fetched only for those), with counts on the run. [Details](specs/F23-bar-magnifier.md#result).
 - **F24 Traditional markets** (2026-12-08): `uv run pytest -q backend/tests -k f24`. Stocks, ETFs and indexes from Yahoo (yfinance), stored, charted and backtested with sessions, half days, 252-day annualisation and stock rules. Backtest only: live trading is refused. [Details](specs/F24-traditional-markets.md#result).
+- **F36 n8n integration** (2026-12-10): `uv run pytest -m n8n -q -s backend/tests/n8n`. An n8n workflow (pinned `n8nio/n8n:3.5.4`) drives an agent session through MCP with webhook wake-ups. AC4 real-model run on qwen3.5:27b (team Ollama): 34 decisions, 29 `agent_wake` events, 35 successful n8n executions, 0 "Session not found"; container and volume removed. Details in the [spec](specs/F36-n8n-driver.md#result).
 - **F26 OTO, OTOCO, TP orders, Futures Grid, TWAP, VP** (2026-12-10): `cd web; npm run build; npx playwright test e2e/f26-orders.spec.ts` and `uv run pytest -q backend/tests`. Spot OTO and OTOCO, futures take-profit, attached TP/SL, GTD, TWAP and VP algo orders, and `bot.futures_grid`, with web forms in en and es. Tested by 39 tester tests, 6 e2e tests and the full e2e (4 batches). Known limits in the [spec](specs/F26-orders-and-bots-phase2.md#result).
 
-## Resume here (2026-12-08, paused for a PC restart)
+## Final whole-project test, 2026-12-10
 
-- F21 to F24 are done.
-- **F36 n8n:** blocked until Docker Desktop starts (the user is fixing it).
-  - Then check that `docker ps -a --filter name=pt-n8n` and `docker volume ls --filter name=pt-n8n` are empty (remove only those exact names), and run `uv run pytest -m n8n -q -s backend/tests/n8n`.
-  - The 405 fix for GET and DELETE `/mcp` is untested end to end. See the F36 Progress section.
-- **Now:** F36 n8n integration (in progress; Docker is up, so its e2e can run now). F29 is done.
-- **GitHub:** private repo github.com/MateoEtchepareDev/paper-trading (`origin`), pushed 2026-12-10. The user asked Claude to run all GitHub commands; push `main` after each feature commit. `gh` is logged in as MateoEtchepareDev (the active account).
+- Ruff clean. Backend: domain 929 passed; application 1,072 passed (86 files in 6 groups); adapters 527 passed, 2 skipped; the rest of `backend/tests` 14 passed (network, llm, docker and n8n markers deselected). Pyright 0 errors.
+- Web: lint and typecheck clean; `npm test` 432 passed (31 files); `npm run build` ok.
+- E2E: 18 spec files in 4 batches: 30, 35, 24 and 44 passed (133 in all). One flake: `trading.spec.ts` "a market buy fills" failed once in batch 4 and passed on a single rerun (790 ms). Cause not captured.
+- Fixed in this run: sweep REST and MCP now have tests that refuse NaN and Infinity in `initial_quote` with `invalid_request` (the code already refused them through `finite_decimal`).
+
+## Resume here
+
+- **Now:** All planned features done; next: strategy research (user's call).
+- **GitHub:** private repo github.com/MateoEtchepareDev/paper-trading (`origin`). The user asked Claude to run all GitHub commands; push `main` after each feature commit. `gh` is logged in as MateoEtchepareDev (the active account).
 - Test policy: builders run only their feature's e2e; the lead runs the full e2e once at feature close, alone (memory).
-- Then F23 to F29, then the whole-project test.
