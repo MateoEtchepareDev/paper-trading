@@ -44,6 +44,18 @@ Long-only spot comes first (no shorting). Futures (shorts, funding) come after.
 | H3 | Dip-buying in an uptrend (RSI-2) | Close > SMA(200) and RSI(2) < 10: buy; exit close > SMA(5) or 20 candles | 1d, 4h | **failed** (loses on most coins) |
 | H4 | Breakout both ways (futures 1x) | H2 on USDⓈ-M futures, plus a short on a close below the prior 20-candle low, covered above the prior 10-candle high; funding paid and received | 1d | **failed** (Sharpe 0.55 to 0.82; the shorts lose) |
 | H5 | Volatility targeting on H2 | H2 signal; size = min(1, 40% / realised 30-day volatility, annualised); resize only when the size moves by more than 25% | 1d | **passed** in-sample and sweep (v2, after a sizing fix); **paper trading since 2026-12-11** |
+| H6 | The AI agent against H5 | A built-in `trade` agent session (qwen3.5:27b on the team Ollama), BTC, ETH and SOL spot, 4h wake-ups, the default limits, a neutral brief (below), against H5 v2 on the same coins over the same weeks | live, 4h | registered 2026-12-11; waits for the person to set the model |
+
+**H6 design (written before it starts, 2026-12-11).** A model cannot be backtested on history it
+may have read in training, so this is forward only. Same coins as the H5 paper runs, same start
+day, compared in percent (the agent's budget can differ). Brief, the same for the whole test and
+not hinting at H5's rules: "Trade BTCUSDT, ETHUSDT and SOLUSDT on spot (long or cash). Goal: a
+better risk-adjusted return than holding these coins over the coming weeks. You wake every 4
+hours; trading is optional on each wake. Fees are 0.1% per trade, so avoid overtrading. Keep a
+stop for every position." Judged on or after 2027-02-05 with the F34 report and compare table:
+the agent wins if its return and Sharpe beat both H5 (the three runs combined) and holding.
+Also reported: decisions, hit rate, trades, fees, model calls and latency. Calls are capped at
+40 a day to share the GPU fairly.
 
 **H4 and H5 pass rule (written before running, 2026-12-11, with the holdout already known to be a
 bear market):** the in-sample rule of the protocol, plus a Sharpe above 0 in both halves on at
