@@ -60,7 +60,7 @@ def main() -> None:
         d = call("POST", "/agents", {**common, "kind": "supervise", "instructions": H9_BRIEF,
                                      "strategies": [{"strategy": "donchian_vt", "version": 2},
                                                     {"strategy": "ens_sma_vt", "version": 1}],
-                                     "min_run_hours": 72, "max_children": 3})
+                                     "min_run_hours": 24, "max_children": 3})
         print("H9", d.get("agent_id"), d.get("error"))
 
 

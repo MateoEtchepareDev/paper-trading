@@ -46,8 +46,8 @@ Long-only spot comes first (no shorting). Futures (shorts, funding) come after.
 | H5 | Volatility targeting on H2 | H2 signal; size = min(1, 40% / realised 30-day volatility, annualised); resize only when the size moves by more than 25% | 1d | **passed** in-sample and sweep (v2, after a sizing fix); **paper trading since 2026-12-11** |
 | H7 | Funding carry (market neutral) | `bot.funding_arb` app defaults: long spot, short USDⓈ-M perpetual of the same size, leverage 2, buffer 10%, entry and exit spread -0.1% | 8 h funding | **failed** (liquidations; carry now 1 to 2.5% a year on capital) |
 | H8 | Trend ensemble on 4h | average of 13 SMA crosses (fast 10/20/50/100 < slow 50/100/200/400 candles) times min(1, 50% / 30-day vol); no tuning | 4h | **passed** walk-forward 2021 to 2026, bear +17% (hold -52%) |
-| H9 | The AI supervisor | built-in `supervise` agent (qwen3.5:27b) choosing between `donchian_vt@2` and `ens_sma_vt@1` on BTC, ETH, SOL, 4h wakes, min run 72 h, 200 USDT | live, 4h | registered 2026-12-12; waits for the person (model, live limit) |
-| H6 | The AI agent against H5 | A built-in `trade` agent session (qwen3.5:27b on the team Ollama), BTC, ETH and SOL spot, 4h wake-ups, the default limits, a neutral brief (below), against H5 v2 on the same coins over the same weeks | live, 4h | registered 2026-12-11; waits for the person to set the model |
+| H9 | The AI supervisor | built-in `supervise` agent (qwen3.5:27b) choosing between `donchian_vt@2` and `ens_sma_vt@1` on BTC, ETH, SOL, 4h wakes, min run 24 h (the app maximum; 72 was refused before start), 200 USDT | live, 4h | **not started**: the app's guard refuses both strategies for a supervisor (guard warnings; holdout not cleanly checkable) |
+| H6 | The AI agent against H5 | A built-in `trade` agent session (qwen3.5:27b on the team Ollama), BTC, ETH and SOL spot, 4h wake-ups, the default limits, a neutral brief (below), against H5 v2 on the same coins over the same weeks | live, 4h | **running since 2026-12-12**: A-e7dd87ae, 200 USDT |
 
 **H6 design (written before it starts, 2026-12-11).** A model cannot be backtested on history it
 may have read in training, so this is forward only. Same coins as the H5 paper runs, same start
@@ -147,9 +147,8 @@ no rejected orders).** 2022-2024, app against harness: BTC Sharpe 0.95 / 0.99, r
 move, which explains the small gap; the harness can be trusted. In-sample `full` Sharpe 1.37 to
 1.56 on all four coins against holding's 1.09 to 1.32.
 
-**Paper trading: blocked.** The app allows 3 live runs (the H5 ones); only the person can raise
-the limit. Planned: `ens_sma_vt@1`, 4h, tv 0.5, BTC, ETH, SOL and BNB, 250 USDT each (the free
-paper balance), 40% loss stop, judged with H5 on or after 2027-02-05 against holding.
+**Paper trading: started 2026-12-12** (after the user raised the live limit to 10 and set the
+model): L-fd698dcd (BTC), L-14a98721 (ETH), L-5fc81a0e (SOL), L-03f3bfa1 (BNB). Planned before: `ens_sma_vt@1`, 4h, tv 0.5, BTC, ETH, SOL and BNB, 250 USDT each, started at 150 each (the free paper balance), 40% loss stop, judged with H5 on or after 2027-02-05 against holding.
 
 ### 2026-12-12: fourth session (H7 funding carry)
 
