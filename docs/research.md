@@ -42,8 +42,8 @@ Long-only spot comes first (no shorting). Futures (shorts, funding) come after.
 | H1 | Trend filter (time-series momentum) | Hold while close > SMA(100), else cash | 1d | **failed** in-sample (1 of 4 coins) |
 | H2 | Breakout (turtle) | Enter close > prior 20-candle high, exit close < prior 10-candle low | 1d, 4h | 1d: passed in-sample and sweep, **failed holdout rule**; 4h: failed |
 | H3 | Dip-buying in an uptrend (RSI-2) | Close > SMA(200) and RSI(2) < 10: buy; exit close > SMA(5) or 20 candles | 1d, 4h | **failed** (loses on most coins) |
-| H4 | Breakout both ways (futures 1x) | H2 on USDⓈ-M futures, plus a short on a close below the prior 20-candle low, covered above the prior 10-candle high; funding paid and received | 1d | blocked by app bug R-F4 (futures backtests hang) |
-| H5 | Volatility targeting on H2 | H2 signal; size = min(1, 40% / realised 30-day volatility, annualised); resize only when the size moves by more than 25% | 1d | **passed** in-sample and sweep; **paper trading since 2026-12-11** |
+| H4 | Breakout both ways (futures 1x) | H2 on USDⓈ-M futures, plus a short on a close below the prior 20-candle low, covered above the prior 10-candle high; funding paid and received | 1d | **failed** (Sharpe 0.55 to 0.82; the shorts lose) |
+| H5 | Volatility targeting on H2 | H2 signal; size = min(1, 40% / realised 30-day volatility, annualised); resize only when the size moves by more than 25% | 1d | **passed** in-sample and sweep (v2, after a sizing fix); **paper trading since 2026-12-11** |
 
 **H4 and H5 pass rule (written before running, 2026-12-11, with the holdout already known to be a
 bear market):** the in-sample rule of the protocol, plus a Sharpe above 0 in both halves on at
@@ -62,6 +62,40 @@ the max drawdown is at least 15 points smaller; and the four-coin average Sharpe
 ## Journal
 
 Newest first. Each entry: what ran, the numbers that matter, what it taught.
+
+### 2026-12-11: third session (H5 corrected, H4, the futures hang found)
+
+**Correction: the first H5 results were wrong.** `fit()` used `Decimal.quantize(step)`, which
+rounds to the step's number of decimals (8), not to a multiple of the step. Every quantity sell
+was rejected with LOT_SIZE (44 to 321 per run), so the first H5 table and sweep did not test H5.
+The three live runs (L-12e8a1d6, L-82efcd79, L-a9420d84) were stopped with no fills. All earlier
+H0 to H3 runs were checked: none had a rejected order. The harness now records rejected orders
+and prints `REJECTED n` beside a result; a result with rejections does not count.
+
+**H5 v2 (fixed): passes again.** Sharpe / drawdown: BTC 1.49 / -41%, ETH 1.14 / -37%, SOL 1.32 /
+-46%, BNB 1.18 / -38% (fails: Sharpe 0.14 below holding). Every half above 0. Sweep (S-e00a4eac,
+S-23358688, S-17e1dcd1, S-66c7e12f; 80 runs, none rejected): a plateau again, Sharpe 1.05 to
+1.58, with a lower target giving a lower drawdown (BNB at 0.2: 1.15 to 1.22 / -21%).
+
+**Paper trading restarted with `donchian_vt@2`**, same settings: L-106c9279 (BTC), L-2bccbeaa
+(ETH), L-c84c25c2 (SOL), 3,000 USDT each, 40% loss stop. Judged on or after 2027-02-05.
+
+**H4 long and short on futures (1x): failed.** Sharpe / drawdown: BTC 0.76 / -57%, ETH 0.55 /
+-78%, SOL 0.81 / -77%, BNB 0.82 / -69%, against 1.1 to 1.3 for holding. Even in the 2022-2024
+half, which held the 2022 crash, it lost on ETH (-47%) and BNB (-6%). Breakout shorts in crypto
+are squeezed by sharp rallies, and paying funding while short in a rising market adds to it.
+(1 to 3 orders per run were rejected for balance when sizing at 95% after a loss; too few to
+change the verdict.) Lesson: on these coins, staying in cash beats being short.
+
+**R-F4 found and fixed (commit 3b94d8a).** Futures backtests did not hang; they were very slow.
+Funding points are stored on a 1 h bucket but come every 8 h, so the stored coverage was a run
+of single points and every 8 h gap looked like a hole. Each run fetched each gap again from
+Binance (thousands of requests), and the result never filled the gap. Coverage is now one span
+from the first to the last point. A futures backtest takes seconds again. The extra safety from
+the earlier fix stays: a run can no longer stay in `running` after an error or a cancel.
+
+**R-F5 (not a bug, worth knowing):** futures backtests use the spot candles and the spot symbol
+filters (BTC step 0.00001), so `ctx.symbol` agrees with what the engine accepts.
 
 ### 2026-12-11: second session (H4, H5, first paper trading)
 
@@ -87,7 +121,7 @@ the app is off is skipped, not caught up.
 (R-F4, below). The hung code is kept in `research/repro/`.
 
 **App findings:**
-- R-F4: a futures backtest can stay in `running` forever: r-84e398e4, r-e2d207b1 (a strategy
+- R-F4 (fixed later the same day, see above): a futures backtest can stay in `running` forever: r-84e398e4, r-e2d207b1 (a strategy
   exception: the same exception in spot fails cleanly with `strategy_exception`), and r-2ddd744c
   (no exception; all 2,175 bars processed, start before the perpetual listed). Being fixed.
 - Strategy-writing lesson: `Decimal(repr(x))` breaks on NumPy floats (`np.float64(...)` in
