@@ -201,22 +201,35 @@ class RunBacktest:
         record.status = RunStatus.RUNNING
         record.timings["started"] = self._clock()
         await self._registry.save(record)
+        finished = False
         try:
-            await body(record)
-            record.status = RunStatus.DONE
-        except DomainError as exc:
-            record.status = RunStatus.FAILED
-            record.error = exc.info
-        except Exception as exc:  # a bug must not leave the run stuck in "running"
-            record.status = RunStatus.FAILED
-            record.error = ErrorInfo(
-                code="internal_error",
-                message=f"{type(exc).__name__}: {exc}",
-                hint="the server log has the traceback",
-            )
-        self._score(record)
-        record.timings["finished"] = self._clock()
-        await self._registry.save(record)
+            try:
+                await body(record)
+                record.status = RunStatus.DONE
+            except DomainError as exc:
+                record.status = RunStatus.FAILED
+                record.error = exc.info
+            except Exception as exc:  # a bug must not leave the run stuck in "running"
+                record.status = RunStatus.FAILED
+                record.error = _internal_error(exc)
+            try:
+                self._score(record)
+            except Exception as exc:  # scoring is part of the run: it must end in done or failed
+                record.status = RunStatus.FAILED
+                record.error = _internal_error(exc)
+            finished = True
+        finally:
+            # Also when the task is cancelled or stops with a BaseException: the run must never
+            # be left in "running" with nothing running it.
+            if not finished:
+                record.status = RunStatus.FAILED
+                record.error = ErrorInfo(
+                    code="interrupted",
+                    message="the run stopped before it finished",
+                    hint="start the run again",
+                )
+            record.timings["finished"] = self._clock()
+            await self._registry.save(record)
         return record
 
     async def _execute(self, record: RunRecord) -> None:
@@ -415,6 +428,14 @@ class RunBacktest:
             record.metrics, self._guard.holdout_state(record), record.notices
         )
         record.warnings = [notice.message for notice in record.notices]
+
+
+def _internal_error(exc: Exception) -> ErrorInfo:
+    return ErrorInfo(
+        code="internal_error",
+        message=f"{type(exc).__name__}: {exc}",
+        hint="the server log has the traceback",
+    )
 
 
 def collect_run(

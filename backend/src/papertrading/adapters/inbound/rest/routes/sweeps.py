@@ -9,7 +9,13 @@ from pydantic import BaseModel, Field
 from papertrading.adapters.inbound.rest.context import ApiContext, ApiDep
 from papertrading.application.ports import SweepRow
 from papertrading.application.runs import BacktestRequest, finite_decimal, invalid_request
-from papertrading.application.sweeps import LIST_LIMIT, METRICS, SweepRequest, SweepService
+from papertrading.application.sweeps import (
+    DEFAULT_METRIC,
+    LIST_LIMIT,
+    METRICS,
+    SweepRequest,
+    SweepService,
+)
 from papertrading.domain.errors import DomainError, ErrorInfo
 
 router = APIRouter()
@@ -27,6 +33,10 @@ class SweepIn(BaseModel):
     initial_quote: float = 10000.0
     bar_magnifier: bool = False
     seed: int = 0
+    metric: str | None = Field(
+        None,
+        description="ranking metric: " + ", ".join(METRICS) + f" (default {DEFAULT_METRIC})",
+    )
 
 
 def _service(api: ApiContext) -> SweepService:
@@ -55,6 +65,8 @@ def _brief(row: SweepRow) -> dict[str, Any]:
 @router.post("/sweeps", summary="Start a parameter sweep over a grid; returns its id at once")
 async def start_sweep(api: ApiDep, body: SweepIn) -> dict[str, Any]:
     service = _service(api)
+    if body.metric is not None and body.metric not in METRICS:
+        raise invalid_request("metric", f"metric must be one of {', '.join(METRICS)}")
     code, strategy, version = body.code or "", body.strategy, None
     if (body.code is None) == (body.strategy is None):
         raise invalid_request("code", "give exactly one of code, or strategy")
@@ -75,7 +87,8 @@ async def start_sweep(api: ApiDep, body: SweepIn) -> dict[str, Any]:
         strategy_version=version,
     )
     row = await service.start(SweepRequest(base=base, grid=body.grid))
-    return _brief(row) | {"run_ids": list(row.run_ids)}
+    metric = body.metric or DEFAULT_METRIC
+    return _brief(row) | {"run_ids": list(row.run_ids), "metric": metric}
 
 
 @router.get("/sweeps", summary="Recent sweeps, newest first")

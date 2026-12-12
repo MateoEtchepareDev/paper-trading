@@ -235,3 +235,28 @@ def test_mcp_refuses_a_non_finite_initial_quote_and_starts_nothing(
     assert result["isError"] is True
     assert "initial_quote" in result["content"][0]["text"]
     assert rig.attempts() == 0
+
+
+def test_rest_sweep_takes_an_optional_metric_and_refuses_an_unknown_one(
+    api_and_rig: tuple[TestClient, Any],
+) -> None:
+    api, rig = api_and_rig
+    body = {
+        "symbol": "BTCUSDT",
+        "timeframe": "1h",
+        "start": START,
+        "end": END,
+        "code": CODE,
+        "grid": GRID,
+    }
+    started = api.post("/api/sweeps", json={**body, "metric": "sharpe"})
+    assert started.status_code == 200, started.text
+    assert started.json()["metric"] == "sharpe"
+    default = api.post("/api/sweeps", json=body)
+    assert default.status_code == 200, default.text
+    assert default.json()["metric"] == "total_return"
+    before = rig.attempts()
+    refused = api.post("/api/sweeps", json={**body, "metric": "nonsense"})
+    assert refused.status_code == 400
+    assert "metric" in refused.text
+    assert rig.attempts() == before

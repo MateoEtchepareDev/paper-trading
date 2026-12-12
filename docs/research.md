@@ -78,7 +78,7 @@ sits mid-grid and was kept.
 
 **Forward paper trading started 2026-12-11** on the live Binance feed, `donchian_vt` v1 preset,
 1d, 3,000 USDT each, 40% loss stop: L-12e8a1d6 (BTC), L-82efcd79 (ETH), L-a9420d84 (SOL). BNB
-left out because it failed in-sample. Judged after at least 8 weeks (from 2026-02-05) against buy
+left out because it failed in-sample. Judged after at least 8 weeks (on or after 2027-02-05) against buy
 and hold over the same weeks (F34 compare). It only enters on a fresh breakout, so it may sit in
 cash for a while. The app has to be running (`docker compose up -d`) for the runs to trade; time
 the app is off is skipped, not caught up.
