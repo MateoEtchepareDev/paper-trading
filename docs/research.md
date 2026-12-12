@@ -44,6 +44,7 @@ Long-only spot comes first (no shorting). Futures (shorts, funding) come after.
 | H3 | Dip-buying in an uptrend (RSI-2) | Close > SMA(200) and RSI(2) < 10: buy; exit close > SMA(5) or 20 candles | 1d, 4h | **failed** (loses on most coins) |
 | H4 | Breakout both ways (futures 1x) | H2 on USDⓈ-M futures, plus a short on a close below the prior 20-candle low, covered above the prior 10-candle high; funding paid and received | 1d | **failed** (Sharpe 0.55 to 0.82; the shorts lose) |
 | H5 | Volatility targeting on H2 | H2 signal; size = min(1, 40% / realised 30-day volatility, annualised); resize only when the size moves by more than 25% | 1d | **passed** in-sample and sweep (v2, after a sizing fix); **paper trading since 2026-12-11** |
+| H7 | Funding carry (market neutral) | `bot.funding_arb` app defaults: long spot, short USDⓈ-M perpetual of the same size, leverage 2, buffer 10%, entry and exit spread -0.1% | 8 h funding | **failed** (liquidations; carry now 1 to 2.5% a year on capital) |
 | H6 | The AI agent against H5 | A built-in `trade` agent session (qwen3.5:27b on the team Ollama), BTC, ETH and SOL spot, 4h wake-ups, the default limits, a neutral brief (below), against H5 v2 on the same coins over the same weeks | live, 4h | registered 2026-12-11; waits for the person to set the model |
 
 **H6 design (written before it starts, 2026-12-11).** A model cannot be backtested on history it
@@ -56,6 +57,15 @@ stop for every position." Judged on or after 2027-02-05 with the F34 report and 
 the agent wins if its return and Sharpe beat both H5 (the three runs combined) and holding.
 Also reported: decisions, hit rate, trades, fees, model calls and latency. Calls are capped at
 40 a day to share the GPU fairly.
+
+**H7 design and pass rule (written before running, 2026-12-12).** Why: H2 to H5 can only lose
+less than holding in a bear market; a hedged carry earns from funding, not from the price, so it
+is the one idea here that can make money when every coin falls. Run the bot backtest on BTC,
+ETH, SOL and BNB over `full`, `a` and `b`, 10,000 USDT, app defaults (no tuning). Pass on at least
+3 of 4 coins in `full`: annual return above 5% (better than parking USDT), Sharpe above 1, max
+drawdown under 10%, no liquidation; and a positive return in both halves. Caveat written now:
+funding was high in the 2021 and 2024 bull runs and is usually low in bear markets, so a pass
+says "carry existed in 2019 to 2024", and only forward paper trading says whether it exists now.
 
 **H4 and H5 pass rule (written before running, 2026-12-11, with the holdout already known to be a
 bear market):** the in-sample rule of the protocol, plus a Sharpe above 0 in both halves on at
@@ -74,6 +84,41 @@ the max drawdown is at least 15 points smaller; and the four-coin average Sharpe
 ## Journal
 
 Newest first. Each entry: what ran, the numbers that matter, what it taught.
+
+### 2026-12-12: fourth session (H7 funding carry)
+
+**The app had been down** (containers stopped, restart policy `unless-stopped`), so the three H5
+paper runs had not traded; restarted 04:53 UTC and they resumed. Time off is skipped, not caught
+up. Paper trading only means something if Docker Desktop runs all day.
+
+**H7 funding carry (`bot.funding_arb` defaults): failed.** Harness `research/carry.py`, log
+`research/carry.jsonl`. At leverage 2 the short leg was liquidated on BTC (2024-03, at 69,858)
+and SOL; at leverage 1 (H7b, registered before its run) BTC was still liquidated when it doubled
+from 2022 to late 2024: the bot never moves margin from the spot leg to the short, so a hedged
+position can still blow up. Runs starting in 2019 or on BNB did not open (`no_trade`, 0 periods);
+not debugged, because the decisive question was answered another way. Where it ran, 2022 to
+2024: ETH +14.3% (about 4.6% a year), SOL +10.2%, BTC +20.6% before its liquidation.
+
+**Carry now, from Binance's public funding history** (sum of 8 h rates; the return on capital
+is about half, since half sits in spot, before about 0.4% fees a round trip):
+
+| Coin | 2022 | 2023 | 2024 | 2025 | 2026 | last 90 days, a year |
+|------|-----:|-----:|-----:|-----:|-----:|-----:|
+| BTC | 4.2% | 7.9% | 12.0% | 5.1% | 3.2% | 5.0% |
+| ETH | 0.8% | 8.3% | 13.0% | 4.9% | 2.1% | 3.7% |
+| SOL | -38.0% | 1.3% | 13.7% | 0.4% | -0.2% | 3.6% |
+| BNB | -12.6% | -8.3% | -3.3% | -2.1% | 2.6% | 2.7% |
+
+So carry paid about 6 to 7% on capital in the 2024 bull run, and about 1 to 2.5% now, below what
+parked USDT earns. Not a candidate. **Lesson:** funding is a bull-market premium; it shrinks
+exactly when the price strategies also stop working, so it does not diversify them much.
+
+**Where things stand.** No rule found so far makes money in the current bear regime; the best
+(H5) loses less than holding. "Profitable" can only be shown by the forward paper runs (H5 since
+2026-12-11, judged on or after 2027-02-05). New in-sample hypotheses add attempts without
+adding evidence about now. **Next:** keep the app running; check the H5 runs weekly against
+buy and hold; H6 once the person sets the model; possible repair of the funding bot (margin
+top-up from the spot leg) only if funding returns above about 10% a year.
 
 ### 2026-12-11: third session (H5 corrected, H4, the futures hang found)
 
