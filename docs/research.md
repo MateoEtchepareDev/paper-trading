@@ -42,6 +42,14 @@ Long-only spot comes first (no shorting). Futures (shorts, funding) come after.
 | H1 | Trend filter (time-series momentum) | Hold while close > SMA(100), else cash | 1d | **failed** in-sample (1 of 4 coins) |
 | H2 | Breakout (turtle) | Enter close > prior 20-candle high, exit close < prior 10-candle low | 1d, 4h | 1d: passed in-sample and sweep, **failed holdout rule**; 4h: failed |
 | H3 | Dip-buying in an uptrend (RSI-2) | Close > SMA(200) and RSI(2) < 10: buy; exit close > SMA(5) or 20 candles | 1d, 4h | **failed** (loses on most coins) |
+| H4 | Breakout both ways (futures 1x) | H2 on USDⓈ-M futures, plus a short on a close below the prior 20-candle low, covered above the prior 10-candle high; funding paid and received | 1d | blocked by app bug R-F4 (futures backtests hang) |
+| H5 | Volatility targeting on H2 | H2 signal; size = min(1, 40% / realised 30-day volatility, annualised); resize only when the size moves by more than 25% | 1d | **passed** in-sample and sweep; **paper trading since 2026-12-11** |
+
+**H4 and H5 pass rule (written before running, 2026-12-11, with the holdout already known to be a
+bear market):** the in-sample rule of the protocol, plus a Sharpe above 0 in both halves on at
+least 3 of 4 coins. Neither goes to the holdout again: a pass goes straight to forward paper
+trading, which is the real test. "Profitable" means: after at least 8 weeks of paper trading,
+a positive return and Sharpe, and a better Sharpe than buy and hold over the same weeks.
 
 Ideas for later: volatility targeting (size = target vol / realised vol), time-series momentum on
 30 and 90-day returns, weekend and hour-of-day seasonality, grid and DCA bots against buy and hold,
@@ -54,6 +62,36 @@ the max drawdown is at least 15 points smaller; and the four-coin average Sharpe
 ## Journal
 
 Newest first. Each entry: what ran, the numbers that matter, what it taught.
+
+### 2026-12-11: second session (H4, H5, first paper trading)
+
+**H5 volatility-targeted breakout: passed in-sample.** Sharpe / drawdown (hold in brackets):
+BTC 1.50 / -45% (1.17 / -76%), ETH 1.13 / -38% (1.09 / -79%), SOL 1.27 / -52% (1.19 / -96%),
+BNB 1.09 / -38% (1.32 / -75%; fails, Sharpe 0.23 lower). 3 of 4 coins, Sharpe above 0 in every
+half. Against H2: better on BTC, about the same on ETH, lower on SOL and BNB; drawdowns lower on
+all four.
+
+**H5 sweep** (target 0.2 to 0.8 by vol window 14 to 90; S-41780406, S-6b41ff1d, S-e6e64859,
+S-2e00cbd0): the smoothest plateau so far. Sharpe moves by about 0.2 over the whole grid on every
+coin; a lower target mostly buys a lower drawdown (BTC at 0.2: 1.56 / -31%). The preset 0.4 / 30
+sits mid-grid and was kept.
+
+**Forward paper trading started 2026-12-11** on the live Binance feed, `donchian_vt` v1 preset,
+1d, 3,000 USDT each, 40% loss stop: L-12e8a1d6 (BTC), L-82efcd79 (ETH), L-a9420d84 (SOL). BNB
+left out because it failed in-sample. Judged after at least 8 weeks (from 2026-02-05) against buy
+and hold over the same weeks (F34 compare). It only enters on a fresh breakout, so it may sit in
+cash for a while. The app has to be running (`docker compose up -d`) for the runs to trade; time
+the app is off is skipped, not caught up.
+
+**H4 (long and short on futures): blocked.** Futures backtests hang in `running` with idle CPU
+(R-F4, below). The hung code is kept in `research/repro/`.
+
+**App findings:**
+- R-F4: a futures backtest can stay in `running` forever: r-84e398e4, r-e2d207b1 (a strategy
+  exception: the same exception in spot fails cleanly with `strategy_exception`), and r-2ddd744c
+  (no exception; all 2,175 bars processed, start before the perpetual listed). Being fixed.
+- Strategy-writing lesson: `Decimal(repr(x))` breaks on NumPy floats (`np.float64(...)` in
+  NumPy 2); use `repr(float(x))`. Float quantities also fail LOT_SIZE; quantize to `ctx.symbol.step`.
 
 ### 2026-12-11: first session (H0 to H3)
 

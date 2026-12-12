@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import sys
+import time
 import urllib.request
 from pathlib import Path
 
@@ -49,12 +50,15 @@ def post(path: str, body: dict) -> dict:
         return {"error": json.load(e)}
 
 
+MARKET = {"market": "spot"}
+
+
 def backtest(code: str, symbol: str, tf: str, params: dict, period: str) -> dict:
     start, end = PERIODS[period]
     if symbol == "SOLUSDT" and period in ("full", "a"):
         start = "2021-03-01"  # SOL lists 2020-08; leave room for a 200-candle warmup
     d = post(
-        "/runs?wait=600",
+        "/runs?wait=590",
         {
             "symbol": symbol,
             "timeframe": tf,
@@ -62,8 +66,16 @@ def backtest(code: str, symbol: str, tf: str, params: dict, period: str) -> dict
             "end": end,
             "code": code,
             "params": params,
+            **MARKET,
         },
     )
+    waited = 0
+    while d.get("status") in ("queued", "running") and waited < 1200:
+        time.sleep(10)
+        waited += 10
+        d = json.load(urllib.request.urlopen(f"{API}/runs/{d['run_id']}", timeout=60))
+    if d.get("status") in ("queued", "running"):
+        return {"error": f"hung: {d['run_id']} still {d['status']} after 30 min"}
     if d.get("error"):
         return {"error": d["error"]}
     m = d.get("metrics") or {}
@@ -83,6 +95,9 @@ def cmd_run(args: list[str]) -> None:
         i = args.index("--periods")
         periods = args[i + 1].split(",")
         del args[i : i + 2]
+    if "--futures" in args:
+        args.remove("--futures")
+        MARKET.update({"market": "futures", "leverage": 1})
     path, symbols, tf = args[0], args[1].split(","), args[2]
     params = json.loads(args[3]) if len(args) > 3 else {}
     code = Path(path).read_text()
