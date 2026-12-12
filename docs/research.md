@@ -106,6 +106,14 @@ the max drawdown is at least 15 points smaller; and the four-coin average Sharpe
 
 Newest first. Each entry: what ran, the numbers that matter, what it taught.
 
+### 2026-12-12: weekly check 1 (forward tests, day 0 to 1)
+
+All forward tests are flat in cash, as a trend rule should be in a downtrend: H8 (4 runs, 2
+candles each, 0 fills), H5 (3 runs, 0 daily candles processed: the app was down at the
+2026-12-12 00:00 UTC close, which was skipped), H6 (A-e7dd87ae, 2 decisions, both hold: "all
+three below their 4h EMA200, bearish trend", confidence 0.75). H9 still refused by the guard.
+Nothing to judge; first judgement on or after 2027-02-05.
+
 ### 2026-12-12: fifth session (walk-forward search, H8 trend ensemble on 4h)
 
 **Method.** `research/wf.py`, walk-forward as registered above. Unseen months 2021-01 to
