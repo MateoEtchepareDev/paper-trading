@@ -81,6 +81,10 @@ def backtest(code: str, symbol: str, tf: str, params: dict, period: str) -> dict
     m = d.get("metrics") or {}
     out = {k: (round(v, 3) if isinstance(v, float) else v) for k, v in m.items() if k in KEEP}
     out["run_id"] = d.get("run_id")
+    for n in d.get("notices") or []:
+        if n.get("code") == "orders_rejected":  # a strategy bug: the result does not count
+            out["rejected"] = n["values"]["count"]
+            out["first_rejected"] = n["values"].get("first_code")
     return out
 
 
@@ -132,6 +136,7 @@ def fmt(r: dict) -> str:
         f"cal {(r.get('calmar') or 0):>5.2f} n {(r.get('round_trips') or 0):>4} "
         f"pf {r.get('profit_factor') or 0:>5.2f} dsr {r.get('deflated_sharpe') or 0:>4.2f} "
         f"{json.dumps(r['params']) if r['params'] else ''}"
+        + (f"  REJECTED {r['rejected']} {r['first_rejected']}" if r.get("rejected") else "")
     )
 
 

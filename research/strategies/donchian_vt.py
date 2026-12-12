@@ -7,7 +7,7 @@ Resize only when the wanted share differs from the held share by more than `resi
 Hypothesis: smaller bets in wild markets cut the drawdowns that hurt H2 most.
 """
 
-from decimal import ROUND_DOWN, Decimal
+from decimal import Decimal
 
 import numpy as np
 
@@ -26,7 +26,8 @@ class DonchianVT(Strategy):
     warmup = 60
 
     def fit(self, ctx: Context, amount: float) -> str:
-        q = Decimal(repr(float(amount))).quantize(ctx.symbol.step, rounding=ROUND_DOWN)
+        step = ctx.symbol.step
+        q = (Decimal(repr(float(amount))) // step) * step
         return str(q) if q >= ctx.symbol.min_qty else ""
 
     def on_candle(self, ctx: Context) -> None:

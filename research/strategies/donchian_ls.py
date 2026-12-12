@@ -5,7 +5,7 @@ Short on a close below the prior `entry`-candle low, close it above the prior `e
 Hypothesis: trends run both ways; the short side should earn in bear markets where H2 sat in cash.
 """
 
-from decimal import ROUND_DOWN, Decimal
+from decimal import Decimal
 
 from pt_sdk import Context, Strategy
 
@@ -15,7 +15,8 @@ class DonchianLS(Strategy):
     warmup = 60
 
     def fit(self, ctx: Context, amount: float) -> str:
-        q = Decimal(repr(float(amount))).quantize(ctx.symbol.step, rounding=ROUND_DOWN)
+        step = ctx.symbol.step
+        q = (Decimal(repr(float(amount))) // step) * step
         return str(q) if q >= ctx.symbol.min_qty else ""
 
     def qty(self, ctx: Context) -> str:

@@ -70,6 +70,7 @@ class FuturesDataSource(Protocol):
     async def now(self) -> int: ...
 
 
+FUNDING_MAX_INTERVAL_MS = 8 * 3_600_000  # Binance funding is every 8 h at most
 FUNDING_BUCKET = "1h"  # funding points are stored under this timeframe (their times are on it)
 
 
@@ -353,7 +354,12 @@ class MarketDataService:
         if end <= start:
             return DownloadReport(symbol, FUNDING_BUCKET, start, end, 0, 0, [], [])
         already = len(self._candles.read(label, symbol, FUNDING_BUCKET, start, end))
-        holes = subtract_ranges(start, end, self._candles.coverage(label, symbol, FUNDING_BUCKET))
+        # Funding points are hours apart, so the stored hourly runs are single points with gaps
+        # between them. Read the store as one span from the first point to the last (plus the
+        # longest funding interval); otherwise every gap is a "hole" fetched again on each call.
+        spans = self._candles.coverage(label, symbol, FUNDING_BUCKET)
+        covered = [(spans[0][0], spans[-1][1] + FUNDING_MAX_INTERVAL_MS)] if spans else []
+        holes = subtract_ranges(start, end, covered)
         downloaded = 0
         for h_start, h_end in holes:
             points = await source.fetch_funding_rates(symbol, h_start, h_end)
