@@ -46,6 +46,7 @@ Long-only spot comes first (no shorting). Futures (shorts, funding) come after.
 | H5 | Volatility targeting on H2 | H2 signal; size = min(1, 40% / realised 30-day volatility, annualised); resize only when the size moves by more than 25% | 1d | **passed** in-sample and sweep (v2, after a sizing fix); **paper trading since 2026-12-11** |
 | H7 | Funding carry (market neutral) | `bot.funding_arb` app defaults: long spot, short USDⓈ-M perpetual of the same size, leverage 2, buffer 10%, entry and exit spread -0.1% | 8 h funding | **failed** (liquidations; carry now 1 to 2.5% a year on capital) |
 | H8 | Trend ensemble on 4h | average of 13 SMA crosses (fast 10/20/50/100 < slow 50/100/200/400 candles) times min(1, 50% / 30-day vol); no tuning | 4h | **passed** walk-forward 2021 to 2026, bear +17% (hold -52%) |
+| H9 | The AI supervisor | built-in `supervise` agent (qwen3.5:27b) choosing between `donchian_vt@2` and `ens_sma_vt@1` on BTC, ETH, SOL, 4h wakes, min run 72 h, 200 USDT | live, 4h | registered 2026-12-12; waits for the person (model, live limit) |
 | H6 | The AI agent against H5 | A built-in `trade` agent session (qwen3.5:27b on the team Ollama), BTC, ETH and SOL spot, 4h wake-ups, the default limits, a neutral brief (below), against H5 v2 on the same coins over the same weeks | live, 4h | registered 2026-12-11; waits for the person to set the model |
 
 **H6 design (written before it starts, 2026-12-11).** A model cannot be backtested on history it
@@ -79,6 +80,13 @@ total return above 0, **and a positive return in 2025-01 to 2026-12** (it must m
 bear, not just lose less). Every strategy tried is counted; with N tried, the best Sharpe from
 pure luck is about sqrt(2 ln N / years), so the winner must clear that too. Survivors are
 confirmed in the app (lab.py) and go to paper trading.
+
+**Forward paper plan (2026-12-12, user: "trade 24/7 and learn").** All in the app, unattended:
+H5 (running), H8 (4 coins, 150 USDT each), H6 (trade agent, 200 USDT) and H9 (supervisor agent,
+200 USDT, brief in `research/start_live.py`). Started by `python research/start_live.py`, which
+skips what already runs. **H9 pass rule:** same as H6: on or after 2027-02-05, its return and
+Sharpe beat both holding and H8 over the same weeks. All judged in percent. Blocked until the
+person raises the live-run limit (3 now; 10 needed) and sets the model connection.
 
 **H4 and H5 pass rule (written before running, 2026-12-11, with the holdout already known to be a
 bear market):** the in-sample rule of the protocol, plus a Sharpe above 0 in both halves on at
