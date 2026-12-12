@@ -45,6 +45,7 @@ Long-only spot comes first (no shorting). Futures (shorts, funding) come after.
 | H4 | Breakout both ways (futures 1x) | H2 on USDⓈ-M futures, plus a short on a close below the prior 20-candle low, covered above the prior 10-candle high; funding paid and received | 1d | **failed** (Sharpe 0.55 to 0.82; the shorts lose) |
 | H5 | Volatility targeting on H2 | H2 signal; size = min(1, 40% / realised 30-day volatility, annualised); resize only when the size moves by more than 25% | 1d | **passed** in-sample and sweep (v2, after a sizing fix); **paper trading since 2026-12-11** |
 | H7 | Funding carry (market neutral) | `bot.funding_arb` app defaults: long spot, short USDⓈ-M perpetual of the same size, leverage 2, buffer 10%, entry and exit spread -0.1% | 8 h funding | **failed** (liquidations; carry now 1 to 2.5% a year on capital) |
+| H8 | Trend ensemble on 4h | average of 13 SMA crosses (fast 10/20/50/100 < slow 50/100/200/400 candles) times min(1, 50% / 30-day vol); no tuning | 4h | **passed** walk-forward 2021 to 2026, bear +17% (hold -52%) |
 | H6 | The AI agent against H5 | A built-in `trade` agent session (qwen3.5:27b on the team Ollama), BTC, ETH and SOL spot, 4h wake-ups, the default limits, a neutral brief (below), against H5 v2 on the same coins over the same weeks | live, 4h | registered 2026-12-11; waits for the person to set the model |
 
 **H6 design (written before it starts, 2026-12-11).** A model cannot be backtested on history it
@@ -67,6 +68,18 @@ drawdown under 10%, no liquidation; and a positive return in both halves. Caveat
 funding was high in the 2021 and 2024 bull runs and is usually low in bear markets, so a pass
 says "carry existed in 2019 to 2024", and only forward paper trading says whether it exists now.
 
+**Walk-forward protocol (written before running, 2026-12-12; the user asked to keep testing and
+tune until a rule makes money).** Tuning on all of history makes anything look profitable, so
+tuning is done only inside a walk-forward: every 6 months, the grid cell with the best Sharpe on
+the previous 24 months is traded on the next 6, which it has not seen. Only those unseen months
+(2021-01 to 2026-12, bear included) are scored; harness `research/wf.py` (local copies of the
+app's candles, 0.12% per unit of turnover), log `research/wf.jsonl`. Pass rule, on the
+equal-weight four-coin sleeve portfolio: out-of-sample Sharpe above holding's and above 0.5,
+total return above 0, **and a positive return in 2025-01 to 2026-12** (it must make money in the
+bear, not just lose less). Every strategy tried is counted; with N tried, the best Sharpe from
+pure luck is about sqrt(2 ln N / years), so the winner must clear that too. Survivors are
+confirmed in the app (lab.py) and go to paper trading.
+
 **H4 and H5 pass rule (written before running, 2026-12-11, with the holdout already known to be a
 bear market):** the in-sample rule of the protocol, plus a Sharpe above 0 in both halves on at
 least 3 of 4 coins. Neither goes to the holdout again: a pass goes straight to forward paper
@@ -84,6 +97,51 @@ the max drawdown is at least 15 points smaller; and the four-coin average Sharpe
 ## Journal
 
 Newest first. Each entry: what ran, the numbers that matter, what it taught.
+
+### 2026-12-12: fifth session (walk-forward search, H8 trend ensemble on 4h)
+
+**Method.** `research/wf.py`, walk-forward as registered above. Unseen months 2021-01 to
+2026-12; "bear" is 2025-01 to 2026-12, where holding the four coins lost about 52%. Portfolio =
+the four coins equal-weight. An online survey (Haiku agent) found real out-of-sample evidence
+only for trend and momentum in crypto; funding as a predictor, pairs and seasonality had none.
+
+| Strategy | tf | Unseen return | Sharpe | Max DD | Bear return | Bear Sharpe |
+|---|---|---:|---:|---:|---:|---:|
+| hold | 4h | +343% | 0.71 | | -52% | |
+| tsmom (tuned L) | 1d | +744% | 1.08 | -59% | +2% | 0.18 |
+| sma cross (tuned) | 1d | +561% | 0.98 | -58% | -4% | 0.06 |
+| donchian (tuned) | 1d | +544% | 1.04 | -55% | -3% | 0.04 |
+| sma cross (tuned) | 4h | +930% | 1.20 | -56% | +19% | 0.46 |
+| sma cross + vol target (tuned) | 4h | +456% | 1.29 | -36% | +18% | 0.50 |
+| **ensemble of 13 SMA crosses, no tuning** | **4h** | **+1,076%** | **1.29** | **-50%** | **+14%** | **0.40** |
+| **same + vol target 0.5, no tuning** | **4h** | **+349%** | **1.12** | **-38%** | **+17%** | **0.48** |
+| RSI / Bollinger reversion (tuned) | 1d | -23% / -28% | ~0 | | -15% / -35% | |
+| weekday (tuned) / hour of day (tuned) | 1d / 1h | -67% / -96% | | | | |
+| weekend 10-day-high rule (Quantpedia) | 1h | +10% | 0.33 | -9% | -6% | -0.82 |
+
+**Timeframe check of the ensemble (no tuning):** bear return 1h -30%, 2h -5%, **4h +14%, 6h
++10%, 8h +10%**, 12h -10%, 1d -25% (with vol target: 2h +2%, 4h +17%, 6h +11%, 8h +10%, 12h -7%,
+1d -19%). A hump centred on 4 to 8 h candles, not a single lucky cell. **Double fees** (0.24% a
+side): ensemble 4h bear +8.5%, with vol target +11.6%; still positive.
+
+**Luck check:** about 35 strategies and variants tried so far; the best unseen Sharpe from luck
+alone over 6 years is about sqrt(2 ln 35 / 6) = 1.09. The plain 4h ensemble (1.29) clears it,
+the vol-targeted one (1.12) barely does. Both beat holding (0.71).
+
+**Verdict: H8 = ensemble SMA trend on 4h with vol target 0.5 passes the walk-forward rule**
+(Sharpe above hold and 0.5, positive overall, positive in the bear). It is the first rule that
+made money in the bear on unseen data. Caveats: the bear gain is modest (+17% over two years,
+Sharpe 0.48), the drawdown is still -38%, and today it is almost all in cash (BTC 5%).
+
+**App check (Haiku agent, `research/strategies/ens_sma_vt.py`, saved as `ens_sma_vt@1`, tag H8,
+no rejected orders).** 2022-2024, app against harness: BTC Sharpe 0.95 / 0.99, return +97% /
++104%; ETH 0.41 / 0.48; SOL 1.11 / 1.09; BNB 0.73 / 0.70. The app rebalances only on a 10-point
+move, which explains the small gap; the harness can be trusted. In-sample `full` Sharpe 1.37 to
+1.56 on all four coins against holding's 1.09 to 1.32.
+
+**Paper trading: blocked.** The app allows 3 live runs (the H5 ones); only the person can raise
+the limit. Planned: `ens_sma_vt@1`, 4h, tv 0.5, BTC, ETH, SOL and BNB, 250 USDT each (the free
+paper balance), 40% loss stop, judged with H5 on or after 2027-02-05 against holding.
 
 ### 2026-12-12: fourth session (H7 funding carry)
 
