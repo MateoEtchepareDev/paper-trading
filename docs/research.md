@@ -111,6 +111,7 @@ so no same-trade look-ahead); maker only when a later trade prints strictly thro
 | S6 | Shock momentum (added 03:00 after S3's development result showed shocks continue: snooped, so it is judged only on the unseen days and live) | 1 m return beyond 4 sigma: follow it, exit after 5 m; taker in and out (10 bps), and taker in with a maker exit (7 bps) | history (unseen only), live |
 | S8 | 5-minute overreaction fade (added 02:40 after the edge frontier on the development days showed large reversals after the 1% most extreme 5 m moves: snooped, judged on unseen and live) | 5 m return beyond k standard deviations of the past 6 h of 5 m returns: fade it, exit after `hold`; k 3 or 4, hold 300 or 900 s; taker both ways (10 bps) | history, live |
 | S9 | BTC leads alts (registered 02:45, before running) | BTC 10 s return beyond 3 sigma of the past hour's 10 s returns while the alt moved less than half as much (in its own sigmas): trade the alt in BTC's direction, exit after 30 or 60 s, taker (10 bps); also k = 4 | history, live |
+| S10 | Skewed market making (registered 04:25, before running) | S5 with a queue model (our order joins the back of the level; only trades at our price, or the level vanishing, move us up); quote the bid only while the top-5 imbalance is above -0.2 and the ask only while it is below 0.2; same exits as S5 | live only |
 
 **Pass rule (scalping):** with the stated fees, on the development days the net mean per trade
 is above 0 with a t-statistic above 2 on the three coins together and positive on at least 2 of
@@ -136,6 +137,55 @@ the max drawdown is at least 15 points smaller; and the four-coin average Sharpe
 ## Journal
 
 Newest first. Each entry: what ran, the numbers that matter, what it taught.
+
+### 2026-12-14: scalping (study above; live run until 12:30 ART, final numbers at the end)
+
+**History, futures aggTrades, development days 2026-11-24 to 12-07** (`research/scalp/hist_lab.py`,
+`results.jsonl`). Per trade, bps; taker round trip 10.
+
+- **S1 cost reality.** Median absolute move: 10 s about 2 bps, 60 s about 5, 5 m about 11,
+  15 m about 18. Only 5 to 6% of 10 s moves exceed 10 bps. A micro trade starts 10 bps behind
+  and the price rarely travels that far in seconds.
+- **S2 flow momentum: fail.** All 12 cells have a small positive gross edge (+0.06 to +0.95
+  bps over 2,854 to 13,589 trades): taker flow does predict the next minute, but by a tenth of
+  the fee. Net about -9.5.
+- **S3 shock fade: fail**, and the wrong way round: after a 3 or 4 sigma minute the price kept
+  going (fade gross -1.2 to -7.5).
+- **S6 shock follow (snooped from S3): fail** on the unseen days 12-08 to 12-12: gross -6.6,
+  shocks reverted there. A pattern found by looking reversed in the next week.
+- **Edge frontier** (`frontier.py`): even the most extreme 0.1% of flow or 10 s returns move
+  the price only 1 to 3 bps afterwards. The extreme 5 m moves looked like big reversals (-50 to
+  -150 bps), but **S8**, the causal non-overlapping rule built on that, has gross -1.8 to +1.0:
+  the tail averages came from a few events counted once per second.
+- **S9 BTC leads alts: fail.** Gross +0.3 to +0.9: at one-second reaction the alts have
+  already caught up.
+
+**Live** (`scalper.py`, `live_mm.py`; book every 100 ms and every trade, BTC, ETH, SOL futures).
+- Every taker lane loses its fees; the hit rate is near 0% because the gross per trade is near
+  0 while the fee is 10 bps.
+- **S5 market making with a queue model:** gross -1.9 to -2.4 bps per round trip (BTC, ETH,
+  SOL), so negative even with a maker rebate (-1.0 to -1.8 net). Fills come mostly just before
+  the price moves through us (adverse selection); the spread is 0.02 bps for BTC. An exit that
+  never sells below entry (S5b) does not fix it (-0.7 to -2.8 gross). **S10 skew: fail**, no
+  better than plain.
+- **Latency:** this PC's clock runs about 650 ms ahead of Binance's; the REST round trip to
+  the futures servers is about 450 ms. After the clock correction, the websocket data arrives
+  about 220 ms after the event (p90 about 750 ms, p99 about 2.6 s). Replays act on exchange
+  timestamps as if there were no delay, so real results would be worse than shown.
+- **Feed fix:** twice (02:42, 02:45) every websocket stalled for about 60 s while REST
+  answered. `feed.py` now keeps two connections per stream (first message wins), reconnects a
+  quiet connection within 5 s, polls the book over REST during a stall and fills trade-id gaps
+  over REST. Tested with a forced 15 s outage: the book kept coming, 0 trade-id gaps.
+
+**What scalping taught:**
+- At retail fees (VIP0) the cost of one round trip (4 to 10 bps) is larger than everything
+  the simple signals predict (about 1 bp). The fee, not the signal, decides the result.
+- Market making is not free spread: a slow quoter is filled by the people who know more, and
+  loses more than the spread even when the exchange pays a rebate.
+- Speed is the edge in this game: the BTC lead over alts and the book imbalance are real but
+  gone within a second; we see the market about 0.2 to 0.8 s late from here.
+- Scalping as a retail strategy on these coins is a way to pay fees. The research's trend
+  rules (H5, H8), which trade a few times a month, remain the only candidates.
 
 ### 2026-12-12: weekly check 1 (forward tests, day 0 to 1)
 
