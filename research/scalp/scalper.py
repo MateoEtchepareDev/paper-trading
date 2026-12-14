@@ -1,6 +1,8 @@
 """Live paper scalper: many small trades on the real-time Binance USDⓈ-M book and trades.
 
 Usage: uv run python research/scalp/scalper.py <until_unix_seconds>
+Market data comes from feed.py (redundant websockets, REST fallback, gap-free trades); the
+futures stream is also recorded to research/scalp/live/fut_*.jsonl.
 Lanes (independent paper books, 100 USDT a trade, VIP0 fees: taker 5 bps, maker 2 bps):
   imb_taker   S4: top-5 imbalance > 0.6 follow, taker in and out, out after 10 s
   flow_taker  S2: 30 s signed taker flow z > 2 follow, taker, out after 60 s
@@ -24,11 +26,11 @@ import time
 from collections import deque
 from pathlib import Path
 
-import websockets
+sys.path.insert(0, str(Path(__file__).parent))
+from feed import Feed  # noqa: E402
+from record import Writer  # noqa: E402
 
 COINS = ["btcusdt", "ethusdt", "solusdt"]
-BOOK_URL = "wss://fstream.binance.com/public/stream?streams=" + "/".join(f"{c}@depth5@100ms" for c in COINS)
-TRADE_URL = "wss://fstream.binance.com/market/stream?streams=" + "/".join(f"{c}@aggTrade" for c in COINS)
 TAKER, MAKER = 5.0, 2.0  # bps per side
 NOTIONAL = 100.0
 OUT = Path(__file__).parent / "paper"
@@ -211,6 +213,8 @@ class Scalper:
     # ---- trades: maker fills and features
     def on_trade(self, sym: str, ts: int, price: float, qty: float, sell: bool) -> None:
         self.f[sym].on_trade(ts, price, qty, sell)
+        if ts < self.f[sym].book_ts - 1000:
+            return  # a late (backfilled) trade: features only, it cannot fill quotes placed after it
         for name in ("mm_cons", "mm_opt", "imbmm_cons", "imb_bracket", "flow_bracket"):
             lane = self.lanes[name]
             opt = name == "mm_opt"
@@ -238,19 +242,10 @@ class Scalper:
             out["lanes"][n] = {"trades": l.n, "net_usdt": round(l.pnl, 3), "fees_usdt": round(l.fees, 3),
                                "mean_gross_bps": round(gb, 2), "mean_net_bps": round(mean, 2), "t": round(mean / (sd / math.sqrt(len(nb))), 2) if sd else 0,
                                "hit": round(l.wins / l.n, 3) if l.n else 0, "open": len(l.pos)}
+        if hasattr(self, "feed"):
+            out["feed"] = dict(self.feed.stats)
         (OUT / "status.json").write_text(json.dumps(out, indent=1))
         return out
-
-    async def stream(self, url: str, handler) -> None:
-        while time.time() < self.until:
-            try:
-                async with websockets.connect(url, ping_interval=20) as ws:
-                    while time.time() < self.until:
-                        m = json.loads(await asyncio.wait_for(ws.recv(), timeout=30))
-                        handler(m["stream"].split("@")[0].upper(), m["data"])
-            except Exception as exc:
-                print(f"stream error {type(exc).__name__}: {exc}", flush=True)
-                await asyncio.sleep(2)
 
     async def reporter(self) -> None:
         while time.time() < self.until:
@@ -258,10 +253,18 @@ class Scalper:
             self.status()
 
     async def main(self) -> None:
-        await asyncio.gather(
-            self.stream(BOOK_URL, lambda s, d: self.on_book(s, d["E"], d["b"], d["a"])),
-            self.stream(TRADE_URL, lambda s, d: self.on_trade(s, d["T"], float(d["p"]), float(d["q"]), d["m"])),
-            self.reporter())
+        w = Writer("fut")
+
+        def book(sym: str, recv_ms: int, d: dict) -> None:
+            w.book(sym, recv_ms, d)
+            self.on_book(sym, int(d["E"]), d["b"], d["a"])
+
+        def trade(sym: str, recv_ms: int, d: dict) -> None:
+            w.trade(sym, recv_ms, d)
+            self.on_trade(sym, int(d["T"]), float(d["p"]), float(d["q"]), d["m"])
+
+        self.feed = Feed("fut", COINS, book, trade, self.until)
+        await asyncio.gather(self.feed.run(), self.reporter())
         print(json.dumps(self.status(), indent=1))
 
 

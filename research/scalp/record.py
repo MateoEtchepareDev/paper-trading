@@ -1,8 +1,10 @@
-"""Record live Binance top-5 book (100 ms) and aggregated trades, spot and USDⓈ-M futures.
+"""Record live Binance top-5 book (100 ms) and aggregated trades through the self-healing feed.
 
-Usage: uv run python research/scalp/record.py <until_unix_seconds>
-Writes research/scalp/live/<market>_<YYYYmmddHH>.jsonl (one file per market per UTC hour).
-Each line: {"t": local receive ms, "s": stream name, "d": payload}. Reconnects on errors.
+Usage: uv run python research/scalp/record.py <until_unix_seconds> [spot] [fut]
+(default spot only: the scalper records futures itself, so REST fallback polling of futures
+happens in one process and stays inside the rate limit.)
+Writes research/scalp/live/<market>_<book|trades>_<YYYYmmddHH>.jsonl (UTC hour).
+Each line: {"t": receive ms, "s": stream name, "d": payload, "src": "ws" | "rest"}.
 """
 
 import asyncio
@@ -11,55 +13,54 @@ import sys
 import time
 from pathlib import Path
 
-import websockets
+sys.path.insert(0, str(Path(__file__).parent))
+from feed import Feed  # noqa: E402
 
 COINS = ["btcusdt", "ethusdt", "solusdt"]
-# Binance splits USDⓈ-M streams: book on /public, trades on /market. One connection per kind.
-URLS = {
-    ("spot", "depth5@100ms"): "wss://stream.binance.com:9443/stream?streams=",
-    ("spot", "aggTrade"): "wss://stream.binance.com:9443/stream?streams=",
-    ("fut", "depth5@100ms"): "wss://fstream.binance.com/public/stream?streams=",
-    ("fut", "aggTrade"): "wss://fstream.binance.com/market/stream?streams=",
-}
 OUT = Path(__file__).parent / "live"
 
 
-async def run(market: str, kind: str, until: float) -> None:
-    streams = "/".join(f"{c}@{kind}" for c in COINS)
-    url = URLS[(market, kind)] + streams
-    tag = "book" if kind.startswith("depth") else "trades"
-    last_flush = 0.0
-    OUT.mkdir(parents=True, exist_ok=True)
-    while time.time() < until:
-        try:
-            async with websockets.connect(url, ping_interval=20, max_size=2**22) as ws:
-                hour, handle = "", None
-                while time.time() < until:
-                    raw = await asyncio.wait_for(ws.recv(), timeout=30)
-                    now = time.time()
-                    h = time.strftime("%Y%m%d%H", time.gmtime(now))
-                    if h != hour:
-                        if handle:
-                            handle.close()
-                        handle = (OUT / f"{market}_{tag}_{h}.jsonl").open("a", encoding="utf-8")
-                        hour = h
-                    msg = json.loads(raw)
-                    handle.write(
-                        json.dumps({"t": int(now * 1000), "s": msg["stream"], "d": msg["data"]},
-                                   separators=(",", ":")) + "\n")
-                    if now - last_flush > 1:
-                        handle.flush()
-                        last_flush = now
-                if handle:
-                    handle.close()
-        except Exception as exc:  # reconnect on anything
-            print(f"{market} {kind}: {type(exc).__name__}: {exc}; reconnecting", flush=True)
-            await asyncio.sleep(2)
+class Writer:
+    """Hourly JSONL files per market and kind, flushed about once a second."""
+
+    def __init__(self, market: str) -> None:
+        self.market = market
+        self.files: dict[str, tuple[str, object]] = {}
+        self.last_flush = 0.0
+        OUT.mkdir(parents=True, exist_ok=True)
+
+    def write(self, kind: str, stream: str, recv_ms: int, payload: dict, src: str = "ws") -> None:
+        hour = time.strftime("%Y%m%d%H", time.gmtime(recv_ms / 1000))
+        cur = self.files.get(kind)
+        if cur is None or cur[0] != hour:
+            if cur:
+                cur[1].close()
+            cur = (hour, (OUT / f"{self.market}_{kind}_{hour}.jsonl").open("a", encoding="utf-8"))
+            self.files[kind] = cur
+        cur[1].write(json.dumps({"t": recv_ms, "s": stream, "d": payload, "src": src}, separators=(",", ":")) + "\n")
+        now = time.time()
+        if now - self.last_flush > 1:
+            for _, h in self.files.values():
+                h.flush()
+            self.last_flush = now
+
+    def book(self, sym: str, recv_ms: int, p: dict) -> None:
+        self.write("book", f"{sym.lower()}@depth5@100ms", recv_ms, p)
+
+    def trade(self, sym: str, recv_ms: int, p: dict) -> None:
+        self.write("trades", f"{sym.lower()}@aggTrade", recv_ms, p)
 
 
 async def main() -> None:
     until = float(sys.argv[1])
-    await asyncio.gather(*(run(m, k, until) for m, k in URLS))
+    markets = sys.argv[2:] or ["spot"]
+    feeds = []
+    for m in markets:
+        w = Writer(m)
+        feeds.append(Feed(m, COINS, w.book, w.trade, until))
+    await asyncio.gather(*(f.run() for f in feeds))
+    for f in feeds:
+        print(f.market, dict(f.stats), flush=True)
 
 
 if __name__ == "__main__":
