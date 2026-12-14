@@ -20,6 +20,10 @@ class FeeSchedule:
     use_bnb: bool = False
 
 
+# Binance USDⓈ-M futures, regular user (VIP 0): 0.02% maker, 0.05% taker, no BNB discount here.
+USDM_FEES = FeeSchedule(maker=Decimal("0.0002"), taker=Decimal("0.0005"))
+
+
 def commission(
     fill_side: Side,
     price: Decimal,

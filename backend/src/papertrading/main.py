@@ -39,7 +39,7 @@ from papertrading.adapters.outbound.guide_files import load_examples, load_guide
 from papertrading.adapters.outbound.market_data.ccxt_futures import CcxtFuturesSource
 from papertrading.adapters.outbound.market_data.ccxt_mark import CcxtMarkStream
 from papertrading.adapters.outbound.market_data.ccxt_source import CcxtBinanceSource
-from papertrading.adapters.outbound.market_data.ccxt_stream import CcxtBinanceStream
+from papertrading.adapters.outbound.market_data.ccxt_stream import CcxtBinanceStream, usdm_stream
 from papertrading.adapters.outbound.market_data.ccxt_ticker import CcxtBinanceTicker
 from papertrading.adapters.outbound.market_data.fake_market import (
     FakeFutures,
@@ -119,6 +119,7 @@ from papertrading.application.trading import Trading
 from papertrading.application.wallets import WalletService
 from papertrading.config import Settings, get_settings
 from papertrading.domain.agent.builtin import SUPERVISE_PROMPT_VERSION
+from papertrading.domain.exchange.fees import USDM_FEES
 from papertrading.domain.exchange.symbols import SymbolInfo
 from papertrading.domain.live.events import stream_draft
 from papertrading.services import Services, build_bot_service
@@ -223,12 +224,13 @@ def build_services(settings: Settings) -> Services:
         SqliteFuturesJournal(db),
         market.symbols,
         lambda: load_brackets(settings.data_dir),
-        stream_factory,
+        stream_factory if settings.fake_market else usdm_stream,
         LiveFakeMarkStream(clock) if settings.fake_market else CcxtMarkStream(),
         futures,
         paper.wallets,
         clock,
         paper.persist,
+        fees=USDM_FEES,
     )
     agents.attach_futures(futures_live)
     live.attach_futures(futures_live)

@@ -177,6 +177,22 @@ Newest first. Each entry: what ran, the numbers that matter, what it taught.
   quiet connection within 5 s, polls the book over REST during a stall and fills trade-id gaps
   over REST. Tested with a forced 15 s outage: the book kept coming, 0 trade-id gaps.
 
+**App findings (scalping session):**
+- **R-F5, fixed:** live futures paper orders were matched on the Binance **spot** book and
+  charged spot fees (0.1%). A 0.002 BTC market buy filled at the spot ask 47,326.21 while the
+  futures ask was 47,307.60 (3.9 bps worse), then paid 0.1%. Cause: `main.py` gave
+  `FuturesLive` the spot stream factory and no fee schedule. Now it gets `usdm_stream`
+  (ccxt `binanceusdm`) and `USDM_FEES` (0.02% maker, 0.05% taker). Checked after the rebuild: a
+  buy filled at the recorded futures ask 47,150.10 and the sell at the bid 47,154.20. Tests:
+  `test_rf5_futures_parity.py`, `-m network test_rf5_usdm_stream_network.py`; 623 futures tests
+  pass. Futures **backtests** still charge the spot schedule (`market.fees()`), so H4's futures
+  results were costed at 0.1% a side, on the cautious side.
+- **R-F6, open:** the futures journal stores fills without their fee, so a restart replays
+  every past fill with the current schedule (the two test fills before the fix were re-costed at
+  0.05%). Only those two test fills were affected. Fix: put the commission in the fill command.
+- **R-F7, small:** a futures market order can return `NEW` and fill on the next book about
+  100 ms later; Binance answers a market order already filled.
+
 **What scalping taught:**
 - At retail fees (VIP0) the cost of one round trip (4 to 10 bps) is larger than everything
   the simple signals predict (about 1 bp). The fee, not the signal, decides the result.

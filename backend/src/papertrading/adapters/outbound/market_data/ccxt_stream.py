@@ -25,6 +25,10 @@ def _pro_client() -> Any:
     return ccxt_pro.binance({"enableRateLimit": True})
 
 
+def _usdm_client() -> Any:
+    return ccxt_pro.binanceusdm({"enableRateLimit": True})
+
+
 @dataclass(slots=True)
 class _Feed:
     exchange: Any
@@ -166,3 +170,8 @@ class CcxtBinanceStream:
 
     def _report(self, symbol: str, state: StreamState) -> None:
         self._queue.put_nowait(StreamStatus(symbol, state, self._clock()))
+
+
+def usdm_stream() -> CcxtBinanceStream:
+    """Public Binance USDⓈ-M futures book and trades (the live futures matcher's stream)."""
+    return CcxtBinanceStream(client_factory=_usdm_client)
