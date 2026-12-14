@@ -110,6 +110,7 @@ so no same-trade look-ahead); maker only when a later trade prints strictly thro
 
 | S6 | Shock momentum (added 03:00 after S3's development result showed shocks continue: snooped, so it is judged only on the unseen days and live) | 1 m return beyond 4 sigma: follow it, exit after 5 m; taker in and out (10 bps), and taker in with a maker exit (7 bps) | history (unseen only), live |
 | S8 | 5-minute overreaction fade (added 02:40 after the edge frontier on the development days showed large reversals after the 1% most extreme 5 m moves: snooped, judged on unseen and live) | 5 m return beyond k standard deviations of the past 6 h of 5 m returns: fade it, exit after `hold`; k 3 or 4, hold 300 or 900 s; taker both ways (10 bps) | history, live |
+| S9 | BTC leads alts (registered 02:45, before running) | BTC 10 s return beyond 3 sigma of the past hour's 10 s returns while the alt moved less than half as much (in its own sigmas): trade the alt in BTC's direction, exit after 30 or 60 s, taker (10 bps); also k = 4 | history, live |
 
 **Pass rule (scalping):** with the stated fees, on the development days the net mean per trade
 is above 0 with a t-statistic above 2 on the three coins together and positive on at least 2 of
