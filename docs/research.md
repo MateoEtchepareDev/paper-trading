@@ -88,6 +88,36 @@ skips what already runs. **H9 pass rule:** same as H6: on or after 2027-02-05, i
 Sharpe beat both holding and H8 over the same weeks. All judged in percent. Blocked until the
 person raises the live-run limit (3 now; 10 needed) and sets the model connection.
 
+**Scalping study (written before running, 2026-12-14, 02:25 ART; user: "learn scalping until
+12:30 Argentina time, test and react to real time data").** Scalping = holding seconds to
+minutes. Costs at Binance VIP0 (no BNB): spot 0.1% maker and taker, so 20 bps a round trip;
+USDⓈ-M futures 0.02% maker, 0.05% taker, so 10 bps taker in and out, 7 bps maker in and taker
+out, 4 bps maker both ways. The BTC spread is one tick (under 0.01 bps), so fees are the cost.
+Coins BTC, ETH, SOL. Data: (1) Binance aggTrades history (data.binance.vision), futures and
+spot; **development days 2026-11-24 to 2026-12-07**, **unseen days 2026-12-08 to 2026-12-12** (12-13 was not yet published)
+(not looked at until a rule is final); (2) a live recording of the top-5 book every 100 ms and
+every trade, spot and futures, from 2026-12-14 02:22 to 12:30 ART (`research/scalp/record.py`),
+which is the forward test. Fills: taker at the trade price that follows the signal (next print,
+so no same-trade look-ahead); maker only when a later trade prints strictly through the price.
+
+| # | Idea | Rule and preset | Data |
+|---|------|-----------------|------|
+| S1 | Cost reality | share of 10 s, 30 s, 1 m, 5 m and 15 m moves larger than 4, 10 and 20 bps | history |
+| S2 | Trade-flow momentum | signed taker volume over 30 s, z-score above 2 against the past hour: follow it, exit after 60 s (taker) | history, live |
+| S3 | Shock reversal | 1 m return beyond 3 standard deviations of the past hour's 1 m returns: fade it, exit after 5 m (taker) | history, live |
+| S4 | Book imbalance | top-5 imbalance (bid - ask) / (bid + ask) above 0.6: follow it, exit after 10 s | live only |
+| S5 | Passive market making | quote at the best bid and ask; measure the mid move after each maker fill (adverse selection) against the 4 bps maker round trip | live only |
+
+| S6 | Shock momentum (added 03:00 after S3's development result showed shocks continue: snooped, so it is judged only on the unseen days and live) | 1 m return beyond 4 sigma: follow it, exit after 5 m; taker in and out (10 bps), and taker in with a maker exit (7 bps) | history (unseen only), live |
+| S8 | 5-minute overreaction fade (added 02:40 after the edge frontier on the development days showed large reversals after the 1% most extreme 5 m moves: snooped, judged on unseen and live) | 5 m return beyond k standard deviations of the past 6 h of 5 m returns: fade it, exit after `hold`; k 3 or 4, hold 300 or 900 s; taker both ways (10 bps) | history, live |
+
+**Pass rule (scalping):** with the stated fees, on the development days the net mean per trade
+is above 0 with a t-statistic above 2 on the three coins together and positive on at least 2 of
+3 coins; at most 12 grid cells per idea, all counted. Then, unchanged, a net mean above 0 on
+the unseen days **and** on the live recording. Anything else is a fail, written down. The live
+paper scalper trades only the best rule (pass or not, labelled) so its fills can be compared
+with the replay.
+
 **H4 and H5 pass rule (written before running, 2026-12-11, with the holdout already known to be a
 bear market):** the in-sample rule of the protocol, plus a Sharpe above 0 in both halves on at
 least 3 of 4 coins. Neither goes to the holdout again: a pass goes straight to forward paper

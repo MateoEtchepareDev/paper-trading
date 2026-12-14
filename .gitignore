@@ -17,3 +17,9 @@ web/node_modules/
 web/dist/
 web/playwright-report/
 web/test-results/
+
+# scalping research raw data
+research/scalp/live/
+research/scalp/hist/
+research/scalp/live_old/
+research/scalp/paper/
