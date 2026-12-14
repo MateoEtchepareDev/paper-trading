@@ -177,6 +177,20 @@ Newest first. Each entry: what ran, the numbers that matter, what it taught.
   quiet connection within 5 s, polls the book over REST during a stall and fills trade-id gaps
   over REST. Tested with a forced 15 s outage: the book kept coming, 0 trade-id gaps.
 
+**Live totals when the runs stopped (05:45 ART; Claude Code stopped them because the PC was
+low on memory, Docker's VM held about 6 GB).** Simulator, 1.4 h after the feed fix, 20,826
+paper trades of 100 USDT: every lane negative. Gross per trade (bps) / net: `mm_opt` (17,072
+trades) +0.15 / -3.86; `mm_cons` (2,185) -1.90 / -6.23; `imb_taker` (914) +0.44 / -9.56;
+`imbmm_cons` (486) -1.17 / -5.34; `imb_bracket` (75) -0.63 / -9.67; `flow_taker` (48)
+-0.40 / -10.40; `flow_bracket` (45) +2.88 / -5.65, the only one positive at VIP9 fees (+0.31,
+45 trades, t -2.7 at VIP0: noise). The pre-registered rule (net mean above 0) fails everywhere.
+**App lane** (S4 sent as real paper futures orders through the app, 60 USDT, 3x): 40 complete
+round trips, gross +0.83 bps, fill against the touch at the decision +0.52 bps worse on entry
+and 0.68 better on exit (the app fills on its own feed a few hundred ms later), net -9.17 after
+fees; the futures wallet went from 100 to 97.74 USDT. One close was refused with HTTP 400 (not
+yet explained; no position was left open). The app's fills agree with the simulator's within
+about 1 bp, so the simulator's conclusions hold for trading through the app.
+
 **App findings (scalping session):**
 - **R-F5, fixed:** live futures paper orders were matched on the Binance **spot** book and
   charged spot fees (0.1%). A 0.002 BTC market buy filled at the spot ask 47,326.21 while the
